@@ -1,0 +1,45 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import { requireAdminSession } from "@/lib/admin-auth";
+import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
+import { CampaignScheduleConflict, changeCampaignSchedule } from "@/lib/services/campaign-schedule";
+
+const revision = z.number().int().nonnegative();
+const commandSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("cancel"), revision }),
+  z.object({
+    action: z.literal("reschedule"),
+    revision,
+    schedule: z.object({ localDateTime: z.string().max(16), timeZone: z.string().max(100) }),
+  }),
+]);
+
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!(await requireAdminSession())) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+  const parsed = commandSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "La solicitud de programación no es válida." },
+      { status: 400 }
+    );
+  }
+  const { id } = await context.params;
+  const action = parsed.data;
+  const status = action.action === "cancel" ? "CANCELLED" : "SCHEDULED";
+  try {
+    const change =
+      action.action === "cancel"
+        ? action
+        : { action: action.action, schedule: resolveCampaignSchedule(action.schedule) };
+    await changeCampaignSchedule(id, action.revision, change);
+    return NextResponse.json({ ok: true, status });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "No se pudo actualizar la programación." },
+      { status: error instanceof CampaignScheduleConflict ? 409 : 400 }
+    );
+  }
+}

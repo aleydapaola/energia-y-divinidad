@@ -106,6 +106,10 @@ test("the batch dispatches only eligible recipients and postpones errors", async
         return [];
       },
     },
+    "@/lib/services/campaign-schedule": {
+      dueCampaign: () => ({}),
+      reconcileCancelledCampaigns: async () => {},
+    },
     "@/lib/services/campaign-queue": queue,
     "@/lib/services/campaign-consent": {
       campaignNewsletterSettings: async () => ({ config, footer }),

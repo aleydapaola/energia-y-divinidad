@@ -3,7 +3,16 @@
 import { Eye, Loader2, Mail, Play, RefreshCw, Search, Send, Users, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
+import {
+  formatCampaignSchedule,
+  resolveCampaignSchedule,
+  type CampaignLocalSchedule,
+} from "@/lib/campaign-schedule";
+
 import { CampaignAttachments } from "./CampaignAttachments";
+import { CampaignScheduleActions } from "./CampaignScheduleActions";
+import { CampaignScheduleFields } from "./CampaignScheduleFields";
+
 
 import type { CampaignAttachmentView } from "@/lib/campaign-attachment";
 import type { CampaignBlock, CampaignKind } from "@/lib/campaign-content";
@@ -36,6 +45,9 @@ interface CampaignRow {
   createdByEmail: string;
   createdAt: string;
   queuedAt: string | null;
+  scheduledAt: string | null;
+  scheduleTimeZone: string | null;
+  scheduleRevision: number;
   sentAt: string | null;
   failedAt: string | null;
   totalRecipients: number;
@@ -93,6 +105,11 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [sendTiming, setSendTiming] = useState<"now" | "scheduled">("now");
+  const [schedule, setSchedule] = useState<CampaignLocalSchedule>({
+    localDateTime: "",
+    timeZone: "America/Bogota",
+  });
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -333,10 +350,25 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
   }
 
   async function handleCreateCampaign() {
-    if (
-      !preview?.count ||
-      !confirm(`¿Iniciar el envío ahora para los ${preview.count} destinatarios confirmados?`)
-    ) {
+    if (!preview?.count) {
+      return;
+    }
+    const program =
+      sendTiming === "scheduled" ? { ...schedule, timeZone: schedule.timeZone.trim() } : undefined;
+    let dateLabel: string | undefined;
+    if (program) {
+      try {
+        const date = resolveCampaignSchedule(program);
+        dateLabel = formatCampaignSchedule(date.scheduledAt, date.timeZone);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Revisa la fecha y la zona del envío.");
+        return;
+      }
+    }
+    const confirmation = dateLabel
+      ? `¿Programar el envío para ${dateLabel} a ${preview.count} destinatario(s)?`
+      : `¿Iniciar el envío ahora para los ${preview.count} destinatarios confirmados?`;
+    if (!confirm(confirmation)) {
       return;
     }
 
@@ -358,7 +390,8 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
           draft,
           ...audienceSelection,
           audienceFingerprint: preview.fingerprint,
-          sendNow: true,
+          sendNow: !program,
+          schedule: program,
           submissionKey: submissionKey.current,
         }),
       });
@@ -372,16 +405,22 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         return;
       }
 
-      setMessage(
-        data.alreadyQueued
-          ? "Este envío ya se registró. Consulta su estado en la cola."
-          : `Envío en cola para ${data.recipients} destinatario(s)`
-      );
+      if (data.alreadyQueued) {
+        setMessage("Este envío ya se registró. Consulta su estado en campañas recientes.");
+      } else if (data.scheduledAt && data.scheduleTimeZone) {
+        setMessage(
+          `Envío programado para ${formatCampaignSchedule(data.scheduledAt, data.scheduleTimeZone)}`
+        );
+      } else {
+        setMessage(`Envío en cola para ${data.recipients} destinatario(s)`);
+      }
       submissionKey.current = null;
       setTitle("");
       setSubject("");
       setBody("");
       setKind("");
+      setSendTiming("now");
+      setSchedule((value) => ({ ...value, localDateTime: "" }));
       setBlocks([]);
       setDraft(null);
       setAttachments([]);
@@ -894,6 +933,22 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
             />
           )}
 
+          <div className="mt-5 space-y-3">
+            <label className="block text-sm text-gray-700">
+              Cuándo enviar
+              <select
+                value={sendTiming}
+                onChange={(event) => setSendTiming(event.target.value as typeof sendTiming)}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3"
+              >
+                <option value="now">Enviar ahora</option>
+                <option value="scheduled">Programar envío</option>
+              </select>
+            </label>
+            {sendTiming === "scheduled" && (
+              <CampaignScheduleFields value={schedule} onChange={setSchedule} disabled={creating} />
+            )}
+          </div>
           <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-center">
             <button
               type="button"
@@ -919,7 +974,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              Enviar ahora
+              {sendTiming === "scheduled" ? "Programar envío" : "Enviar ahora"}
             </button>
           </div>
         </div>
@@ -996,7 +1051,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+            <thead className="hidden sm:table-header-group bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
               <tr>
                 <th className="px-4 py-3">Campaña</th>
                 <th className="px-4 py-3">Audiencia</th>
@@ -1007,8 +1062,8 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
             </thead>
             <tbody className="divide-y divide-gray-200">
               {campaigns.map((campaign) => (
-                <tr key={campaign.id}>
-                  <td className="px-4 py-4">
+                <tr key={campaign.id} className="block sm:table-row">
+                  <td className="block px-4 py-2 sm:table-cell sm:py-4">
                     {campaign.status === "DRAFT" ? (
                       <button
                         type="button"
@@ -1023,25 +1078,63 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
                     )}
                     <p className="text-sm text-gray-500">{campaign.subject}</p>
                   </td>
-                  <td className="px-4 py-4 text-sm text-gray-700">{campaign.audienceName}</td>
-                  <td className="px-4 py-4">
+                  <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-700">
+                    {campaign.audienceName}
+                  </td>
+                  <td className="block px-4 py-2 sm:table-cell sm:py-4">
                     <span className="rounded-full bg-[#f8f0f5] px-2 py-1 text-xs font-medium text-[#654177]">
-                      {campaign.status}
+                      {(
+                        {
+                          SCHEDULED: "Programada",
+                          CANCELLED: "Cancelada",
+                          SENDING: "En proceso",
+                          QUEUED: "Pendiente",
+                          DRAFT: "Borrador",
+                          SENT: "Procesada",
+                          FAILED: "Con incidencias",
+                        } as Record<string, string>
+                      )[campaign.status] ?? campaign.status}
                     </span>
                   </td>
-                  <td className="px-4 py-4 text-sm text-gray-700">
-                    {campaign.sent}/{campaign.totalRecipients} enviados
+                  <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-700">
+                    {campaign.sent}/{campaign.totalRecipients} aceptados
                     {campaign.failed > 0 ? ` · ${campaign.failed} fallidos` : ""}
                     {campaign.review > 0 ? ` · ${campaign.review} por revisar` : ""}
                   </td>
-                  <td className="px-4 py-4 text-sm text-gray-500">
-                    {new Date(campaign.createdAt).toLocaleDateString("es-CO", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                  <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-500">
+                    {campaign.scheduledAt && campaign.scheduleTimeZone ? (
+                      <>
+                        <p>
+                          Fecha prevista ·{" "}
+                          {formatCampaignSchedule(campaign.scheduledAt, campaign.scheduleTimeZone)}
+                        </p>
+                        <CampaignScheduleActions
+                          key={campaign.scheduleRevision}
+                          campaign={{
+                            ...campaign,
+                            scheduledAt: campaign.scheduledAt,
+                            scheduleTimeZone: campaign.scheduleTimeZone,
+                          }}
+                          refresh={refreshCampaigns}
+                        />
+                      </>
+                    ) : (
+                      <p>
+                        {new Date(campaign.createdAt).toLocaleDateString("es-CO", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    )}
+                    {campaign.sentAt && campaign.scheduleTimeZone && (
+                      <p className="mt-1">
+                        Aceptado por Resend ·{" "}
+                        {formatCampaignSchedule(campaign.sentAt, campaign.scheduleTimeZone)}
+                      </p>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -33,6 +33,10 @@ test("combined audience deduplicates and refuses confirmation when a hidden addr
     "@/sanity/lib/client": { client: { fetch: async () => [] } },
   });
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/services/campaign-schedule": {
+      dueCampaign: () => ({}),
+      reconcileCancelledCampaigns: async () => {},
+    },
     "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
@@ -84,6 +88,10 @@ test("preview and delivery template renders labels and alt text safely", () => {
   process.env.NEXT_PUBLIC_SANITY_PROJECT_ID = "synthetic";
   process.env.NEXT_PUBLIC_SANITY_DATASET = "preview";
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/services/campaign-schedule": {
+      dueCampaign: () => ({}),
+      reconcileCancelledCampaigns: async () => {},
+    },
     "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
@@ -149,6 +157,10 @@ test("draft updates preserve draft status and reject a stale edit or a queued ca
     "@/lib/admin-auth": {
       requireAdminSession: async () => (admin ? { user: { id: "admin" } } : null),
     },
+    "@/lib/services/campaign-schedule": {
+      dueCampaign: () => ({}),
+      reconcileCancelledCampaigns: async () => {},
+    },
     "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
@@ -203,6 +215,7 @@ test("retrying an immediate submission reuses the campaign and targets its queue
       requireAdminSession: async () => ({ user: { id: "admin", email: "test@example.test" } }),
     },
     "@/lib/campaign-audience-input": load("lib/campaign-audience-input.ts"),
+    "@/lib/campaign-schedule": load("lib/campaign-schedule.ts"),
     "@/lib/campaign-content": content,
     "@/lib/prisma": {},
     "@/lib/services/email-campaigns": {

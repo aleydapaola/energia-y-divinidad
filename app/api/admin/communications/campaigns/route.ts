@@ -1,8 +1,10 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 
 import { requireAdminSession } from "@/lib/admin-auth";
 import { campaignAudienceInput } from "@/lib/campaign-audience-input";
 import { campaignMessage } from "@/lib/campaign-content";
+import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
 import { prisma } from "@/lib/prisma";
 import {
   CampaignAudienceChanged,
@@ -12,6 +14,11 @@ import {
 } from "@/lib/services/email-campaigns";
 
 export const maxDuration = 300;
+
+const scheduleInput = z.object({
+  localDateTime: z.string().max(16),
+  timeZone: z.string().max(100),
+});
 
 export async function GET() {
   const session = await requireAdminSession();
@@ -50,6 +57,9 @@ export async function GET() {
         createdByEmail: campaign.createdByEmail,
         createdAt: campaign.createdAt.toISOString(),
         queuedAt: campaign.queuedAt?.toISOString() ?? null,
+        scheduledAt: campaign.scheduledAt?.toISOString() ?? null,
+        scheduleTimeZone: campaign.scheduleTimeZone,
+        scheduleRevision: campaign.scheduleRevision,
         sentAt: campaign.sentAt?.toISOString() ?? null,
         failedAt: campaign.failedAt?.toISOString() ?? null,
         totalRecipients: campaign._count.recipients,
@@ -82,25 +92,35 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const submissionKey = body.submissionKey;
+    const wantsSchedule = body.schedule != null;
+    const usesSubmissionKey = wantsSchedule || body.sendNow === true;
+    if (wantsSchedule && body.sendNow === true) {
+      return NextResponse.json({ error: "Elige envío inmediato o programado." }, { status: 400 });
+    }
     if (
-      body.sendNow === true &&
+      usesSubmissionKey &&
       (typeof submissionKey !== "string" ||
         !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(submissionKey))
     ) {
       return NextResponse.json({ error: "Identificador de envío inválido" }, { status: 400 });
     }
-    const requestKey = body.sendNow === true ? (submissionKey as string) : undefined;
+    const requestKey = usesSubmissionKey ? (submissionKey as string) : undefined;
     const existing = requestKey ? await findCampaignSubmission(session.user.id, requestKey) : null;
     if (existing) {
-      startFirstBatch(existing.id);
+      if (body.sendNow === true && !existing.scheduledAt) {startFirstBatch(existing.id);}
       return NextResponse.json({
         ok: true,
         campaignId: existing.id,
         recipients: existing._count.recipients,
         alreadyQueued: true,
+        scheduledAt: existing.scheduledAt,
+        scheduleTimeZone: existing.scheduleTimeZone,
       });
     }
 
+    const schedule = wantsSchedule
+      ? resolveCampaignSchedule(scheduleInput.parse(body.schedule))
+      : undefined;
     const message = campaignMessage.parse(body);
     const audience = campaignAudienceInput.parse(body);
     if (
@@ -132,18 +152,21 @@ export async function POST(request: NextRequest) {
         ...audience,
         audienceFingerprint: body.audienceFingerprint,
         submissionKey: requestKey,
+        schedule,
       });
     } catch (error) {
       const previous = requestKey
         ? await findCampaignSubmission(session.user.id, requestKey)
         : null;
       if (previous) {
-        startFirstBatch(previous.id);
+        if (body.sendNow === true && !previous.scheduledAt) {startFirstBatch(previous.id);}
         return NextResponse.json({
           ok: true,
           campaignId: previous.id,
           recipients: previous._count.recipients,
           alreadyQueued: true,
+          scheduledAt: previous.scheduledAt,
+          scheduleTimeZone: previous.scheduleTimeZone,
         });
       }
       throw error;
@@ -157,6 +180,8 @@ export async function POST(request: NextRequest) {
       ok: true,
       campaignId: campaign.id,
       recipients: campaign._count.recipients,
+      scheduledAt: campaign.scheduledAt,
+      scheduleTimeZone: campaign.scheduleTimeZone,
     });
   } catch (error) {
     if (error instanceof CampaignAudienceChanged) {

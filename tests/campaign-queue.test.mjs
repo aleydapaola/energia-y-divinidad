@@ -19,9 +19,15 @@ function queueFixture(t, deliverEmail) {
   const clock = { transaction: Promise.resolve() };
   const rows = new Map();
   const logs = new Map();
-  const campaign = { id: "campaign", status: "QUEUED", sentAt: null };
+  const campaign = {
+    id: "campaign",
+    status: "QUEUED",
+    sentAt: null,
+    scheduleRevision: 0,
+    scheduledAt: null,
+  };
   const tx = {
-    $queryRaw: async () => (["QUEUED", "SENDING"].includes(campaign.status) ? [campaign] : []),
+    $queryRaw: async () => [campaign],
     emailCampaignRecipient: {
       updateMany: async ({ where, data }) => {
         const row = rows.get(where.id);
@@ -102,10 +108,14 @@ function queueFixture(t, deliverEmail) {
       emailDeliveryFingerprint: () => "routing-snapshot",
     },
     "@/lib/prisma": { prisma },
+    "@/lib/services/campaign-schedule": load("lib/services/campaign-schedule.ts", {
+      "@/lib/prisma": { prisma },
+    }),
   });
   function add(id) {
     const row = {
       id,
+      campaignId: campaign.id,
       email: `${id}@example.test`,
       status: "QUEUED",
       dispatchToken: null,
@@ -119,8 +129,8 @@ function queueFixture(t, deliverEmail) {
     return row;
   }
   const render = () => ({ subject: "Mensaje", html: "<p>Original</p>" });
-  const dispatch = (row, html = render) =>
-    queue.dispatchCampaignRecipient("campaign", structuredClone(row), html);
+  const dispatch = (row, html = render, revision = 0) =>
+    queue.dispatchCampaignRecipient("campaign", structuredClone(row), html, revision);
   return { queue, add, dispatch, logs, campaign };
 }
 
@@ -223,4 +233,34 @@ test("a changed delivery route requires review", async (t) => {
   const row = add("route-change");
   assert.equal(await dispatch(row), "REVIEW_REQUIRED");
   assert.equal(row.providerMessageId, undefined);
+});
+
+test("campaign claims reject a future date and a stale schedule revision", async (t) => {
+  let calls = 0;
+  const { add, dispatch, campaign } = queueFixture(t, async () => {
+    calls++;
+    return { data: { id: "one" }, error: null };
+  });
+  const row = add("scheduled");
+  campaign.status = "SCHEDULED";
+  campaign.scheduledAt = new Date(Date.now() + 3600_000);
+  assert.equal(await dispatch(row), null);
+  campaign.scheduleRevision++;
+  campaign.scheduledAt = new Date(0);
+  assert.equal(await dispatch(row), null);
+  assert.equal(calls, 0);
+  assert.equal(await dispatch(row, undefined, campaign.scheduleRevision), "SENT");
+  assert.equal(calls, 1);
+});
+
+test("cancellation during an authorised attempt prevents an ambiguous retry", async (t) => {
+  const { add, dispatch, campaign } = queueFixture(t, async () => {
+    campaign.status = "CANCELLED";
+    campaign.scheduleRevision++;
+    throw new Error("Provider response missing");
+  });
+  const row = add("canceled");
+  assert.equal(await dispatch(row), "REVIEW_REQUIRED");
+  assert.equal(row.nextAttemptAt, null);
+  assert.equal(await dispatch(row), null);
 });

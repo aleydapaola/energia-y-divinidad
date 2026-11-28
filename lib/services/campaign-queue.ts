@@ -5,6 +5,11 @@ import { z } from "zod";
 import { shouldSimulateEmail } from "@/lib/email";
 import { deliverEmail, EmailDeliveryChanged, emailDeliveryFingerprint } from "@/lib/email-delivery";
 import { prisma } from "@/lib/prisma";
+import {
+  dispatchableCampaignStatuses,
+  lockCampaign,
+  mayDispatchCampaign,
+} from "@/lib/services/campaign-schedule";
 
 import type { EmailCampaignRecipient, Prisma } from "@prisma/client";
 
@@ -13,13 +18,13 @@ const RETRY_MS = 60_000;
 // Leave a margin before Resend's 24-hour key retention expires.
 const RETRY_WINDOW_MS = (24 * 60 - 5) * 60_000;
 const configurationWait = "No se pudo preparar la solicitud de correo.";
-const runningStatuses = ["QUEUED", "SENDING"] as const;
 const reviewReason = "No se pudo confirmar el envío anterior. Revisar antes de volver a enviar.";
 
 type Recipient = Pick<
   EmailCampaignRecipient,
   | "id"
   | "email"
+  | "campaignId"
   | "dispatchToken"
   | "dispatchSnapshot"
   | "firstAttemptAt"
@@ -85,7 +90,8 @@ async function saveOutcome(
 export function postponeCampaignRecipient(
   recipient: Recipient,
   action: "skip" | "defer" | "review",
-  reason: string
+  reason: string,
+  revision = 0
 ) {
   let status: Outcome = "QUEUED";
   if (action === "review" || (action === "skip" && recipient.firstAttemptAt)) {
@@ -93,8 +99,11 @@ export function postponeCampaignRecipient(
   } else if (action === "skip") {
     status = "SKIPPED";
   }
-  return prisma.$transaction((tx) =>
-    saveOutcome(
+  return prisma.$transaction(async (tx) => {
+    if (!mayDispatchCampaign(await lockCampaign(tx, recipient.campaignId), revision)) {
+      return null;
+    }
+    return saveOutcome(
       tx,
       {
         id: recipient.id,
@@ -105,14 +114,15 @@ export function postponeCampaignRecipient(
       recipient.emailLogId,
       status,
       status === "REVIEW_REQUIRED" ? reviewReason : reason
-    )
-  );
+    );
+  });
 }
 
 export async function dispatchCampaignRecipient(
   campaignId: string,
   recipient: Recipient,
-  render: () => { subject: string; html: string }
+  render: () => { subject: string; html: string },
+  revision = 0
 ) {
   let snapshot: z.infer<typeof snapshotSchema>;
   try {
@@ -138,12 +148,13 @@ export async function dispatchCampaignRecipient(
     return postponeCampaignRecipient(
       recipient,
       recipient.firstAttemptAt ? "review" : "defer",
-      configurationWait
+      configurationWait,
+      revision
     );
   }
 
   if (campaignAttemptExpired(recipient) || snapshot.simulated !== shouldSimulateEmail()) {
-    return postponeCampaignRecipient(recipient, "review", reviewReason);
+    return postponeCampaignRecipient(recipient, "review", reviewReason, revision);
   }
 
   const now = new Date();
@@ -151,11 +162,7 @@ export async function dispatchCampaignRecipient(
   const logId = recipient.emailLogId ?? `campaign-recipient-${recipient.id}`;
   const claimed = await prisma.$transaction(async (tx) => {
     // Cancellation and reprogramming must use this same campaign lock.
-    const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "email_campaigns"
-      WHERE "id" = ${campaignId} AND "status" IN ('QUEUED', 'SENDING') FOR UPDATE
-    `;
-    if (!rows.length) {
+    if (!mayDispatchCampaign(await lockCampaign(tx, campaignId), revision, now)) {
       return false;
     }
     const updated = await tx.emailCampaignRecipient.updateMany({
@@ -179,7 +186,7 @@ export async function dispatchCampaignRecipient(
       return false;
     }
     await tx.emailCampaign.updateMany({
-      where: { id: campaignId, status: "QUEUED" },
+      where: { id: campaignId, status: { in: ["QUEUED", "SCHEDULED"] } },
       data: { status: "SENDING" },
     });
     await tx.emailLog.upsert({
@@ -203,16 +210,33 @@ export async function dispatchCampaignRecipient(
   }
 
   const finish = (status: Outcome, reason: string | null, providerMessageId?: string) =>
-    prisma.$transaction((tx) =>
-      saveOutcome(
+    prisma.$transaction(async (tx) => {
+      // A response from an attempt authorised before cancellation may still be recorded.
+      const current = await lockCampaign(tx, campaignId);
+      if (!current) {
+        return null;
+      }
+      const cancelledRetry = status === "QUEUED" && current.status === "CANCELLED";
+      const result = await saveOutcome(
         tx,
         { id: recipient.id, status: "QUEUED", dispatchToken: token },
         logId,
-        status,
-        reason,
+        cancelledRetry ? "REVIEW_REQUIRED" : status,
+        cancelledRetry ? reviewReason : reason,
         providerMessageId
-      )
-    );
+      );
+      if (result === "SENT" && current.status === "CANCELLED") {
+        const accepted = await tx.emailCampaignRecipient.aggregate({
+          where: { campaignId, status: "SENT" },
+          _max: { sentAt: true },
+        });
+        await tx.emailCampaign.updateMany({
+          where: { id: campaignId },
+          data: { sentAt: accepted._max.sentAt },
+        });
+      }
+      return result;
+    });
   if (snapshot.simulated) {
     return finish("SENT", null, "dev-mode-simulated");
   }
@@ -247,7 +271,7 @@ export async function dispatchCampaignRecipient(
   return finish("QUEUED", "Resend no confirmó el envío. Se reintentará el mismo envío.");
 }
 
-export async function finishCampaignQueue(campaignId: string) {
+export async function finishCampaignQueue(campaignId: string, revision = 0) {
   const summary = await prisma.emailCampaignRecipient.groupBy({
     by: ["status"],
     where: { campaignId },
@@ -263,7 +287,8 @@ export async function finishCampaignQueue(campaignId: string) {
   await prisma.emailCampaign.updateMany({
     where: {
       id: campaignId,
-      status: { in: [...runningStatuses] },
+      scheduleRevision: revision,
+      status: { in: dispatchableCampaignStatuses },
       recipients: { none: { status: "QUEUED" } },
     },
     data: {

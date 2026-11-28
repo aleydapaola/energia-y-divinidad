@@ -1228,6 +1228,7 @@ enum EmailCampaignKind {
 }
 
 enum EmailCampaignStatus {
+  SCHEDULED
   DRAFT
   QUEUED
   SENDING
@@ -1274,6 +1275,9 @@ model EmailCampaign {
   fromEmail    String?
   testSentAt   DateTime?
   queuedAt     DateTime?
+  scheduledAt  DateTime?
+  scheduleTimeZone String?
+  scheduleRevision Int @default(0)
   sentAt       DateTime?
   failedAt     DateTime?
   errorMessage String?                   @db.Text
@@ -1285,6 +1289,7 @@ model EmailCampaign {
   updatedAt    DateTime                  @updatedAt
 
   @@index([status])
+  @@index([status, scheduledAt])
   @@index([audienceType, audienceId])
   @@index([createdAt])
   @@map("email_campaigns")

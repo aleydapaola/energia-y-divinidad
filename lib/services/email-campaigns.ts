@@ -20,8 +20,10 @@ import {
   finishCampaignQueue,
   postponeCampaignRecipient,
 } from "@/lib/services/campaign-queue";
+import { dueCampaign, reconcileCancelledCampaigns } from "@/lib/services/campaign-schedule";
 
 import type { CampaignAudienceInput } from "@/lib/campaign-audience-input";
+import type { CampaignSchedule } from "@/lib/campaign-schedule";
 
 const DEFAULT_BATCH_SIZE = 25;
 type CampaignDownloads = Awaited<ReturnType<typeof campaignDownloads>>;
@@ -43,6 +45,7 @@ export interface CreateEmailCampaignInput extends CampaignAudienceInput {
   blocks?: CampaignBlock[];
   kind: CampaignKind;
   submissionKey?: string;
+  schedule?: CampaignSchedule;
   draft?: { id: string; updatedAt: string };
   audienceFingerprint: string;
 }
@@ -254,7 +257,12 @@ export class CampaignAudienceChanged extends Error {
 export function findCampaignSubmission(createdById: string, submissionKey: string) {
   return prisma.emailCampaign.findFirst({
     where: { createdById, submissionKey },
-    select: { id: true, _count: { select: { recipients: true } } },
+    select: {
+      id: true,
+      scheduledAt: true,
+      scheduleTimeZone: true,
+      _count: { select: { recipients: true } },
+    },
   });
 }
 
@@ -277,7 +285,9 @@ export async function createEmailCampaign(input: CreateEmailCampaignInput) {
     body: input.body.trim(),
     contentBlocks: input.blocks ?? [],
     kind: input.kind,
-    status: EmailCampaignStatus.QUEUED,
+    status: input.schedule ? EmailCampaignStatus.SCHEDULED : EmailCampaignStatus.QUEUED,
+    scheduledAt: input.schedule?.scheduledAt,
+    scheduleTimeZone: input.schedule?.timeZone,
     audienceType: input.audienceType,
     audienceId: input.audienceId,
     audienceName,
@@ -388,7 +398,11 @@ export async function processEmailCampaignBatch(
   batchSize = DEFAULT_BATCH_SIZE,
   campaignId?: string
 ) {
-  const available = availableRecipient();
+  if (!campaignId) {
+    await reconcileCancelledCampaigns();
+  }
+  const now = new Date();
+  const available = availableRecipient(now);
   const result = {
     processed: 0,
     successful: 0,
@@ -401,10 +415,10 @@ export async function processEmailCampaignBatch(
   const campaign = await prisma.emailCampaign.findFirst({
     where: {
       id: campaignId,
-      status: { in: [EmailCampaignStatus.QUEUED, EmailCampaignStatus.SENDING] },
+      ...dueCampaign(now),
       recipients: { some: available },
     },
-    orderBy: { queuedAt: "asc" },
+    orderBy: [{ scheduledAt: { sort: "asc", nulls: "last" } }, { queuedAt: "asc" }],
     include: {
       recipients: {
         where: available,
@@ -417,6 +431,7 @@ export async function processEmailCampaignBatch(
     return result;
   }
   result.campaignId = campaign.id;
+  const revision = campaign.scheduleRevision;
 
   function count(status: Awaited<ReturnType<typeof postponeCampaignRecipient>>) {
     if (!status) {
@@ -445,13 +460,20 @@ export async function processEmailCampaignBatch(
   const recipients: typeof campaign.recipients = [];
   for (const recipient of campaign.recipients) {
     if (campaignAttemptExpired(recipient)) {
-      count(await postponeCampaignRecipient(recipient, "review", "Venció el plazo de reintento."));
+      count(
+        await postponeCampaignRecipient(
+          recipient,
+          "review",
+          "Venció el plazo de reintento.",
+          revision
+        )
+      );
     } else {
       recipients.push(recipient);
     }
   }
   if (!recipients.length) {
-    await finishCampaignQueue(campaign.id);
+    await finishCampaignQueue(campaign.id, revision);
     return result;
   }
 
@@ -464,7 +486,8 @@ export async function processEmailCampaignBatch(
         await postponeCampaignRecipient(
           recipient,
           "defer",
-          "No se pudo verificar la descarga de los PDF en Google Drive."
+          "No se pudo verificar la descarga de los PDF en Google Drive.",
+          revision
         )
       );
     }
@@ -481,7 +504,8 @@ export async function processEmailCampaignBatch(
           await postponeCampaignRecipient(
             recipient,
             "defer",
-            "No se pudo verificar la audiencia de Mailchimp."
+            "No se pudo verificar la audiencia de Mailchimp.",
+            revision
           )
         );
       }
@@ -492,24 +516,31 @@ export async function processEmailCampaignBatch(
   for (const recipient of recipients) {
     const eligibility = await campaignRecipientEligibility(recipient, newsletter?.config);
     if (eligibility.action !== "send") {
-      count(await postponeCampaignRecipient(recipient, eligibility.action, eligibility.reason));
+      count(
+        await postponeCampaignRecipient(recipient, eligibility.action, eligibility.reason, revision)
+      );
       continue;
     }
     count(
-      await dispatchCampaignRecipient(campaign.id, recipient, () => ({
-        subject: campaign.subject,
-        html: renderCampaignHtml({
+      await dispatchCampaignRecipient(
+        campaign.id,
+        recipient,
+        () => ({
           subject: campaign.subject,
-          body: campaign.body,
-          previewName: recipient.name,
-          newsletterFooter: newsletter?.footer,
-          attachments,
-          blocks: campaignBlocks.parse(campaign.contentBlocks ?? undefined),
+          html: renderCampaignHtml({
+            subject: campaign.subject,
+            body: campaign.body,
+            previewName: recipient.name,
+            newsletterFooter: newsletter?.footer,
+            attachments,
+            blocks: campaignBlocks.parse(campaign.contentBlocks ?? undefined),
+          }),
         }),
-      }))
+        revision
+      )
     );
   }
 
-  await finishCampaignQueue(campaign.id);
+  await finishCampaignQueue(campaign.id, revision);
   return result;
 }
