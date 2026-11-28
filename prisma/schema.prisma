@@ -1251,12 +1251,14 @@ enum EmailRecipientStatus {
   SENT
   FAILED
   SKIPPED
+  REVIEW_REQUIRED
 }
 
 model EmailCampaign {
   id           String                    @id @default(cuid())
   createdById  String
   createdByEmail String
+  submissionKey String?                  @unique
 
   title        String
   subject      String
@@ -1326,6 +1328,10 @@ model EmailCampaignRecipient {
   providerMessageId String?
   emailLogId       String?
   nextAttemptAt    DateTime?
+  dispatchToken    String?
+  dispatchSnapshot Json?
+  firstAttemptAt   DateTime?
+  attemptCount     Int                  @default(0)
   errorMessage     String?              @db.Text
   sentAt           DateTime?
 

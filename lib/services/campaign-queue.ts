@@ -1,0 +1,276 @@
+import { randomUUID } from "node:crypto";
+
+import { z } from "zod";
+
+import { shouldSimulateEmail } from "@/lib/email";
+import { deliverEmail, EmailDeliveryChanged, emailDeliveryFingerprint } from "@/lib/email-delivery";
+import { prisma } from "@/lib/prisma";
+
+import type { EmailCampaignRecipient, Prisma } from "@prisma/client";
+
+const LEASE_MS = 120_000;
+const RETRY_MS = 60_000;
+// Leave a margin before Resend's 24-hour key retention expires.
+const RETRY_WINDOW_MS = (24 * 60 - 5) * 60_000;
+const configurationWait = "No se pudo preparar la solicitud de correo.";
+const runningStatuses = ["QUEUED", "SENDING"] as const;
+const reviewReason = "No se pudo confirmar el envío anterior. Revisar antes de volver a enviar.";
+
+type Recipient = Pick<
+  EmailCampaignRecipient,
+  | "id"
+  | "email"
+  | "dispatchToken"
+  | "dispatchSnapshot"
+  | "firstAttemptAt"
+  | "attemptCount"
+  | "emailLogId"
+>;
+type Outcome = "SENT" | "FAILED" | "SKIPPED" | "QUEUED" | "REVIEW_REQUIRED";
+const snapshotSchema = z.object({
+  payload: z.object({ from: z.string(), to: z.string(), subject: z.string(), html: z.string() }),
+  fingerprint: z.string(),
+  simulated: z.boolean(),
+});
+
+export function availableRecipient(now = new Date()) {
+  return {
+    status: "QUEUED",
+    OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+  } satisfies Prisma.EmailCampaignRecipientWhereInput;
+}
+
+export function campaignAttemptExpired(recipient: Recipient, now = Date.now()) {
+  return !!recipient.firstAttemptAt && now - recipient.firstAttemptAt.getTime() >= RETRY_WINDOW_MS;
+}
+
+function resultData(status: Outcome, reason: string | null, providerMessageId?: string) {
+  return {
+    status,
+    errorMessage: reason,
+    providerMessageId,
+    sentAt: status === "SENT" ? new Date() : undefined,
+  };
+}
+
+async function saveOutcome(
+  tx: Prisma.TransactionClient,
+  where: Prisma.EmailCampaignRecipientWhereInput,
+  logId: string | null,
+  status: Outcome,
+  reason: string | null,
+  providerMessageId?: string
+) {
+  const result = resultData(status, reason, providerMessageId);
+  const updated = await tx.emailCampaignRecipient.updateMany({
+    where,
+    data: {
+      ...result,
+      dispatchToken: null,
+      nextAttemptAt: status === "QUEUED" ? new Date(Date.now() + RETRY_MS) : null,
+    },
+  });
+  if (!updated.count) {
+    return null;
+  }
+  if (logId) {
+    await tx.emailLog.update({
+      where: { id: logId },
+      data: { ...result, status: status === "QUEUED" ? "PENDING" : status },
+    });
+  }
+  return status;
+}
+
+export function postponeCampaignRecipient(
+  recipient: Recipient,
+  action: "skip" | "defer" | "review",
+  reason: string
+) {
+  let status: Outcome = "QUEUED";
+  if (action === "review" || (action === "skip" && recipient.firstAttemptAt)) {
+    status = "REVIEW_REQUIRED";
+  } else if (action === "skip") {
+    status = "SKIPPED";
+  }
+  return prisma.$transaction((tx) =>
+    saveOutcome(
+      tx,
+      {
+        id: recipient.id,
+        ...availableRecipient(),
+        dispatchToken: recipient.dispatchToken,
+        attemptCount: recipient.attemptCount,
+      },
+      recipient.emailLogId,
+      status,
+      status === "REVIEW_REQUIRED" ? reviewReason : reason
+    )
+  );
+}
+
+export async function dispatchCampaignRecipient(
+  campaignId: string,
+  recipient: Recipient,
+  render: () => { subject: string; html: string }
+) {
+  let snapshot: z.infer<typeof snapshotSchema>;
+  try {
+    if (recipient.dispatchSnapshot !== null) {
+      snapshot = snapshotSchema.parse(recipient.dispatchSnapshot);
+    } else {
+      const payload = {
+        from: process.env.EMAIL_FROM || "Energía y Divinidad <noreply@energiaydivinidad.com>",
+        to: recipient.email,
+        ...render(),
+      };
+      const simulated = shouldSimulateEmail();
+      if (!simulated && !process.env.RESEND_API_KEY) {
+        throw new Error(configurationWait);
+      }
+      snapshot = {
+        payload,
+        simulated,
+        fingerprint: simulated ? "" : emailDeliveryFingerprint(payload),
+      };
+    }
+  } catch {
+    return postponeCampaignRecipient(
+      recipient,
+      recipient.firstAttemptAt ? "review" : "defer",
+      configurationWait
+    );
+  }
+
+  if (campaignAttemptExpired(recipient) || snapshot.simulated !== shouldSimulateEmail()) {
+    return postponeCampaignRecipient(recipient, "review", reviewReason);
+  }
+
+  const now = new Date();
+  const token = randomUUID();
+  const logId = recipient.emailLogId ?? `campaign-recipient-${recipient.id}`;
+  const claimed = await prisma.$transaction(async (tx) => {
+    // Cancellation and reprogramming must use this same campaign lock.
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "email_campaigns"
+      WHERE "id" = ${campaignId} AND "status" IN ('QUEUED', 'SENDING') FOR UPDATE
+    `;
+    if (!rows.length) {
+      return false;
+    }
+    const updated = await tx.emailCampaignRecipient.updateMany({
+      where: {
+        id: recipient.id,
+        campaignId,
+        ...availableRecipient(now),
+        dispatchToken: recipient.dispatchToken,
+        attemptCount: recipient.attemptCount,
+      },
+      data: {
+        dispatchToken: token,
+        dispatchSnapshot: snapshot,
+        firstAttemptAt: recipient.firstAttemptAt ?? now,
+        attemptCount: { increment: 1 },
+        emailLogId: logId,
+        nextAttemptAt: new Date(now.getTime() + LEASE_MS),
+      },
+    });
+    if (!updated.count) {
+      return false;
+    }
+    await tx.emailCampaign.updateMany({
+      where: { id: campaignId, status: "QUEUED" },
+      data: { status: "SENDING" },
+    });
+    await tx.emailLog.upsert({
+      where: { id: logId },
+      create: {
+        id: logId,
+        to: recipient.email,
+        subject: snapshot.payload.subject,
+        entityType: "email_campaign",
+        entityId: campaignId,
+        template: "admin_campaign",
+        status: "PENDING",
+        metadata: { recipientId: recipient.id },
+      },
+      update: { status: "PENDING", errorMessage: null },
+    });
+    return true;
+  });
+  if (!claimed) {
+    return null;
+  }
+
+  const finish = (status: Outcome, reason: string | null, providerMessageId?: string) =>
+    prisma.$transaction((tx) =>
+      saveOutcome(
+        tx,
+        { id: recipient.id, status: "QUEUED", dispatchToken: token },
+        logId,
+        status,
+        reason,
+        providerMessageId
+      )
+    );
+  if (snapshot.simulated) {
+    return finish("SENT", null, "dev-mode-simulated");
+  }
+  if (Date.now() >= now.getTime() + LEASE_MS || campaignAttemptExpired(recipient)) {
+    return finish("REVIEW_REQUIRED", reviewReason);
+  }
+
+  let response: Awaited<ReturnType<typeof deliverEmail>>;
+  try {
+    response = await deliverEmail(snapshot.payload, {
+      idempotencyKey: `campaign-recipient/${recipient.id}`,
+      expectedFingerprint: snapshot.fingerprint,
+    });
+  } catch (error) {
+    return error instanceof EmailDeliveryChanged
+      ? finish("REVIEW_REQUIRED", reviewReason)
+      : finish("QUEUED", "No se obtuvo confirmación de Resend. Se reintentará el mismo envío.");
+  }
+  if (response.data?.id) {
+    return finish("SENT", null, response.data.id);
+  }
+  const error = response.error;
+  if (error?.name === "invalid_idempotent_request") {
+    return finish("REVIEW_REQUIRED", reviewReason);
+  }
+  const status = error?.statusCode;
+  if (status && status >= 400 && status < 500 && ![408, 409, 429].includes(status)) {
+    return recipient.firstAttemptAt
+      ? finish("REVIEW_REQUIRED", reviewReason)
+      : finish("FAILED", "Resend rechazó la solicitud de envío.");
+  }
+  return finish("QUEUED", "Resend no confirmó el envío. Se reintentará el mismo envío.");
+}
+
+export async function finishCampaignQueue(campaignId: string) {
+  const summary = await prisma.emailCampaignRecipient.groupBy({
+    by: ["status"],
+    where: { campaignId },
+    _count: { _all: true },
+    _max: { sentAt: true },
+  });
+  if (summary.some(({ status }) => status === "QUEUED")) {
+    return;
+  }
+  const errors = summary
+    .filter(({ status }) => status === "FAILED" || status === "REVIEW_REQUIRED")
+    .reduce((count, row) => count + row._count._all, 0);
+  await prisma.emailCampaign.updateMany({
+    where: {
+      id: campaignId,
+      status: { in: [...runningStatuses] },
+      recipients: { none: { status: "QUEUED" } },
+    },
+    data: {
+      status: errors ? "FAILED" : "SENT",
+      sentAt: summary.find(({ status }) => status === "SENT")?._max.sentAt ?? null,
+      failedAt: errors ? new Date() : null,
+      errorMessage: errors ? `${errors} destinatario(s) requieren revisión o fallaron` : null,
+    },
+  });
+}

@@ -39,6 +39,8 @@ export default async function AdminCommunicationsPage() {
           sent: campaign.recipients.filter((recipient) => recipient.status === "SENT").length,
           failed: campaign.recipients.filter((recipient) => recipient.status === "FAILED").length,
           queued: campaign.recipients.filter((recipient) => recipient.status === "QUEUED").length,
+          review: campaign.recipients.filter((recipient) => recipient.status === "REVIEW_REQUIRED")
+            .length,
         }))}
       />
     </>

@@ -1,0 +1,1 @@
+ALTER TYPE "EmailRecipientStatus" ADD VALUE 'REVIEW_REQUIRED';

@@ -1,14 +1,13 @@
 "use client";
 
 import { Eye, Loader2, Mail, Play, RefreshCw, Search, Send, Users, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { CampaignAttachments } from "./CampaignAttachments";
 
 import type { CampaignAttachmentView } from "@/lib/campaign-attachment";
 import type { CampaignBlock, CampaignKind } from "@/lib/campaign-content";
 import type { CommunicationAudienceOptions, EmailRecipientCandidate } from "@/lib/email-audiences";
-
 
 type AudienceType =
   | "ALL_USERS"
@@ -43,6 +42,7 @@ interface CampaignRow {
   sent: number;
   failed: number;
   queued: number;
+  review: number;
 }
 
 interface PreviewState {
@@ -68,6 +68,7 @@ const audienceLabels: Record<AudienceType, string> = {
 
 export function CommunicationsClient({ options, initialCampaigns }: CommunicationsClientProps) {
   const [campaigns, setCampaigns] = useState(initialCampaigns);
+  const submissionKey = useRef<string | null>(null);
   const [audienceType, setAudienceType] = useState<AudienceType>("COMBINED");
   const [audienceId, setAudienceId] = useState("");
   const [groupChoice, setGroupChoice] = useState("");
@@ -334,11 +335,12 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
   async function handleCreateCampaign() {
     if (
       !preview?.count ||
-      !confirm(`¿Poner en cola el correo para los ${preview.count} destinatarios confirmados?`)
+      !confirm(`¿Iniciar el envío ahora para los ${preview.count} destinatarios confirmados?`)
     ) {
       return;
     }
 
+    submissionKey.current ??= crypto.randomUUID();
     setCreating(true);
     setError(null);
     setMessage(null);
@@ -356,6 +358,8 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
           draft,
           ...audienceSelection,
           audienceFingerprint: preview.fingerprint,
+          sendNow: true,
+          submissionKey: submissionKey.current,
         }),
       });
       const data = await res.json();
@@ -368,7 +372,12 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         return;
       }
 
-      setMessage(`Campaña creada con ${data.recipients} destinatario(s)`);
+      setMessage(
+        data.alreadyQueued
+          ? "Este envío ya se registró. Consulta su estado en la cola."
+          : `Envío en cola para ${data.recipients} destinatario(s)`
+      );
+      submissionKey.current = null;
       setTitle("");
       setSubject("");
       setBody("");
@@ -389,6 +398,10 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         setUserSearch("");
       }
       await refreshCampaigns();
+    } catch {
+      setError(
+        "No se pudo confirmar si el envío quedó en cola. Puedes reintentar la misma solicitud."
+      );
     } finally {
       setCreating(false);
     }
@@ -409,7 +422,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
       }
 
       setMessage(
-        `Lote procesado: ${data.successful} aceptados, ${data.failed} fallidos, ${data.skipped} omitidos y ${data.deferred} aplazados`
+        `Lote procesado: ${data.successful} aceptados, ${data.failed} fallidos, ${data.skipped} omitidos y ${data.deferred} aplazados y ${data.review} por revisar`
       );
       await refreshCampaigns();
     } finally {
@@ -906,7 +919,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              Crear campaña
+              Enviar ahora
             </button>
           </div>
         </div>
@@ -1019,6 +1032,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
                   <td className="px-4 py-4 text-sm text-gray-700">
                     {campaign.sent}/{campaign.totalRecipients} enviados
                     {campaign.failed > 0 ? ` · ${campaign.failed} fallidos` : ""}
+                    {campaign.review > 0 ? ` · ${campaign.review} por revisar` : ""}
                   </td>
                   <td className="px-4 py-4 text-sm text-gray-500">
                     {new Date(campaign.createdAt).toLocaleDateString("es-CO", {

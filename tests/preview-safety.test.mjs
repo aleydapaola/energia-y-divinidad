@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test, beforeEach, afterEach } from "node:test";
 
-import { deliverEmail } from "../lib/email-delivery.ts";
+import {
+  deliverEmail,
+  EmailDeliveryChanged,
+  emailDeliveryFingerprint,
+} from "../lib/email-delivery.ts";
 import {
   assertPayPalTestEnvironment,
   isolatedCalendarId,
@@ -17,9 +21,9 @@ beforeEach(() => {
   process.env.PREVIEW_EMAIL_RECIPIENT = "preview@example.com";
   delete process.env.EMAIL_DELIVERY_MODE;
   calls = [];
-  globalThis.fetch = async (url, request) => {
+  globalThis.fetch = (url, request) => {
     calls.push({ url, request });
-    return new Response(JSON.stringify({ id: "test-email" }), { status: 200 });
+    return Promise.resolve(new Response(JSON.stringify({ id: "test-email" }), { status: 200 }));
   };
 });
 afterEach(() => {
@@ -50,6 +54,19 @@ test("redirects every Preview recipient and removes copies", async () => {
   assert.equal(sent.bcc, undefined);
   assert.deepEqual([sent.reply_to].flat(), ["preview@example.com"]);
   assert.equal(sent.subject, "[PREVIEW] Reserva");
+});
+test("a retry snapshot cannot send to a newly configured Preview mailbox", async () => {
+  const expectedFingerprint = emailDeliveryFingerprint(payload);
+  process.env.PREVIEW_EMAIL_RECIPIENT = "other@example.com";
+  await assert.rejects(
+    deliverEmail(payload, { idempotencyKey: "same-request", expectedFingerprint }),
+    EmailDeliveryChanged
+  );
+  assert.equal(calls.length, 0);
+  process.env.PREVIEW_EMAIL_RECIPIENT = "preview@example.com";
+  await deliverEmail(payload, { idempotencyKey: "same-request", expectedFingerprint });
+  assert.equal(calls.length, 1);
+  assert.equal(new Headers(calls[0].request.headers).get("Idempotency-Key"), "same-request");
 });
 for (const recipient of ["", "invalid", "one@example.com,two@example.com"]) {
   test(`blocks an invalid Preview recipient ${JSON.stringify(recipient)}`, async () => {

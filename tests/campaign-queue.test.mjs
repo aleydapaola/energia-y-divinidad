@@ -1,0 +1,226 @@
+/* eslint-disable require-await -- Synthetic asynchronous worker and persistence adapters. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { loadMembership as load } from "./helpers/membership-loader.mjs";
+
+class EmailDeliveryChanged extends Error {}
+
+function queueFixture(t, deliverEmail) {
+  const oldKey = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = "test-key";
+  t.after(() => {
+    if (oldKey) {
+      process.env.RESEND_API_KEY = oldKey;
+    } else {
+      delete process.env.RESEND_API_KEY;
+    }
+  });
+  const clock = { transaction: Promise.resolve() };
+  const rows = new Map();
+  const logs = new Map();
+  const campaign = { id: "campaign", status: "QUEUED", sentAt: null };
+  const tx = {
+    $queryRaw: async () => (["QUEUED", "SENDING"].includes(campaign.status) ? [campaign] : []),
+    emailCampaignRecipient: {
+      updateMany: async ({ where, data }) => {
+        const row = rows.get(where.id);
+        if (
+          !row ||
+          row.status !== where.status ||
+          row.dispatchToken !== where.dispatchToken ||
+          (where.attemptCount !== undefined && where.attemptCount !== row.attemptCount) ||
+          (where.OR && row.nextAttemptAt && row.nextAttemptAt > where.OR[1].nextAttemptAt.lte)
+        ) {
+          return { count: 0 };
+        }
+        const changes = Object.fromEntries(
+          Object.entries(data).filter(([, value]) => value !== undefined)
+        );
+        if (data.attemptCount) {
+          changes.attemptCount = row.attemptCount + data.attemptCount.increment;
+        }
+        Object.assign(row, changes);
+        return { count: 1 };
+      },
+      groupBy: async () => {
+        const summary = new Map();
+        for (const row of rows.values()) {
+          const prior = summary.get(row.status) ?? {
+            status: row.status,
+            _count: { _all: 0 },
+            _max: { sentAt: null },
+          };
+          prior._count._all++;
+          if (row.sentAt && (!prior._max.sentAt || row.sentAt > prior._max.sentAt)) {
+            prior._max.sentAt = row.sentAt;
+          }
+          summary.set(row.status, prior);
+        }
+        return [...summary.values()];
+      },
+    },
+    emailCampaign: {
+      updateMany: async ({ where, data }) => {
+        if (
+          typeof where.status === "string"
+            ? campaign.status === where.status
+            : where.status.in.includes(campaign.status)
+        ) {
+          Object.assign(campaign, data);
+        }
+      },
+    },
+    emailLog: {
+      upsert: async ({ where, create, update }) => {
+        logs.set(
+          where.id,
+          logs.has(where.id) ? { ...logs.get(where.id), ...update } : { ...create }
+        );
+      },
+      update: async ({ where, data }) => {
+        Object.assign(
+          logs.get(where.id),
+          Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
+        );
+      },
+    },
+  };
+  const prisma = {
+    ...tx,
+    $transaction: (run) => {
+      const result = clock.transaction.then(() => run(tx));
+      clock.transaction = result.catch(() => {});
+      return result;
+    },
+  };
+  const queue = load("lib/services/campaign-queue.ts", {
+    "@/lib/email": { shouldSimulateEmail: () => false },
+    "@/lib/email-delivery": {
+      deliverEmail,
+      EmailDeliveryChanged,
+      emailDeliveryFingerprint: () => "routing-snapshot",
+    },
+    "@/lib/prisma": { prisma },
+  });
+  function add(id) {
+    const row = {
+      id,
+      email: `${id}@example.test`,
+      status: "QUEUED",
+      dispatchToken: null,
+      dispatchSnapshot: null,
+      firstAttemptAt: null,
+      nextAttemptAt: null,
+      attemptCount: 0,
+      emailLogId: null,
+    };
+    rows.set(id, row);
+    return row;
+  }
+  const render = () => ({ subject: "Mensaje", html: "<p>Original</p>" });
+  const dispatch = (row, html = render) =>
+    queue.dispatchCampaignRecipient("campaign", structuredClone(row), html);
+  return { queue, add, dispatch, logs, campaign };
+}
+
+test("simultaneous workers authorize only one call to Resend", async (t) => {
+  const calls = [];
+  const { add, dispatch, logs } = queueFixture(t, async (payload, options) => {
+    calls.push({ payload, options });
+    return { data: { id: "one-acceptance" }, error: null };
+  });
+  const row = add("same");
+  const results = await Promise.all([dispatch(row), dispatch(row)]);
+  assert.deepEqual(results.sort(), ["SENT", null].sort());
+  assert.equal(calls.length, 1);
+  assert.equal(row.attemptCount, 1);
+  assert.equal(row.providerMessageId, "one-acceptance");
+  assert.equal(logs.size, 1);
+});
+
+test("after acceptance and a lost response, the retry keeps the same provider identity and payload", async (t) => {
+  const accepted = new Map();
+  const calls = [];
+  const { add, dispatch, logs } = queueFixture(t, async (payload, options) => {
+    const key = options.idempotencyKey;
+    calls.push({ payload, options });
+    if (!accepted.has(key)) {
+      accepted.set(key, "one-acceptance");
+      throw new Error("Response lost after acceptance");
+    }
+    return { data: { id: accepted.get(key) }, error: null };
+  });
+  const row = add("retry");
+  assert.equal(await dispatch(row), "QUEUED");
+  assert.ok(row.nextAttemptAt > new Date());
+  assert.equal(await dispatch(row), null);
+  row.nextAttemptAt = new Date(0);
+  assert.equal(
+    await dispatch(row, () => assert.fail("Retry must reuse the stored message")),
+    "SENT"
+  );
+  assert.deepEqual(calls[0], calls[1]);
+  assert.equal(accepted.size, 1);
+  assert.equal(logs.size, 1);
+  assert.equal(row.attemptCount, 2);
+  assert.equal(row.providerMessageId, "one-acceptance");
+});
+
+test("an expired or unsubscribed ambiguous attempt requires review and makes no new call", async (t) => {
+  let calls = 0;
+  const { add, dispatch, queue } = queueFixture(t, async () => {
+    calls++;
+    throw new Error("Response lost");
+  });
+  const expired = add("expired");
+  await dispatch(expired);
+  const optedOut = add("opted-out");
+  await dispatch(optedOut);
+  expired.firstAttemptAt = new Date(Date.now() - 25 * 3600 * 1000);
+  expired.nextAttemptAt = new Date(0);
+  optedOut.nextAttemptAt = new Date(0);
+  assert.equal(await dispatch(expired), "REVIEW_REQUIRED");
+  assert.equal(await queue.postponeCampaignRecipient(optedOut, "skip", "Baja"), "REVIEW_REQUIRED");
+  assert.equal(calls, 2);
+});
+
+test("a partial failure preserves the accepted recipients and the real send date", async (t) => {
+  const count = new Map();
+  const { add, dispatch, queue, campaign } = queueFixture(t, async ({ to }) => {
+    const attempts = (count.get(to) ?? 0) + 1;
+    count.set(to, attempts);
+    if (to.startsWith("error")) {
+      return { data: null, error: { statusCode: 422, name: "validation_error" } };
+    }
+    if (to.startsWith("temporary") && attempts === 1) {
+      return { data: null, error: { statusCode: 429, name: "rate_limit_exceeded" } };
+    }
+    return { data: { id: to }, error: null };
+  });
+  const success = add("success");
+  const failed = add("error");
+  const temporary = add("temporary");
+  assert.equal(await dispatch(success), "SENT");
+  assert.equal(await dispatch(failed), "FAILED");
+  assert.equal(await dispatch(temporary), "QUEUED");
+  await queue.finishCampaignQueue("campaign");
+  assert.equal(campaign.status, "SENDING");
+  temporary.nextAttemptAt = new Date(0);
+  assert.equal(await dispatch(temporary), "SENT");
+  await queue.finishCampaignQueue("campaign");
+  assert.equal(campaign.status, "FAILED");
+  assert.ok(campaign.sentAt instanceof Date);
+  assert.equal(count.get(success.email), 1);
+  assert.equal(count.get(failed.email), 1);
+  assert.equal(count.get(temporary.email), 2);
+});
+
+test("a changed delivery route requires review", async (t) => {
+  const { add, dispatch } = queueFixture(t, async () => {
+    throw new EmailDeliveryChanged();
+  });
+  const row = add("route-change");
+  assert.equal(await dispatch(row), "REVIEW_REQUIRED");
+  assert.equal(row.providerMessageId, undefined);
+});

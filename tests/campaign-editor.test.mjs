@@ -33,6 +33,7 @@ test("combined audience deduplicates and refuses confirmation when a hidden addr
     "@/sanity/lib/client": { client: { fetch: async () => [] } },
   });
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
     "@/lib/services/campaign-consent": {},
@@ -83,6 +84,7 @@ test("preview and delivery template renders labels and alt text safely", () => {
   process.env.NEXT_PUBLIC_SANITY_PROJECT_ID = "synthetic";
   process.env.NEXT_PUBLIC_SANITY_DATASET = "preview";
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
     "@/lib/services/campaign-consent": {},
@@ -147,6 +149,7 @@ test("draft updates preserve draft status and reject a stale edit or a queued ca
     "@/lib/admin-auth": {
       requireAdminSession: async () => (admin ? { user: { id: "admin" } } : null),
     },
+    "@/lib/services/campaign-queue": {},
     "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": content,
     "@/lib/prisma": {
@@ -183,4 +186,64 @@ test("draft updates preserve draft status and reject a stale edit or a queued ca
   assert.equal((await drafts.PATCH(request(), context)).status, 409);
   row.status = "QUEUED";
   assert.equal((await drafts.GET(request(), context)).status, 404);
+});
+
+test("retrying an immediate submission reuses the campaign and targets its queue", async () => {
+  const key = "95a0796c-ad5c-47f3-964d-5d996ff82d0a";
+  let saved;
+  let created = 0;
+  const afterResponse = [];
+  const processed = [];
+  const route = load("app/api/admin/communications/campaigns/route.ts", {
+    "next/server": {
+      NextResponse: { json: Response.json },
+      after: (callback) => afterResponse.push(callback),
+    },
+    "@/lib/admin-auth": {
+      requireAdminSession: async () => ({ user: { id: "admin", email: "test@example.test" } }),
+    },
+    "@/lib/campaign-audience-input": load("lib/campaign-audience-input.ts"),
+    "@/lib/campaign-content": content,
+    "@/lib/prisma": {},
+    "@/lib/services/email-campaigns": {
+      CampaignAudienceChanged: class extends Error {},
+      findCampaignSubmission: async (admin, requested) => {
+        assert.equal(admin, "admin");
+        assert.equal(requested, key);
+        return saved ?? null;
+      },
+      createEmailCampaign: async (input) => {
+        assert.equal(input.submissionKey, key);
+        created++;
+        return (saved = { id: "one-campaign", _count: { recipients: 1 } });
+      },
+      processEmailCampaignBatch: async (_batchSize, id) => {
+        processed.push(id);
+      },
+    },
+  });
+  const post = () =>
+    route.POST(
+      new Request("https://preview.example.test/communications", {
+        method: "POST",
+        body: JSON.stringify({
+          title: "Test",
+          kind: "OPERATIONAL",
+          subject: "Test",
+          body: "Test",
+          audienceType: "SELECTED_USERS",
+          userIds: ["user"],
+          audienceFingerprint: "b".repeat(64),
+          sendNow: true,
+          submissionKey: key,
+        }),
+      })
+    );
+  assert.equal((await (await post()).json()).campaignId, "one-campaign");
+  const retry = await (await post()).json();
+  assert.equal(retry.campaignId, "one-campaign");
+  assert.equal(retry.alreadyQueued, true);
+  assert.equal(created, 1);
+  await Promise.all(afterResponse.map(async (task) => task()));
+  assert.deepEqual(processed, ["one-campaign", "one-campaign"]);
 });

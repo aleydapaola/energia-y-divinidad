@@ -1,9 +1,4 @@
-import {
-  EmailCampaignAudienceType,
-  EmailCampaignStatus,
-  EmailRecipientStatus,
-  Prisma,
-} from "@prisma/client";
+import { EmailCampaignStatus, EmailRecipientStatus, Prisma } from "@prisma/client";
 
 import { campaignBlocks, type CampaignBlock, type CampaignKind } from "@/lib/campaign-content";
 import { sendEmailWithLogging } from "@/lib/email";
@@ -11,7 +6,6 @@ import {
   emailAudienceFingerprint,
   getAudienceName,
   resolveEmailAudience,
-  type EmailRecipientCandidate,
 } from "@/lib/email-audiences";
 import { prisma } from "@/lib/prisma";
 import {
@@ -19,11 +13,17 @@ import {
   campaignRecipientEligibility,
 } from "@/lib/services/campaign-consent";
 import { campaignDownloads } from "@/lib/services/campaign-drive";
+import {
+  availableRecipient,
+  campaignAttemptExpired,
+  dispatchCampaignRecipient,
+  finishCampaignQueue,
+  postponeCampaignRecipient,
+} from "@/lib/services/campaign-queue";
 
 import type { CampaignAudienceInput } from "@/lib/campaign-audience-input";
 
 const DEFAULT_BATCH_SIZE = 25;
-const PREFERENCES_RETRY_MS = 60_000;
 type CampaignDownloads = Awaited<ReturnType<typeof campaignDownloads>>;
 type NewsletterSettings = Awaited<ReturnType<typeof campaignNewsletterSettings>>;
 const APP_URL =
@@ -42,6 +42,7 @@ export interface CreateEmailCampaignInput extends CampaignAudienceInput {
   body: string;
   blocks?: CampaignBlock[];
   kind: CampaignKind;
+  submissionKey?: string;
   draft?: { id: string; updatedAt: string };
   audienceFingerprint: string;
 }
@@ -250,6 +251,13 @@ export class CampaignAudienceChanged extends Error {
   }
 }
 
+export function findCampaignSubmission(createdById: string, submissionKey: string) {
+  return prisma.emailCampaign.findFirst({
+    where: { createdById, submissionKey },
+    select: { id: true, _count: { select: { recipients: true } } },
+  });
+}
+
 export async function createEmailCampaign(input: CreateEmailCampaignInput) {
   validateCampaignInput(input);
 
@@ -263,6 +271,7 @@ export async function createEmailCampaign(input: CreateEmailCampaignInput) {
   const audienceName = await getAudienceName(input);
 
   const data = {
+    submissionKey: input.submissionKey,
     title: input.title.trim(),
     subject: input.subject.trim(),
     body: input.body.trim(),
@@ -375,50 +384,23 @@ export async function sendCampaignTestEmail(params: {
   return result;
 }
 
-function sendRecipientEmail(params: {
-  campaign: {
-    id: string;
-    subject: string;
-    body: string;
-    contentBlocks: Prisma.JsonValue;
-    audienceType: EmailCampaignAudienceType;
-    audienceId: string | null;
-  };
-  recipient: EmailRecipientCandidate & { id: string };
-  newsletterFooter?: NewsletterSettings["footer"];
-  attachments: CampaignDownloads;
-}) {
-  const html = renderCampaignHtml({
-    subject: params.campaign.subject,
-    body: params.campaign.body,
-    previewName: params.recipient.name,
-    newsletterFooter: params.newsletterFooter,
-    attachments: params.attachments,
-    blocks: campaignBlocks.parse(params.campaign.contentBlocks ?? undefined),
-  });
-
-  return sendEmailWithLogging({
-    to: params.recipient.email,
-    subject: params.campaign.subject,
-    template: "admin_campaign",
-    html,
-    entityType: "email_campaign",
-    entityId: params.campaign.id,
-    metadata: {
-      recipientId: params.recipient.id,
-      audienceType: params.campaign.audienceType,
-      audienceId: params.campaign.audienceId,
-    },
-  });
-}
-
-export async function processEmailCampaignBatch(batchSize = DEFAULT_BATCH_SIZE) {
-  const available = {
-    status: EmailRecipientStatus.QUEUED,
-    OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+export async function processEmailCampaignBatch(
+  batchSize = DEFAULT_BATCH_SIZE,
+  campaignId?: string
+) {
+  const available = availableRecipient();
+  const result = {
+    processed: 0,
+    successful: 0,
+    failed: 0,
+    skipped: 0,
+    deferred: 0,
+    review: 0,
+    campaignId: null as string | null,
   };
   const campaign = await prisma.emailCampaign.findFirst({
     where: {
+      id: campaignId,
       status: { in: [EmailCampaignStatus.QUEUED, EmailCampaignStatus.SENDING] },
       recipients: { some: available },
     },
@@ -431,30 +413,62 @@ export async function processEmailCampaignBatch(batchSize = DEFAULT_BATCH_SIZE) 
       },
     },
   });
-
   if (!campaign) {
-    return { processed: 0, successful: 0, failed: 0, skipped: 0, deferred: 0, campaignId: null };
+    return result;
+  }
+  result.campaignId = campaign.id;
+
+  function count(status: Awaited<ReturnType<typeof postponeCampaignRecipient>>) {
+    if (!status) {
+      return;
+    }
+    result.processed++;
+    switch (status) {
+      case "SENT":
+        result.successful++;
+        break;
+      case "FAILED":
+        result.failed++;
+        break;
+      case "SKIPPED":
+        result.skipped++;
+        break;
+      case "QUEUED":
+        result.deferred++;
+        break;
+      case "REVIEW_REQUIRED":
+        result.review++;
+        break;
+    }
+  }
+
+  const recipients: typeof campaign.recipients = [];
+  for (const recipient of campaign.recipients) {
+    if (campaignAttemptExpired(recipient)) {
+      count(await postponeCampaignRecipient(recipient, "review", "Venció el plazo de reintento."));
+    } else {
+      recipients.push(recipient);
+    }
+  }
+  if (!recipients.length) {
+    await finishCampaignQueue(campaign.id);
+    return result;
   }
 
   let attachments: CampaignDownloads;
   try {
     attachments = await campaignDownloads(campaign.id);
   } catch {
-    await prisma.emailCampaignRecipient.updateMany({
-      where: { campaignId: campaign.id, ...available },
-      data: {
-        errorMessage: "No se pudo verificar la descarga de los PDF en Google Drive",
-        nextAttemptAt: new Date(Date.now() + PREFERENCES_RETRY_MS),
-      },
-    });
-    return {
-      processed: 0,
-      successful: 0,
-      failed: 0,
-      skipped: 0,
-      deferred: campaign.recipients.length,
-      campaignId: campaign.id,
-    };
+    for (const recipient of recipients) {
+      count(
+        await postponeCampaignRecipient(
+          recipient,
+          "defer",
+          "No se pudo verificar la descarga de los PDF en Google Drive."
+        )
+      );
+    }
+    return result;
   }
 
   let newsletter: NewsletterSettings | undefined;
@@ -462,118 +476,40 @@ export async function processEmailCampaignBatch(batchSize = DEFAULT_BATCH_SIZE) 
     try {
       newsletter = await campaignNewsletterSettings();
     } catch {
-      await prisma.emailCampaignRecipient.updateMany({
-        where: { campaignId: campaign.id, ...available },
-        data: {
-          errorMessage: "No se pudo verificar la audiencia de Mailchimp",
-          nextAttemptAt: new Date(Date.now() + PREFERENCES_RETRY_MS),
-        },
-      });
-      return {
-        processed: 0,
-        successful: 0,
-        failed: 0,
-        skipped: 0,
-        deferred: campaign.recipients.length,
-        campaignId: campaign.id,
-      };
+      for (const recipient of recipients) {
+        count(
+          await postponeCampaignRecipient(
+            recipient,
+            "defer",
+            "No se pudo verificar la audiencia de Mailchimp."
+          )
+        );
+      }
+      return result;
     }
   }
 
-  await prisma.emailCampaign.update({
-    where: { id: campaign.id },
-    data: { status: "SENDING" },
-  });
-
-  let successful = 0;
-  let failed = 0;
-  let skipped = 0;
-  let deferred = 0;
-
-  for (const recipient of campaign.recipients) {
+  for (const recipient of recipients) {
     const eligibility = await campaignRecipientEligibility(recipient, newsletter?.config);
     if (eligibility.action !== "send") {
-      if (eligibility.action === "skip") {
-        skipped++;
-      } else {
-        deferred++;
-      }
-      await prisma.emailCampaignRecipient.updateMany({
-        where: { id: recipient.id, ...available },
-        data: {
-          status: eligibility.action === "skip" ? "SKIPPED" : "QUEUED",
-          errorMessage: eligibility.reason,
-          nextAttemptAt:
-            eligibility.action === "defer" ? new Date(Date.now() + PREFERENCES_RETRY_MS) : null,
-        },
-      });
+      count(await postponeCampaignRecipient(recipient, eligibility.action, eligibility.reason));
       continue;
     }
-    const result = await sendRecipientEmail({
-      campaign,
-      newsletterFooter: newsletter?.footer,
-      attachments,
-      recipient: {
-        id: recipient.id,
-        userId: recipient.userId,
-        email: recipient.email,
-        name: recipient.name,
-      },
-    });
-
-    if (result.success) {
-      successful++;
-      await prisma.emailCampaignRecipient.update({
-        where: { id: recipient.id },
-        data: {
-          status: "SENT",
-          providerMessageId: result.messageId,
-          emailLogId: result.emailLogId,
-          sentAt: new Date(),
-          errorMessage: null,
-          nextAttemptAt: null,
-        },
-      });
-    } else {
-      failed++;
-      await prisma.emailCampaignRecipient.update({
-        where: { id: recipient.id },
-        data: {
-          status: "FAILED",
-          nextAttemptAt: null,
-          emailLogId: result.emailLogId,
-          errorMessage:
-            result.error instanceof Error ? result.error.message : "Error enviando email",
-        },
-      });
-    }
+    count(
+      await dispatchCampaignRecipient(campaign.id, recipient, () => ({
+        subject: campaign.subject,
+        html: renderCampaignHtml({
+          subject: campaign.subject,
+          body: campaign.body,
+          previewName: recipient.name,
+          newsletterFooter: newsletter?.footer,
+          attachments,
+          blocks: campaignBlocks.parse(campaign.contentBlocks ?? undefined),
+        }),
+      }))
+    );
   }
 
-  const remaining = await prisma.emailCampaignRecipient.count({
-    where: { campaignId: campaign.id, status: "QUEUED" },
-  });
-  const failedTotal = await prisma.emailCampaignRecipient.count({
-    where: { campaignId: campaign.id, status: "FAILED" },
-  });
-
-  if (remaining === 0) {
-    await prisma.emailCampaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: failedTotal > 0 ? "FAILED" : "SENT",
-        sentAt: failedTotal > 0 ? null : new Date(),
-        failedAt: failedTotal > 0 ? new Date() : null,
-        errorMessage: failedTotal > 0 ? `${failedTotal} destinatario(s) fallaron` : null,
-      },
-    });
-  }
-
-  return {
-    processed: campaign.recipients.length,
-    successful,
-    failed,
-    skipped,
-    deferred,
-    campaignId: campaign.id,
-  };
+  await finishCampaignQueue(campaign.id);
+  return result;
 }

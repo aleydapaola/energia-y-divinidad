@@ -65,53 +65,48 @@ test("dispatch checks the current newsletter subscription and operational opt-ou
   assert.equal(calls, newsletterCalls);
 });
 
-test("the batch sends only eligible recipients and preserves deferred rows", async () => {
-  const recipients = ["skip", "defer", "send"].map((id) => ({
-    id,
-    userId: id,
-    email: `${id}@example.test`,
-    name: null,
-  }));
-  const updates = [];
-  const sends = [];
+test("the batch dispatches only eligible recipients and postpones errors", async () => {
+  const recipients = ["skip", "defer", "send"].map((id) => ({ id, email: `${id}@example.test` }));
+  const calls = [];
+  let driveUnavailable = false;
   const campaign = {
     id: "campaign",
     kind: "NEWSLETTER",
-    audienceType: "COMBINED",
-    audienceId: null,
     subject: "Newsletter",
     body: "Hola",
     contentBlocks: null,
     recipients,
   };
-  const prisma = {
-    emailCampaign: {
-      findFirst: async () => campaign,
-      update: async ({ data }) => {
-        assert.equal(data.status, "SENDING");
-      },
+  const queue = {
+    availableRecipient: () => ({ status: "QUEUED" }),
+    campaignAttemptExpired: () => false,
+    finishCampaignQueue: async () => {},
+    postponeCampaignRecipient: async ({ id }, action) => {
+      calls.push([action, id]);
+      return action === "skip" ? "SKIPPED" : "QUEUED";
     },
-    emailCampaignRecipient: {
-      update: async (update) => {
-        updates.push(update);
-      },
-      updateMany: async (update) => {
-        updates.push(update);
-      },
-      count: async ({ where }) => (where.status === "QUEUED" ? 1 : 0),
+    dispatchCampaignRecipient: async (_id, recipient, render) => {
+      calls.push(["send", recipient.id]);
+      const { html } = render();
+      assert.match(html, /Darme de baja/);
+      assert.match(html, /Ejemplo &lt;dirección&gt;/);
+      return "SENT";
     },
   };
   const campaigns = load("lib/services/email-campaigns.ts", {
-    "@/lib/services/campaign-drive": { campaignDownloads: async () => [] },
     "@/lib/campaign-content": load("lib/campaign-content.ts"),
-    "@/lib/email": {
-      sendEmailWithLogging: async (message) => {
-        sends.push(message);
-        return { success: true, messageId: "synthetic-resend-id" };
+    "@/lib/email": {},
+    "@/lib/email-audiences": {},
+    "@/lib/prisma": { prisma: { emailCampaign: { findFirst: async () => campaign } } },
+    "@/lib/services/campaign-drive": {
+      campaignDownloads: async () => {
+        if (driveUnavailable) {
+          throw new Error("PDF permission revoked");
+        }
+        return [];
       },
     },
-    "@/lib/email-audiences": {},
-    "@/lib/prisma": { prisma },
+    "@/lib/services/campaign-queue": queue,
     "@/lib/services/campaign-consent": {
       campaignNewsletterSettings: async () => ({ config, footer }),
       campaignRecipientEligibility: async ({ id }, currentConfig) => {
@@ -124,15 +119,19 @@ test("the batch sends only eligible recipients and preserves deferred rows", asy
   assert.equal(result.successful, 1);
   assert.equal(result.skipped, 1);
   assert.equal(result.deferred, 1);
-  assert.deepEqual(
-    sends.map(({ to }) => to),
-    ["send@example.test"]
-  );
-  assert.match(sends[0].html, /Darme de baja/);
-  assert.match(sends[0].html, /\?u=test&amp;id=synthetic-list/);
-  assert.match(sends[0].html, /Ejemplo &lt;dirección&gt;/);
-  assert.equal(updates[0].data.status, "SKIPPED");
-  assert.equal(updates[1].data.status, "QUEUED");
-  assert.ok(updates[1].data.nextAttemptAt > new Date());
-  assert.equal(updates[2].data.providerMessageId, "synthetic-resend-id");
+  assert.deepEqual(calls, [
+    ["skip", "skip"],
+    ["defer", "defer"],
+    ["send", "send"],
+  ]);
+  driveUnavailable = true;
+  calls.length = 0;
+  const unavailable = await campaigns.processEmailCampaignBatch();
+  assert.equal(unavailable.successful, 0);
+  assert.equal(unavailable.deferred, 3);
+  assert.deepEqual(calls, [
+    ["defer", "skip"],
+    ["defer", "defer"],
+    ["defer", "send"],
+  ]);
 });
