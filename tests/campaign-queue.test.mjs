@@ -109,6 +109,7 @@ function queueFixture(t, deliverEmail) {
     },
     "@/lib/prisma": { prisma },
     "@/lib/services/campaign-schedule": load("lib/services/campaign-schedule.ts", {
+      "@/lib/campaign-alarm": load("lib/campaign-alarm.ts"),
       "@/lib/prisma": { prisma },
     }),
   });
@@ -147,6 +148,26 @@ test("simultaneous workers authorize only one call to Resend", async (t) => {
   assert.equal(row.attemptCount, 1);
   assert.equal(row.providerMessageId, "one-acceptance");
   assert.equal(logs.size, 1);
+});
+
+test("a scheduled campaign tracks 70 distinct acceptances without duplicate calls", async (t) => {
+  const calls = [];
+  const { add, dispatch, logs, campaign, queue } = queueFixture(t, async (payload, options) => {
+    calls.push(options.idempotencyKey);
+    return { data: { id: `accepted-${payload.to}` }, error: null };
+  });
+  campaign.status = "SCHEDULED";
+  campaign.scheduledAt = new Date(Date.now() - 1000);
+  const recipients = Array.from({ length: 70 }, (_, index) => add(`member-${index + 1}`));
+  for (const recipient of recipients) {
+    const outcomes = await Promise.all([dispatch(recipient), dispatch(recipient)]);
+    assert.deepEqual(outcomes, ["SENT", null]);
+  }
+  await queue.finishCampaignQueue(campaign.id);
+  assert.equal(campaign.status, "SENT");
+  assert.equal(calls.length, 70);
+  assert.equal(new Set(calls).size, 70);
+  assert.equal(logs.size, 70);
 });
 
 test("after acceptance and a lost response, the retry keeps the same provider identity and payload", async (t) => {

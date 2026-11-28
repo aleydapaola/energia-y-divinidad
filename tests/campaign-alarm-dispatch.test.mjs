@@ -1,0 +1,142 @@
+/* eslint-disable require-await -- Isolated campaign and alarm adapters. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { loadMembership as load } from "./helpers/membership-loader.mjs";
+
+test("only the configured Preview Worker can acknowledge campaign scheduling", async (t) => {
+  const { armCampaignAlarm, CampaignAlarmUnavailable } = load("lib/campaign-alarm.ts");
+  const config = {
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "preview",
+    CAMPAIGN_SCHEDULER_URL: "https://eyd-communications-preview-scheduler.test-account.workers.dev",
+    CAMPAIGN_SCHEDULER_TOKEN: "a-synthetic-token-at-least-32-characters",
+  };
+  const previous = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+  Object.assign(process.env, config);
+
+  const alarm = { campaignId: "campaign-test", revision: 2, scheduledAt: 1_800_000_000_000 };
+  let status = 202;
+  let response = alarm;
+  const request = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.href, `${config.CAMPAIGN_SCHEDULER_URL}/alarms`);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.Authorization, `Bearer ${config.CAMPAIGN_SCHEDULER_TOKEN}`);
+    assert.deepEqual(JSON.parse(options.body), alarm);
+    return Response.json(response, { status });
+  });
+
+  await armCampaignAlarm(alarm);
+  status = 503;
+  await assert.rejects(armCampaignAlarm(alarm), CampaignAlarmUnavailable);
+  status = 202;
+  response = { ...alarm, revision: 1 };
+  await assert.rejects(armCampaignAlarm(alarm), CampaignAlarmUnavailable);
+  process.env.CAMPAIGN_SCHEDULER_URL = "https://third-party.example.test/";
+  await assert.rejects(armCampaignAlarm(alarm), CampaignAlarmUnavailable);
+  process.env.VERCEL_ENV = "production";
+  process.env.CAMPAIGN_SCHEDULER_URL = config.CAMPAIGN_SCHEDULER_URL;
+  await assert.rejects(armCampaignAlarm(alarm), CampaignAlarmUnavailable);
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test("a reschedule requires a confirmed alarm before committing the new revision", async () => {
+  const { CampaignAlarmUnavailable } = load("lib/campaign-alarm.ts");
+  const scheduledAt = new Date(Date.now() + 60_000);
+  const initial = { id: "campaign", status: "SCHEDULED", scheduleRevision: 0 };
+  let saved = initial;
+  let canArm = false;
+  const prisma = {
+    $transaction: async (run) => {
+      let pending = { ...saved };
+      await run({
+        $queryRaw: async () => [pending],
+        emailCampaign: {
+          update: async ({ data }) => {
+            pending = { ...data, scheduleRevision: pending.scheduleRevision + 1 };
+          },
+        },
+        emailCampaignRecipient: { count: async () => 0, updateMany: async () => {} },
+      });
+      saved = pending;
+    },
+  };
+  const { changeCampaignSchedule } = load("lib/services/campaign-schedule.ts", {
+    "@/lib/prisma": { prisma },
+    "@/lib/campaign-alarm": {
+      armCampaignAlarm: async (alarm) => {
+        assert.equal(saved, initial);
+        assert.deepEqual(alarm, { campaignId: "campaign", revision: 1, scheduledAt: +scheduledAt });
+        if (!canArm) {
+          throw new CampaignAlarmUnavailable();
+        }
+      },
+    },
+  });
+  const command = { action: "reschedule", schedule: { scheduledAt, timeZone: "America/Bogota" } };
+  await assert.rejects(changeCampaignSchedule("campaign", 0, command), CampaignAlarmUnavailable);
+  assert.equal(saved, initial);
+  canArm = true;
+  await changeCampaignSchedule("campaign", 0, command);
+  assert.equal(saved.scheduleRevision, 1);
+  assert.equal(saved.scheduledAt, scheduledAt);
+});
+
+test("an alarm ignores stale revisions and rearms unfinished work at its next eligible time", async (t) => {
+  const now = 1_800_000_000_000;
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const alarm = { campaignId: "campaign", revision: 2, scheduledAt: now - 500 };
+  let campaign = null;
+  let nextAttempt = null;
+  const calls = [];
+  const { processCampaignAlarm } = load("lib/services/campaign-alarm-dispatch.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        emailCampaign: { findUnique: async () => campaign },
+        emailCampaignRecipient: { findFirst: async () => nextAttempt },
+      },
+    },
+    "@/lib/services/campaign-queue": {
+      finishCampaignQueue: async (id, revision) => calls.push(["finish", id, revision]),
+    },
+    "@/lib/services/campaign-schedule": {
+      dispatchableCampaignStatuses: ["SCHEDULED", "SENDING"],
+      reconcileCancelledCampaigns: async (_date, id) => calls.push(["cancelled", id]),
+    },
+    "@/lib/services/email-campaigns": {
+      processEmailCampaignBatch: async (...args) => calls.push(["batch", ...args]),
+    },
+  });
+  assert.equal(await processCampaignAlarm({ ...alarm, scheduledAt: now + 1000 }), now + 1000);
+  assert.equal(await processCampaignAlarm(alarm), now + 3000);
+  campaign = { status: "SCHEDULED", scheduleRevision: 3, scheduledAt: new Date(alarm.scheduledAt) };
+  assert.equal(await processCampaignAlarm(alarm), null);
+  campaign.scheduleRevision = 2;
+  campaign.scheduledAt = new Date(alarm.scheduledAt - 1000);
+  assert.equal(await processCampaignAlarm(alarm), null);
+  assert.deepEqual(calls, []);
+
+  campaign.scheduledAt = new Date(alarm.scheduledAt);
+  nextAttempt = { nextAttemptAt: null };
+  assert.equal(await processCampaignAlarm(alarm), now + 250);
+  nextAttempt = { nextAttemptAt: new Date(now + 60_000) };
+  assert.equal(await processCampaignAlarm(alarm), now + 60_000);
+  campaign.status = "CANCELLED";
+  nextAttempt = null;
+  assert.equal(await processCampaignAlarm(alarm), null);
+  assert.deepEqual(calls, [
+    ["batch", 10, "campaign", 2],
+    ["batch", 10, "campaign", 2],
+    ["cancelled", "campaign"],
+    ["finish", "campaign", 2],
+  ]);
+});

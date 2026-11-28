@@ -1,0 +1,12 @@
+{
+  "name": "eyd-communications-preview-alarm-probe",
+  "main": "campaign-alarm-probe.mjs",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE", "class_name": "CampaignAlarmProbe" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CampaignAlarmProbe"] }],
+}

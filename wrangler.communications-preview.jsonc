@@ -1,0 +1,23 @@
+{
+  "name": "eyd-communications-preview-scheduler",
+  "main": "scripts/campaign-scheduler.mjs",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "VERCEL_ENV": "preview",
+    "EMAIL_DELIVERY_MODE": "preview",
+    "NEXT_PUBLIC_SANITY_PROJECT_ID": "81jpalr2",
+    "NEXT_PUBLIC_SANITY_DATASET": "preview",
+    "PREVIEW_SANITY_DATASET": "preview",
+  },
+  "alias": {
+    "@/lib/prisma": "./scripts/campaign-scheduler-prisma.mjs",
+    "@prisma/client": "./node_modules/.cache/eyd-campaign-scheduler/prisma/wasm.js",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "CAMPAIGN_ALARM", "class_name": "CampaignAlarmClock" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CampaignAlarmClock"] }],
+}

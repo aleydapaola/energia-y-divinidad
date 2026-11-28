@@ -22,7 +22,7 @@ test("dispatch checks the current newsletter subscription and operational opt-ou
   let state = "subscribed";
   let calls = 0;
   const consent = load("lib/services/campaign-consent.ts", {
-    "@/lib/newsletter-gift": { readNewsletterList: async () => footer },
+    "@/lib/newsletter-list": { readNewsletterList: async () => footer },
     "@/lib/newsletter-gift-config": { newsletterGiftConfiguration: () => config },
     "@/lib/prisma": {
       prisma: { user: { findFirst: async () => (optedOut ? { id: "user" } : null) } },
@@ -94,6 +94,7 @@ test("the batch dispatches only eligible recipients and postpones errors", async
     },
   };
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/campaign-alarm": load("lib/campaign-alarm.ts"),
     "@/lib/campaign-content": load("lib/campaign-content.ts"),
     "@/lib/email": {},
     "@/lib/email-audiences": {},

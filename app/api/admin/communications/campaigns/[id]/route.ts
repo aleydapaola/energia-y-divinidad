@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireAdminSession } from "@/lib/admin-auth";
+import { CampaignAlarmUnavailable } from "@/lib/campaign-alarm";
 import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
 import { CampaignScheduleConflict, changeCampaignSchedule } from "@/lib/services/campaign-schedule";
 
@@ -37,6 +38,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     await changeCampaignSchedule(id, action.revision, change);
     return NextResponse.json({ ok: true, status });
   } catch (error) {
+    if (error instanceof CampaignAlarmUnavailable) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "No se pudo actualizar la programación." },
       { status: error instanceof CampaignScheduleConflict ? 409 : 400 }

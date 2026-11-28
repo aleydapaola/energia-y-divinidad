@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { loadMembership as load } from "./helpers/membership-loader.mjs";
 
 const content = load("lib/campaign-content.ts");
+const alarm = load("lib/campaign-alarm.ts");
 const groupRecipients = Array.from({ length: 30 }, (_, i) => ({
   id: `user-${i.toString().padStart(2, "0")}`,
   email: `person-${i.toString().padStart(2, "0")}@example.test`,
@@ -33,6 +34,7 @@ test("combined audience deduplicates and refuses confirmation when a hidden addr
     "@/sanity/lib/client": { client: { fetch: async () => [] } },
   });
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/campaign-alarm": alarm,
     "@/lib/services/campaign-schedule": {
       dueCampaign: () => ({}),
       reconcileCancelledCampaigns: async () => {},
@@ -88,6 +90,7 @@ test("preview and delivery template renders labels and alt text safely", () => {
   process.env.NEXT_PUBLIC_SANITY_PROJECT_ID = "synthetic";
   process.env.NEXT_PUBLIC_SANITY_DATASET = "preview";
   const campaigns = load("lib/services/email-campaigns.ts", {
+    "@/lib/campaign-alarm": alarm,
     "@/lib/services/campaign-schedule": {
       dueCampaign: () => ({}),
       reconcileCancelledCampaigns: async () => {},
@@ -207,6 +210,7 @@ test("retrying an immediate submission reuses the campaign and targets its queue
   const afterResponse = [];
   const processed = [];
   const route = load("app/api/admin/communications/campaigns/route.ts", {
+    "@/lib/campaign-alarm": alarm,
     "next/server": {
       NextResponse: { json: Response.json },
       after: (callback) => afterResponse.push(callback),

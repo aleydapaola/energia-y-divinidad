@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireAdminSession } from "@/lib/admin-auth";
+import { CampaignAlarmUnavailable } from "@/lib/campaign-alarm";
 import { campaignAudienceInput } from "@/lib/campaign-audience-input";
 import { campaignMessage } from "@/lib/campaign-content";
 import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
@@ -107,7 +108,9 @@ export async function POST(request: NextRequest) {
     const requestKey = usesSubmissionKey ? (submissionKey as string) : undefined;
     const existing = requestKey ? await findCampaignSubmission(session.user.id, requestKey) : null;
     if (existing) {
-      if (body.sendNow === true && !existing.scheduledAt) {startFirstBatch(existing.id);}
+      if (body.sendNow === true && !existing.scheduledAt) {
+        startFirstBatch(existing.id);
+      }
       return NextResponse.json({
         ok: true,
         campaignId: existing.id,
@@ -159,7 +162,9 @@ export async function POST(request: NextRequest) {
         ? await findCampaignSubmission(session.user.id, requestKey)
         : null;
       if (previous) {
-        if (body.sendNow === true && !previous.scheduledAt) {startFirstBatch(previous.id);}
+        if (body.sendNow === true && !previous.scheduledAt) {
+          startFirstBatch(previous.id);
+        }
         return NextResponse.json({
           ok: true,
           campaignId: previous.id,
@@ -184,6 +189,9 @@ export async function POST(request: NextRequest) {
       scheduleTimeZone: campaign.scheduleTimeZone,
     });
   } catch (error) {
+    if (error instanceof CampaignAlarmUnavailable) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     if (error instanceof CampaignAudienceChanged) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }

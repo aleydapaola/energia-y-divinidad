@@ -36,8 +36,11 @@ test("Preview scheduler protects all requests and its readiness check never disp
   const before = new Map(keys.map((key) => [key, process.env[key]]));
   t.after(() => {
     for (const [key, value] of before) {
-      if (value === undefined) {delete process.env[key];}
-      else {process.env[key] = value;}
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
     }
   });
   Object.assign(process.env, {
@@ -47,15 +50,18 @@ test("Preview scheduler protects all requests and its readiness check never disp
   });
   let safe = true;
   let dispatches = 0;
+  const batchSizes = [25, 25, 20];
   const route = load("app/api/cron/process-scheduled-campaigns/route.ts", {
     "next/server": { NextResponse: { json: Response.json } },
     "@/scripts/local-database-safety.mjs": {
       assertLocalDatabaseSafety: () => {
-        if (!safe) {throw new Error("wrong DB");}
+        if (!safe) {
+          throw new Error("wrong DB");
+        }
       },
     },
     "@/lib/services/email-campaigns": {
-      processEmailCampaignBatch: async () => ({ processed: dispatches++ === 0 ? 2 : 0 }),
+      processEmailCampaignBatch: async () => ({ processed: batchSizes[dispatches++] ?? 0 }),
     },
   });
   const invocation = (auth) =>
@@ -73,6 +79,6 @@ test("Preview scheduler protects all requests and its readiness check never disp
   process.env.VERCEL_ENV = "production";
   assert.equal((await route.POST(authorized)).status, 403);
   process.env.VERCEL_ENV = "preview";
-  assert.deepEqual(await (await route.POST(authorized)).json(), { ok: true, processed: 2 });
-  assert.equal(dispatches, 2);
+  assert.deepEqual(await (await route.POST(authorized)).json(), { ok: true, processed: 70 });
+  assert.equal(dispatches, 4);
 });

@@ -1,5 +1,6 @@
 import { EmailCampaignStatus, EmailRecipientStatus, Prisma } from "@prisma/client";
 
+import { armCampaignAlarm } from "@/lib/campaign-alarm";
 import { campaignBlocks, type CampaignBlock, type CampaignKind } from "@/lib/campaign-content";
 import { sendEmailWithLogging } from "@/lib/email";
 import {
@@ -308,48 +309,80 @@ export async function createEmailCampaign(input: CreateEmailCampaignInput) {
   }));
   const include = { _count: { select: { recipients: true } } } as const;
   const draft = input.draft;
+  const schedule = input.schedule;
+  async function armBeforeCommit(campaign: { id: string; scheduleRevision: number }) {
+    if (schedule) {
+      await armCampaignAlarm({
+        campaignId: campaign.id,
+        revision: campaign.scheduleRevision,
+        scheduledAt: schedule.scheduledAt.getTime(),
+      });
+    }
+  }
 
   if (draft) {
     const attachments = await campaignDownloads(draft.id);
-    return prisma.$transaction(async (tx) => {
-      const updated = await tx.emailCampaign.updateMany({
-        where: { id: draft.id, status: "DRAFT", updatedAt: new Date(draft.updatedAt) },
-        data,
-      });
-      if (!updated.count) {
-        throw new Error("El borrador cambió. Vuelve a abrirlo antes de crear la campaña.");
-      }
-      const currentAttachments = await tx.campaignAttachment.findMany({
-        where: { campaignId: draft.id, removedAt: null },
-        select: { id: true, downloadUrl: true },
-      });
-      if (
-        currentAttachments.length !== attachments.length ||
-        currentAttachments.some(
-          (item) =>
-            !attachments.some(
-              (verified) => verified.id === item.id && verified.downloadUrl === item.downloadUrl
-            )
-        )
-      ) {
-        throw new Error("Los PDF del borrador cambiaron. Revisa los adjuntos antes de confirmar.");
-      }
-      await tx.emailCampaignRecipient.createMany({
-        data: recipientRows.map((recipient) => ({ ...recipient, campaignId: draft.id })),
-      });
-      return tx.emailCampaign.findUniqueOrThrow({ where: { id: draft.id }, include });
-    });
+    return prisma.$transaction(
+      async (tx) => {
+        const updated = await tx.emailCampaign.updateMany({
+          where: { id: draft.id, status: "DRAFT", updatedAt: new Date(draft.updatedAt) },
+          data,
+        });
+        if (!updated.count) {
+          throw new Error("El borrador cambió. Vuelve a abrirlo antes de crear la campaña.");
+        }
+        const currentAttachments = await tx.campaignAttachment.findMany({
+          where: { campaignId: draft.id, removedAt: null },
+          select: { id: true, downloadUrl: true },
+        });
+        if (
+          currentAttachments.length !== attachments.length ||
+          currentAttachments.some(
+            (item) =>
+              !attachments.some(
+                (verified) => verified.id === item.id && verified.downloadUrl === item.downloadUrl
+              )
+          )
+        ) {
+          throw new Error(
+            "Los PDF del borrador cambiaron. Revisa los adjuntos antes de confirmar."
+          );
+        }
+        await tx.emailCampaignRecipient.createMany({
+          data: recipientRows.map((recipient) => ({ ...recipient, campaignId: draft.id })),
+        });
+        const campaign = await tx.emailCampaign.findUniqueOrThrow({
+          where: { id: draft.id },
+          include,
+        });
+        await armBeforeCommit(campaign);
+        return campaign;
+      },
+      schedule && { timeout: 8000 }
+    );
   }
 
-  return prisma.emailCampaign.create({
-    data: {
-      ...data,
-      createdById: input.createdById,
-      createdByEmail: input.createdByEmail,
-      recipients: { createMany: { data: recipientRows } },
+  const create = (db: Prisma.TransactionClient) =>
+    db.emailCampaign.create({
+      data: {
+        ...data,
+        createdById: input.createdById,
+        createdByEmail: input.createdByEmail,
+        recipients: { createMany: { data: recipientRows } },
+      },
+      include,
+    });
+  if (!schedule) {
+    return create(prisma);
+  }
+  return prisma.$transaction(
+    async (tx) => {
+      const campaign = await create(tx);
+      await armBeforeCommit(campaign);
+      return campaign;
     },
-    include,
-  });
+    { timeout: 8000 }
+  );
 }
 
 export async function resolveCampaignFooter(kind: CampaignKind) {
@@ -396,7 +429,8 @@ export async function sendCampaignTestEmail(params: {
 
 export async function processEmailCampaignBatch(
   batchSize = DEFAULT_BATCH_SIZE,
-  campaignId?: string
+  campaignId?: string,
+  scheduleRevision?: number
 ) {
   if (!campaignId) {
     await reconcileCancelledCampaigns();
@@ -415,6 +449,7 @@ export async function processEmailCampaignBatch(
   const campaign = await prisma.emailCampaign.findFirst({
     where: {
       id: campaignId,
+      scheduleRevision,
       ...dueCampaign(now),
       recipients: { some: available },
     },

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { readNewsletterList } from "@/lib/newsletter-gift";
 import { newsletterGiftConfiguration } from "@/lib/newsletter-gift-config";
+import { readNewsletterList } from "@/lib/newsletter-list";
 import { prisma } from "@/lib/prisma";
 
 const member = z.object({
