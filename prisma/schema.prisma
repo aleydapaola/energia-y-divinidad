@@ -1343,6 +1343,7 @@ model EmailCampaignRecipient {
   dispatchToken    String?
   dispatchSnapshot Json?
   firstAttemptAt   DateTime?
+  quotaReservedAt  DateTime?
   attemptCount      Int                  @default(0)
   errorMessage      String?              @db.Text
   sentAt            DateTime?
@@ -1361,10 +1362,21 @@ model EmailCampaignRecipient {
   @@unique([campaignId, email])
   @@index([campaignId, status])
   @@index([campaignId, status, nextAttemptAt])
+  @@index([quotaReservedAt])
   @@index([providerMessageId])
   @@index([email])
   @@index([userId])
   @@map("email_campaign_recipients")
+}
+
+model CampaignResendUsage {
+  utcDay           String   @id
+  dailyUsed        Int
+  monthlyRemaining Int
+  monthlyResetsAt  DateTime
+  checkedAt        DateTime @default(now())
+
+  @@map("campaign_resend_usage")
 }
 
 model ResendWebhookEvent {

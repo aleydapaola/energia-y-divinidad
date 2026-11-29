@@ -103,6 +103,9 @@ test("the batch dispatches only eligible recipients and postpones errors", async
     "@/lib/email": {},
     "@/lib/email-audiences": {},
     "@/lib/prisma": { prisma: { emailCampaign: { findFirst: async () => campaign } } },
+    "../campaign-unsubscribe": {
+      campaignUnsubscribeHeaders: () => ({ "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }),
+    },
     "@/lib/services/campaign-drive": {
       campaignDownloads: async () => {
         if (driveUnavailable) {

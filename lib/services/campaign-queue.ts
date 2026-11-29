@@ -11,6 +11,8 @@ import {
   mayDispatchCampaign,
 } from "@/lib/services/campaign-schedule";
 
+import { resendQuotaDelay, reserveCampaignQuota } from "./campaign-quota";
+
 import type { EmailCampaignRecipient, Prisma } from "@prisma/client";
 
 const LEASE_MS = 120_000;
@@ -28,15 +30,23 @@ type Recipient = Pick<
   | "dispatchToken"
   | "dispatchSnapshot"
   | "firstAttemptAt"
+  | "quotaReservedAt"
   | "attemptCount"
   | "emailLogId"
 >;
 type Outcome = "SENT" | "FAILED" | "SKIPPED" | "QUEUED" | "REVIEW_REQUIRED";
 const snapshotSchema = z.object({
-  payload: z.object({ from: z.string(), to: z.string(), subject: z.string(), html: z.string() }),
+  payload: z.object({
+    from: z.string(),
+    to: z.string(),
+    subject: z.string(),
+    html: z.string(),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
   fingerprint: z.string(),
   simulated: z.boolean(),
 });
+type Retry = { at: Date; definitive?: boolean };
 
 export function availableRecipient(now = new Date()) {
   return {
@@ -64,7 +74,8 @@ async function saveOutcome(
   logId: string | null,
   status: Outcome,
   reason: string | null,
-  providerMessageId?: string
+  providerMessageId?: string,
+  retry?: Retry
 ) {
   const result = resultData(status, reason, providerMessageId);
   const updated = await tx.emailCampaignRecipient.updateMany({
@@ -72,7 +83,8 @@ async function saveOutcome(
     data: {
       ...result,
       dispatchToken: null,
-      nextAttemptAt: status === "QUEUED" ? new Date(Date.now() + RETRY_MS) : null,
+      firstAttemptAt: retry?.definitive ? null : undefined,
+      nextAttemptAt: status === "QUEUED" ? (retry?.at ?? new Date(Date.now() + RETRY_MS)) : null,
     },
   });
   if (!updated.count) {
@@ -121,7 +133,7 @@ export function postponeCampaignRecipient(
 export async function dispatchCampaignRecipient(
   campaignId: string,
   recipient: Recipient,
-  render: () => { subject: string; html: string },
+  render: () => { subject: string; html: string; headers?: Record<string, string> },
   revision = 0
 ) {
   let snapshot: z.infer<typeof snapshotSchema>;
@@ -160,30 +172,38 @@ export async function dispatchCampaignRecipient(
   const now = new Date();
   const token = randomUUID();
   const logId = recipient.emailLogId ?? `campaign-recipient-${recipient.id}`;
+  const claim = {
+    id: recipient.id,
+    campaignId,
+    ...availableRecipient(now),
+    dispatchToken: recipient.dispatchToken,
+    attemptCount: recipient.attemptCount,
+  };
   const claimed = await prisma.$transaction(async (tx) => {
     // Cancellation and reprogramming must use this same campaign lock.
     if (!mayDispatchCampaign(await lockCampaign(tx, campaignId), revision, now)) {
-      return false;
+      return null;
+    }
+    const quota = snapshot.simulated ? undefined : await reserveCampaignQuota(tx, recipient, now);
+    if (quota?.reason) {
+      return saveOutcome(tx, claim, recipient.emailLogId, "QUEUED", quota.reason, undefined, {
+        at: quota.nextAttemptAt,
+      });
     }
     const updated = await tx.emailCampaignRecipient.updateMany({
-      where: {
-        id: recipient.id,
-        campaignId,
-        ...availableRecipient(now),
-        dispatchToken: recipient.dispatchToken,
-        attemptCount: recipient.attemptCount,
-      },
+      where: claim,
       data: {
         dispatchToken: token,
         dispatchSnapshot: snapshot,
         firstAttemptAt: recipient.firstAttemptAt ?? now,
+        quotaReservedAt: quota?.reservedAt,
         attemptCount: { increment: 1 },
         emailLogId: logId,
         nextAttemptAt: new Date(now.getTime() + LEASE_MS),
       },
     });
     if (!updated.count) {
-      return false;
+      return null;
     }
     await tx.emailCampaign.updateMany({
       where: { id: campaignId, status: { in: ["QUEUED", "SCHEDULED"] } },
@@ -205,11 +225,16 @@ export async function dispatchCampaignRecipient(
     });
     return true;
   });
-  if (!claimed) {
-    return null;
+  if (claimed !== true) {
+    return claimed;
   }
 
-  const finish = (status: Outcome, reason: string | null, providerMessageId?: string) =>
+  const finish = (
+    status: Outcome,
+    reason: string | null,
+    providerMessageId?: string,
+    retry?: Retry
+  ) =>
     prisma.$transaction(async (tx) => {
       // A response from an attempt authorised before cancellation may still be recorded.
       const current = await lockCampaign(tx, campaignId);
@@ -217,13 +242,18 @@ export async function dispatchCampaignRecipient(
         return null;
       }
       const cancelledRetry = status === "QUEUED" && current.status === "CANCELLED";
+      const cancelledOutcome = retry?.definitive ? "SKIPPED" : "REVIEW_REQUIRED";
+      const cancelledReason = retry?.definitive
+        ? "La campaña se canceló sin aceptación."
+        : reviewReason;
       const result = await saveOutcome(
         tx,
         { id: recipient.id, status: "QUEUED", dispatchToken: token },
         logId,
-        cancelledRetry ? "REVIEW_REQUIRED" : status,
-        cancelledRetry ? reviewReason : reason,
-        providerMessageId
+        cancelledRetry ? cancelledOutcome : status,
+        cancelledRetry ? cancelledReason : reason,
+        providerMessageId,
+        retry
       );
       if (result === "SENT" && current.status === "CANCELLED") {
         const accepted = await tx.emailCampaignRecipient.aggregate({
@@ -263,6 +293,26 @@ export async function dispatchCampaignRecipient(
     return finish("REVIEW_REQUIRED", reviewReason);
   }
   const status = error?.statusCode;
+  const name = error?.name;
+  if (status === 429 && (name === "daily_quota_exceeded" || name === "monthly_quota_exceeded")) {
+    const at = await resendQuotaDelay(prisma, name);
+    const reason =
+      name === "daily_quota_exceeded"
+        ? "Cupo diario de Resend agotado."
+        : "Cupo mensual de Resend agotado.";
+    if (!at) {
+      return finish("REVIEW_REQUIRED", `${reason} Falta comprobar la fecha de reinicio.`);
+    }
+    return finish("QUEUED", reason, undefined, { at, definitive: !recipient.firstAttemptAt });
+  }
+  if (status === 429 && name === "rate_limit_exceeded") {
+    const seconds = Number(response.headers?.["retry-after"]);
+    const wait = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RETRY_MS;
+    return finish("QUEUED", "Resend ha limitado la frecuencia de solicitudes.", undefined, {
+      at: new Date(Date.now() + wait),
+      definitive: !recipient.firstAttemptAt,
+    });
+  }
   if (status && status >= 400 && status < 500 && ![408, 409, 429].includes(status)) {
     return recipient.firstAttemptAt
       ? finish("REVIEW_REQUIRED", reviewReason)

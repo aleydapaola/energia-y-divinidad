@@ -47,6 +47,7 @@ function fingerprint(message: EmailPayload) {
         message.bcc,
         message.html,
         message.text,
+        ...(message.headers ? [Object.entries(message.headers).sort()] : []),
       ])
     )
     .digest("hex");

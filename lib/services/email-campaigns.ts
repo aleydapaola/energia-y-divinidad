@@ -24,6 +24,8 @@ import {
 import { dueCampaign, reconcileCancelledCampaigns } from "@/lib/services/campaign-schedule";
 import { campaignDispatchAllowed } from "@/scripts/campaign-scheduler-environment.mjs";
 
+import { campaignUnsubscribeHeaders } from "../campaign-unsubscribe";
+
 import type { CampaignAudienceInput } from "@/lib/campaign-audience-input";
 import type { CampaignSchedule } from "@/lib/campaign-schedule";
 
@@ -399,11 +401,12 @@ export async function sendCampaignTestEmail(params: {
   attachments?: CampaignDownloads;
   blocks?: CampaignBlock[];
 }) {
+  const newsletter = params.kind === "NEWSLETTER" ? await campaignNewsletterSettings() : undefined;
   const html = renderCampaignHtml({
     subject: `[Prueba] ${params.subject}`,
     body: params.body,
     previewName: "Aleyda",
-    newsletterFooter: await resolveCampaignFooter(params.kind),
+    newsletterFooter: newsletter?.footer,
     attachments: params.attachments,
     blocks: params.blocks,
   });
@@ -413,6 +416,7 @@ export async function sendCampaignTestEmail(params: {
     subject: `[Prueba] ${params.subject}`,
     template: "admin_campaign_test",
     html,
+    ...(newsletter && { headers: campaignUnsubscribeHeaders(params.to, newsletter.config) }),
     entityType: params.campaignId ? "email_campaign" : undefined,
     entityId: params.campaignId,
     metadata: { originalSubject: params.subject },
@@ -573,6 +577,9 @@ export async function processEmailCampaignBatch(
         recipient,
         () => ({
           subject: campaign.subject,
+          ...(newsletter && {
+            headers: campaignUnsubscribeHeaders(recipient.email, newsletter.config),
+          }),
           html: renderCampaignHtml({
             subject: campaign.subject,
             body: campaign.body,

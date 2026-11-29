@@ -26,9 +26,18 @@ function queueFixture(t, deliverEmail) {
     scheduleRevision: 0,
     scheduledAt: null,
   };
+  const campaigns = new Map([[campaign.id, campaign]]);
   const tx = {
-    $queryRaw: async () => [campaign],
+    $executeRaw: async () => 0,
+    $queryRaw: async (_query, id) => (campaigns.has(id) ? [campaigns.get(id)] : []),
+    campaignResendUsage: { findUnique: async () => null },
     emailCampaignRecipient: {
+      count: async ({ where }) => {
+        const dayStart = where.OR[0].quotaReservedAt.gte;
+        return [...rows.values()].filter(
+          (row) => (row.quotaReservedAt ?? row.firstAttemptAt) >= dayStart
+        ).length;
+      },
       updateMany: async ({ where, data }) => {
         const row = rows.get(where.id);
         if (
@@ -113,15 +122,19 @@ function queueFixture(t, deliverEmail) {
       "@/lib/prisma": { prisma },
     }),
   });
-  function add(id) {
+  function add(id, campaignId = campaign.id) {
+    if (!campaigns.has(campaignId)) {
+      campaigns.set(campaignId, { ...campaign, id: campaignId });
+    }
     const row = {
       id,
-      campaignId: campaign.id,
+      campaignId,
       email: `${id}@example.test`,
       status: "QUEUED",
       dispatchToken: null,
       dispatchSnapshot: null,
       firstAttemptAt: null,
+      quotaReservedAt: null,
       nextAttemptAt: null,
       attemptCount: 0,
       emailLogId: null,
@@ -131,8 +144,8 @@ function queueFixture(t, deliverEmail) {
   }
   const render = () => ({ subject: "Mensaje", html: "<p>Original</p>" });
   const dispatch = (row, html = render, revision = 0) =>
-    queue.dispatchCampaignRecipient("campaign", structuredClone(row), html, revision);
-  return { queue, add, dispatch, logs, campaign };
+    queue.dispatchCampaignRecipient(row.campaignId, structuredClone(row), html, revision);
+  return { queue, add, dispatch, logs, campaign, tx };
 }
 
 test("simultaneous workers authorize only one call to Resend", async (t) => {
@@ -148,6 +161,70 @@ test("simultaneous workers authorize only one call to Resend", async (t) => {
   assert.equal(row.attemptCount, 1);
   assert.equal(row.providerMessageId, "one-acceptance");
   assert.equal(logs.size, 1);
+});
+
+test("concurrent claims share the remaining daily allowance and hold until UTC midnight", async (t) => {
+  const now = Date.UTC(2026, 10, 29, 12);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  let calls = 0;
+  const { add, dispatch, tx } = queueFixture(t, async () => ({
+    data: { id: `accepted-${++calls}` },
+  }));
+  tx.campaignResendUsage.findUnique = async () => ({
+    utcDay: "2026-11-29",
+    dailyUsed: 68,
+    monthlyRemaining: 2800,
+    monthlyResetsAt: new Date("2026-12-01T00:00:00Z"),
+  });
+  const rows = [add("first"), add("second", "another-campaign"), add("third", "another-campaign")];
+  assert.deepEqual(await Promise.all(rows.map((row) => dispatch(row))), ["SENT", "SENT", "QUEUED"]);
+  assert.equal(calls, 2);
+  assert.equal(rows[2].firstAttemptAt, null);
+  assert.equal(rows[2].nextAttemptAt.toISOString(), "2026-11-30T00:00:00.000Z");
+});
+
+test("a definitive Resend daily quota rejection waits until reset with the same message identity", async (t) => {
+  const now = Date.UTC(2026, 10, 29, 22);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const attempts = [];
+  const { add, dispatch } = queueFixture(t, async (payload, options) => {
+    attempts.push({ payload, options });
+    return attempts.length === 1
+      ? { error: { name: "daily_quota_exceeded", statusCode: 429 } }
+      : { data: { id: "sent-after-reset" } };
+  });
+  const row = add("deferred");
+  assert.equal(await dispatch(row), "QUEUED");
+  assert.equal(row.firstAttemptAt, null);
+  assert.equal(row.nextAttemptAt.toISOString(), "2026-11-30T00:00:00.000Z");
+  assert.equal(await dispatch(row), null);
+  t.mock.timers.setTime(Date.UTC(2026, 10, 30));
+  assert.equal(await dispatch(row), "SENT");
+  assert.deepEqual(attempts[1], attempts[0]);
+});
+
+test("monthly quota uses the verified reset and frequency limits honor Retry-After", async (t) => {
+  const now = Date.UTC(2026, 10, 29, 22);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const { add, dispatch, tx } = queueFixture(t, async ({ to }) => {
+    const name = to.startsWith("rate") ? "rate_limit_exceeded" : "monthly_quota_exceeded";
+    return { error: { name, statusCode: 429 }, headers: { "retry-after": "5" } };
+  });
+  const unverified = add("unverified");
+  assert.equal(await dispatch(unverified), "REVIEW_REQUIRED");
+  const monthlyResetsAt = new Date("2026-12-01T12:00:00Z");
+  tx.campaignResendUsage.findUnique = async () => ({
+    dailyUsed: 25,
+    monthlyRemaining: 10,
+    monthlyResetsAt,
+  });
+  const monthly = add("monthly");
+  const rate = add("rate");
+  assert.equal(await dispatch(monthly), "QUEUED");
+  assert.deepEqual(monthly.nextAttemptAt, monthlyResetsAt);
+  assert.equal(monthly.firstAttemptAt, null);
+  assert.equal(await dispatch(rate), "QUEUED");
+  assert.equal(+rate.nextAttemptAt, now + 5000);
 });
 
 test("a scheduled campaign tracks 70 distinct acceptances without duplicate calls", async (t) => {

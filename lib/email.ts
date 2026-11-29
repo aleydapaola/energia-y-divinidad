@@ -65,6 +65,7 @@ interface SendEmailWithLoggingParams {
   subject: string;
   template: string;
   html: string;
+  headers?: Record<string, string>;
   entityType?: string;
   entityId?: string;
   metadata?: Prisma.InputJsonValue;
@@ -115,6 +116,7 @@ export async function sendEmailWithLogging(params: SendEmailWithLoggingParams) {
       to: params.to,
       subject: params.subject,
       html: params.html,
+      ...(params.headers && { headers: params.headers }),
     });
 
     if (result.error) {

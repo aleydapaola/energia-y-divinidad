@@ -17,7 +17,7 @@ export function loadMembership(relative, dependencies = {}) {
     if (name.startsWith("@/scripts/") && name.endsWith(".mjs")) {
       return require(new URL("../../" + name.slice(2), import.meta.url).pathname);
     }
-    if (name.startsWith("./")) {
+    if (name.startsWith("./") || name.startsWith("../")) {
       return loadMembership(
         path.relative(
           new URL("../../", import.meta.url).pathname,
