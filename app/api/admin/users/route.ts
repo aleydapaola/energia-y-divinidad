@@ -11,18 +11,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    // Verificar rol de admin
+    // Verificar rol de admin activo
     const currentUser = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { role: true },
+      select: { role: true, deletedAt: true },
     });
 
-    if (currentUser?.role !== "ADMIN") {
+    if (currentUser?.role !== "ADMIN" || currentUser.deletedAt) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
     const role = searchParams.get("role");
+    const status = searchParams.get("status") || "ACTIVE";
     const q = searchParams.get("q")?.trim() || "";
     const missingName = searchParams.get("missingName") === "true";
     const rawLimit = Number.parseInt(searchParams.get("limit") || "100", 10);
@@ -32,6 +33,12 @@ export async function GET(request: NextRequest) {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const andFilters: any[] = [];
+
+    if (status === "DELETED") {
+      andFilters.push({ deletedAt: { not: null } });
+    } else if (status !== "ALL") {
+      andFilters.push({ deletedAt: null });
+    }
 
     if (role && role !== "ALL") {
       andFilters.push({ role });
@@ -64,6 +71,7 @@ export async function GET(request: NextRequest) {
           email: true,
           image: true,
           role: true,
+          deletedAt: true,
           createdAt: true,
           _count: {
             select: {
@@ -108,6 +116,7 @@ export async function GET(request: NextRequest) {
       email: user.email,
       image: user.image,
       role: user.role,
+      deletedAt: user.deletedAt?.toISOString() || null,
       createdAt: user.createdAt.toISOString(),
       ordersCount: user._count.orders,
       bookingsCount: user._count.bookings,

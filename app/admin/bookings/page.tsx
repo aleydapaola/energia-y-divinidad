@@ -1,23 +1,23 @@
-import { prisma } from "@/lib/prisma"
+import { prisma } from "@/lib/prisma";
 
-import { AdminBookingsList } from "./AdminBookingsList"
+import { AdminBookingsList } from "./AdminBookingsList";
 
 export default async function AdminBookingsPage() {
   // Get all bookings with user info
   const bookings = await prisma.booking.findMany({
     include: {
       user: {
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true, email: true, deletedAt: true },
       },
     },
     orderBy: { scheduledAt: "desc" },
-  })
+  });
 
   // Serialize for client
   const serializedBookings = bookings.map((b) => ({
     id: b.id,
     userId: b.userId,
-    userName: b.user.name,
+    userName: b.user.deletedAt ? `${b.user.name || b.user.email} (Eliminado)` : b.user.name,
     userEmail: b.user.email,
     resourceName: b.resourceName,
     bookingType: b.bookingType,
@@ -32,7 +32,7 @@ export default async function AdminBookingsPage() {
     cancellationReason: b.cancellationReason,
     adminNotes: b.adminNotes,
     createdAt: b.createdAt.toISOString(),
-  }))
+  }));
 
   return (
     <div className="space-y-6">
@@ -45,5 +45,5 @@ export default async function AdminBookingsPage() {
 
       <AdminBookingsList initialBookings={serializedBookings} />
     </div>
-  )
+  );
 }

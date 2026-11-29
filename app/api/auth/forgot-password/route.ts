@@ -22,13 +22,13 @@ export async function POST(request: NextRequest) {
     // Buscar usuario por email
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
-      select: { id: true, email: true, name: true },
+      select: { id: true, email: true, name: true, deletedAt: true },
     });
 
     // IMPORTANTE: Siempre devolver éxito para no revelar si el email existe
     // Esto previene ataques de enumeración de usuarios
-    if (!user) {
-      console.log(`[FORGOT-PASSWORD] Email no encontrado: ${normalizedEmail}`);
+    if (!user || user.deletedAt) {
+      console.log(`[FORGOT-PASSWORD] Email no encontrado o cuenta eliminada: ${normalizedEmail}`);
       return NextResponse.json({
         success: true,
         message: "Si el email existe, recibirás un enlace de recuperación",

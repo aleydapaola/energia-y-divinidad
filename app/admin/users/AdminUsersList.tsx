@@ -24,6 +24,7 @@ interface UserData {
   email: string;
   image: string | null;
   role: string;
+  deletedAt: string | null;
   createdAt: string;
   ordersCount: number;
   bookingsCount: number;
@@ -35,14 +36,17 @@ interface AdminUsersListProps {
   initialUsers: UserData[];
   initialTotal: number;
   initialMissingNameCount: number;
+  initialDeletedCount: number;
 }
 
 type RoleFilter = "ALL" | "USER" | "ADMIN";
+type AccountStatusFilter = "ACTIVE" | "DELETED" | "ALL";
 
 export function AdminUsersList({
   initialUsers,
   initialTotal,
   initialMissingNameCount,
+  initialDeletedCount,
 }: AdminUsersListProps) {
   const router = useRouter();
   const [users, setUsers] = useState(initialUsers);
@@ -50,6 +54,7 @@ export function AdminUsersList({
   const [missingNameCount, setMissingNameCount] = useState(initialMissingNameCount);
   const [searchTerm, setSearchTerm] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<AccountStatusFilter>("ACTIVE");
   const [onlyMissingName, setOnlyMissingName] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -84,7 +89,7 @@ export function AdminUsersList({
       setLoadingList(true);
       setListError(null);
       try {
-        const params = new URLSearchParams({ limit: "100" });
+        const params = new URLSearchParams({ limit: "100", status: statusFilter });
         if (searchTerm.trim()) {
           params.set("q", searchTerm.trim());
         }
@@ -118,7 +123,7 @@ export function AdminUsersList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchTerm, roleFilter, onlyMissingName]);
+  }, [searchTerm, roleFilter, statusFilter, onlyMissingName]);
 
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString("es-CO", {
@@ -314,6 +319,21 @@ export function AdminUsersList({
             <option value="ADMIN">Administradores</option>
           </select>
 
+          {/* Account Status Filter */}
+          <select
+            value={statusFilter}
+            aria-label="Filtrar por estado de cuenta"
+            onChange={(e) => {
+              hasInteractedRef.current = true;
+              setStatusFilter(e.target.value as AccountStatusFilter);
+            }}
+            className="min-h-11 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8A4BAF] font-dm-sans text-sm"
+          >
+            <option value="ACTIVE">Activos</option>
+            <option value="DELETED">Eliminados ({initialDeletedCount})</option>
+            <option value="ALL">Todos</option>
+          </select>
+
           {/* Missing Name Filter */}
           <button
             type="button"
@@ -396,6 +416,11 @@ export function AdminUsersList({
                       )}
                     </p>
                     {getRoleBadge(user.role)}
+                    {user.deletedAt && (
+                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
+                        Eliminado
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-gray-600 font-dm-sans break-all mt-1">{user.email}</p>
                 </div>
@@ -424,25 +449,27 @@ export function AdminUsersList({
                   <Eye className="w-4 h-4" />
                   Detalle
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRoleError(null);
-                    setShowRoleModal(user.id);
-                  }}
-                  aria-label={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
-                  className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 transition-colors ${
-                    user.role === "ADMIN"
-                      ? "border-red-200 text-red-600 hover:bg-red-50"
-                      : "border-gray-300 text-gray-600 hover:bg-blue-50 hover:text-blue-600"
-                  }`}
-                >
-                  {user.role === "ADMIN" ? (
-                    <ShieldOff className="w-4 h-4" />
-                  ) : (
-                    <Shield className="w-4 h-4" />
-                  )}
-                </button>
+                {!user.deletedAt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleError(null);
+                      setShowRoleModal(user.id);
+                    }}
+                    aria-label={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
+                    className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 transition-colors ${
+                      user.role === "ADMIN"
+                        ? "border-red-200 text-red-600 hover:bg-red-50"
+                        : "border-gray-300 text-gray-600 hover:bg-blue-50 hover:text-blue-600"
+                    }`}
+                  >
+                    {user.role === "ADMIN" ? (
+                      <ShieldOff className="w-4 h-4" />
+                    ) : (
+                      <Shield className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -530,7 +557,16 @@ export function AdminUsersList({
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-4">{getRoleBadge(user.role)}</td>
+                      <td className="px-4 py-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {getRoleBadge(user.role)}
+                          {user.deletedAt && (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
+                              Eliminado
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-4">{getMembershipBadge(user.activeMembership)}</td>
                       <td className="px-4 py-4">
                         <span className="text-sm text-gray-900 font-dm-sans">
@@ -569,26 +605,28 @@ export function AdminUsersList({
                           >
                             <Eye className="w-4 h-4" />
                           </Link>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRoleError(null);
-                              setShowRoleModal(user.id);
-                            }}
-                            className={`p-2 rounded-lg transition-colors ${
-                              user.role === "ADMIN"
-                                ? "text-gray-500 hover:text-red-600 hover:bg-red-50"
-                                : "text-gray-500 hover:text-blue-600 hover:bg-blue-50"
-                            }`}
-                            title={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
-                            aria-label={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
-                          >
-                            {user.role === "ADMIN" ? (
-                              <ShieldOff className="w-4 h-4" />
-                            ) : (
-                              <Shield className="w-4 h-4" />
-                            )}
-                          </button>
+                          {!user.deletedAt && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRoleError(null);
+                                setShowRoleModal(user.id);
+                              }}
+                              className={`p-2 rounded-lg transition-colors ${
+                                user.role === "ADMIN"
+                                  ? "text-gray-500 hover:text-red-600 hover:bg-red-50"
+                                  : "text-gray-500 hover:text-blue-600 hover:bg-blue-50"
+                              }`}
+                              title={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
+                              aria-label={user.role === "ADMIN" ? "Quitar admin" : "Hacer admin"}
+                            >
+                              {user.role === "ADMIN" ? (
+                                <ShieldOff className="w-4 h-4" />
+                              ) : (
+                                <Shield className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

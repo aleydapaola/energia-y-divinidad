@@ -3,11 +3,18 @@ import { z } from "zod";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { deleteUserSafely, UserDeletionError } from "@/lib/services/user-deletion";
 import { isValidUserName, normalizeUserName, USER_NAME_ERROR } from "@/lib/user-names";
 
 const updateUserNameSchema = z.object({
   name: z.string(),
   reason: z.string().trim().max(300).optional(),
+});
+
+const deleteUserSchema = z.object({
+  confirmEmail: z.string().trim().min(1),
+  reason: z.string().trim().min(3).max(500),
+  confirmRevokePaidAccess: z.boolean().optional(),
 });
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,13 +26,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    // Verificar rol de admin
+    // Verificar rol de admin activo
     const currentUser = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { role: true },
+      select: { role: true, deletedAt: true },
     });
 
-    if (currentUser?.role !== "ADMIN") {
+    if (currentUser?.role !== "ADMIN" || currentUser.deletedAt) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
@@ -38,6 +45,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         image: true,
         role: true,
         emailVerified: true,
+        deletedAt: true,
+        deletionReason: true,
         createdAt: true,
         updatedAt: true,
         _count: {
@@ -121,6 +130,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       image: user.image,
       role: user.role,
       emailVerified: user.emailVerified?.toISOString() || null,
+      deletedAt: user.deletedAt?.toISOString() || null,
+      deletionReason: user.deletionReason || null,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
       stats: {
@@ -185,10 +196,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const currentUser = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { role: true, email: true },
+      select: { role: true, email: true, deletedAt: true },
     });
 
-    if (currentUser?.role !== "ADMIN") {
+    if (currentUser?.role !== "ADMIN" || currentUser.deletedAt) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
@@ -274,5 +285,62 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       { error: "Error al actualizar el nombre del usuario" },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await auth();
+    const { id } = await params;
+
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true, email: true, deletedAt: true },
+    });
+
+    if (currentUser?.role !== "ADMIN" || currentUser.deletedAt) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const parsed = deleteUserSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Debes confirmar el correo del usuario y escribir un motivo (mín. 3 caracteres).",
+        },
+        { status: 400 }
+      );
+    }
+
+    const result = await deleteUserSafely({
+      userId: id,
+      actorId: session.user.id,
+      actorEmail: currentUser.email || session.user.email || "unknown",
+      confirmEmail: parsed.data.confirmEmail,
+      reason: parsed.data.reason,
+      confirmRevokePaidAccess: parsed.data.confirmRevokePaidAccess,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      message: "Usuario eliminado. Se conservaron sus pedidos, reservas y membresías.",
+      ...result,
+    });
+  } catch (error) {
+    if (error instanceof UserDeletionError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
+    console.error("Error deleting user:", error);
+    return NextResponse.json({ error: "Error al eliminar el usuario" }, { status: 500 });
   }
 }

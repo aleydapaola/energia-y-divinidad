@@ -38,7 +38,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           },
         });
 
-        if (!user || !user.password) {
+        if (!user || user.deletedAt || !user.password) {
           return null;
         }
 

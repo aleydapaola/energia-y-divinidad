@@ -34,6 +34,7 @@ export function emailAudienceFingerprint(recipients: EmailRecipientCandidate[]) 
 }
 
 const allowsOperationalEmailWhere = {
+  deletedAt: null,
   OR: [
     { emailPreferences: { is: null } },
     { emailPreferences: { is: { unsubscribedAllAt: null } } },
@@ -139,9 +140,13 @@ export async function getAudienceName(input: ResolveAudienceInput) {
 
   const options = await getCommunicationAudienceOptions();
   if (input.audienceType === "COMBINED") {
-    const groupedOptions = { COURSE: options.courses, MEMBERSHIP: options.membershipTiers, EVENT: options.events };
-    const names = (input.groups ?? []).map(({ type, id }) =>
-      groupedOptions[type].find((option) => option.id === id)?.name ?? id
+    const groupedOptions = {
+      COURSE: options.courses,
+      MEMBERSHIP: options.membershipTiers,
+      EVENT: options.events,
+    };
+    const names = (input.groups ?? []).map(
+      ({ type, id }) => groupedOptions[type].find((option) => option.id === id)?.name ?? id
     );
     if (input.userIds?.length) {
       names.push("Usuarios seleccionados");
@@ -168,7 +173,9 @@ export async function resolveEmailAudience(
   input: ResolveAudienceInput
 ): Promise<EmailRecipientCandidate[]> {
   if (input.audienceType === "COMBINED") {
-    const groups = new Map((input.groups ?? []).map((group) => [`${group.type}:${group.id}`, group]));
+    const groups = new Map(
+      (input.groups ?? []).map((group) => [`${group.type}:${group.id}`, group])
+    );
     const selections: ResolveAudienceInput[] = Array.from(groups.values(), ({ type, id }) => ({
       audienceType: type,
       audienceId: id,
@@ -178,7 +185,7 @@ export async function resolveEmailAudience(
     }
     const recipients: EmailRecipientCandidate[] = [];
     for (const selection of selections) {
-      recipients.push(...await resolveEmailAudience(selection));
+      recipients.push(...(await resolveEmailAudience(selection)));
     }
     return dedupeRecipients(recipients);
   }
@@ -190,6 +197,7 @@ export async function resolveEmailAudience(
         id: true,
         email: true,
         name: true,
+        deletedAt: true,
         emailPreferences: { select: { unsubscribedAllAt: true } },
       },
     });
@@ -198,7 +206,7 @@ export async function resolveEmailAudience(
     return dedupeRecipients(
       emails.flatMap((email) => {
         const user = usersByEmail.get(email);
-        if (user?.emailPreferences?.unsubscribedAllAt) {
+        if (user?.deletedAt || user?.emailPreferences?.unsubscribedAllAt) {
           return [];
         }
         return [{ email, userId: user?.id ?? null, name: user?.name ?? null }];

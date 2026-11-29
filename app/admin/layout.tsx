@@ -23,13 +23,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     redirect("/auth/signin?callbackUrl=/admin");
   }
 
-  // Verify user is admin
+  // Verify user is active admin
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true },
+    select: { role: true, deletedAt: true },
   });
 
-  if (user?.role !== "ADMIN") {
+  if (user?.role !== "ADMIN" || user.deletedAt) {
     redirect("/mi-cuenta");
   }
 
@@ -80,7 +80,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <ShoppingCart className="w-5 h-5 text-[#8A4BAF]" />
               <span className="font-dm-sans">Ventas</span>
             </Link>
-            <Link href="/admin/product-drive" className="flex items-center gap-3 px-4 py-3 text-gray-700 hover:bg-[#f8f0f5] rounded-lg transition-colors">
+            <Link
+              href="/admin/product-drive"
+              className="flex items-center gap-3 px-4 py-3 text-gray-700 hover:bg-[#f8f0f5] rounded-lg transition-colors"
+            >
               <ShoppingCart className="w-5 h-5 text-[#8A4BAF]" />
               <span className="font-dm-sans">Archivos de productos</span>
             </Link>

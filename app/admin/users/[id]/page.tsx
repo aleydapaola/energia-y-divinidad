@@ -13,8 +13,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+import { DeleteUserPanel } from "./DeleteUserPanel";
 import { UserNameEditor } from "./UserNameEditor";
 
 interface UserDetailPageProps {
@@ -22,7 +24,7 @@ interface UserDetailPageProps {
 }
 
 export default async function UserDetailPage({ params }: UserDetailPageProps) {
-  const { id } = await params;
+  const [{ id }, session] = await Promise.all([params, auth()]);
 
   const user = await prisma.user.findUnique({
     where: { id },
@@ -33,6 +35,8 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
       image: true,
       role: true,
       emailVerified: true,
+      deletedAt: true,
+      deletionReason: true,
       createdAt: true,
       updatedAt: true,
       _count: {
@@ -48,6 +52,41 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
   if (!user) {
     notFound();
   }
+
+  const now = new Date();
+  const [paidSubscriptionBlocking, upcomingPaidBookingsCount, activePaidEntitlementsCount] =
+    await Promise.all([
+      prisma.subscription.findFirst({
+        where: {
+          userId: id,
+          OR: [
+            { status: "ACTIVE" },
+            { status: { in: ["TRIAL", "CANCELLED"] }, currentPeriodEnd: { gt: now } },
+          ],
+        },
+        select: {
+          id: true,
+          status: true,
+          currentPeriodEnd: true,
+        },
+      }),
+      prisma.booking.count({
+        where: {
+          userId: id,
+          status: "CONFIRMED",
+          paymentStatus: "COMPLETED",
+          scheduledAt: { gt: now },
+        },
+      }),
+      prisma.entitlement.count({
+        where: {
+          userId: id,
+          revoked: false,
+          orderId: { not: null },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+      }),
+    ]);
 
   // Get active subscription
   const activeSubscription = await prisma.subscription.findFirst({
@@ -218,6 +257,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
     const labels: Record<string, string> = {
       role_change: "Cambio de rol",
       profile_update: "Actualización de nombre",
+      user_delete: "Usuario eliminado",
       create: "Creación",
       update: "Actualización",
     };
@@ -258,7 +298,14 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
             </p>
           </div>
         </div>
-        {getRoleBadge(user.role)}
+        <div className="flex flex-wrap items-center gap-2">
+          {user.deletedAt && (
+            <span className="px-3 py-1 rounded-full text-sm font-medium bg-red-100 text-red-700">
+              Eliminado
+            </span>
+          )}
+          {getRoleBadge(user.role)}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -469,6 +516,29 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
 
         {/* Sidebar */}
         <div className="space-y-6">
+          <DeleteUserPanel
+            userId={user.id}
+            userEmail={user.email}
+            userName={user.name}
+            deletedAt={user.deletedAt?.toISOString() ?? null}
+            deletionReason={user.deletionReason ?? null}
+            isCurrentAdmin={session?.user?.id === user.id}
+            ordersCount={user._count.orders}
+            bookingsCount={user._count.bookings}
+            subscriptionsCount={user._count.subscriptions}
+            paidSubscriptionBlocking={
+              paidSubscriptionBlocking
+                ? {
+                    id: paidSubscriptionBlocking.id,
+                    status: paidSubscriptionBlocking.status,
+                    currentPeriodEnd: paidSubscriptionBlocking.currentPeriodEnd.toISOString(),
+                  }
+                : null
+            }
+            upcomingPaidBookingsCount={upcomingPaidBookingsCount}
+            activePaidEntitlementsCount={activePaidEntitlementsCount}
+          />
+
           {/* Audit History */}
           <div className="bg-white rounded-xl border border-gray-200 p-6">
             <h2 className="font-gazeta text-xl text-[#654177] flex items-center gap-2 mb-4">

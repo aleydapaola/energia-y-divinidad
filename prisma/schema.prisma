@@ -56,10 +56,16 @@ model User {
   emailPreferences UserEmailPreferences?
   registrationNewsletter RegistrationNewsletter?
 
+  // Baja lógica (conserva pedidos, reservas, membresías y trazabilidad)
+  deletedAt      DateTime?
+  deletedBy      String?
+  deletionReason String?
+
   // Metadata
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([deletedAt])
   @@map("users")
 }
 

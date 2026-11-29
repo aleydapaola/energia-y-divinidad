@@ -57,6 +57,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
     }
 
+    if (user.deletedAt) {
+      return NextResponse.json({ error: "Esta cuenta ya no está activa" }, { status: 400 });
+    }
+
     let resolvedName: string | undefined;
     if (hasMissingUserName(user.name)) {
       if (firstName !== undefined || lastName !== undefined) {
@@ -134,11 +138,14 @@ export async function GET(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { email: verificationToken.identifier },
-    select: { email: true, name: true },
+    select: { email: true, name: true, deletedAt: true },
   });
 
-  if (!user) {
-    return NextResponse.json({ valid: false, error: "Usuario no encontrado" }, { status: 404 });
+  if (!user || user.deletedAt) {
+    return NextResponse.json(
+      { valid: false, error: "Esta cuenta ya no está activa" },
+      { status: 400 }
+    );
   }
 
   return NextResponse.json({

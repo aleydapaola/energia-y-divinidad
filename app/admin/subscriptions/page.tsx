@@ -1,20 +1,20 @@
-import { prisma } from "@/lib/prisma"
+import { prisma } from "@/lib/prisma";
 
-import { AdminSubscriptionsList } from "./AdminSubscriptionsList"
+import { AdminSubscriptionsList } from "./AdminSubscriptionsList";
 
 export default async function AdminSubscriptionsPage() {
   const subscriptions = await prisma.subscription.findMany({
     include: {
-      user: { select: { id: true, name: true, email: true } },
+      user: { select: { id: true, name: true, email: true, deletedAt: true } },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: 100,
-  })
+  });
 
   const serializedSubscriptions = subscriptions.map((s) => ({
     id: s.id,
     userId: s.userId,
-    userName: s.user.name,
+    userName: s.user.deletedAt ? `${s.user.name || s.user.email} (Eliminado)` : s.user.name,
     userEmail: s.user.email,
     membershipTierName: s.membershipTierName,
     membershipTierId: s.membershipTierId,
@@ -27,22 +27,26 @@ export default async function AdminSubscriptionsPage() {
     currentPeriodEnd: s.currentPeriodEnd.toISOString(),
     cancelledAt: s.cancelledAt?.toISOString() || null,
     createdAt: s.createdAt.toISOString(),
-  }))
+  }));
 
   // Calculate stats
   const stats = {
-    active: subscriptions.filter((s) => s.status === 'ACTIVE').length,
-    cancelled: subscriptions.filter((s) => s.status === 'CANCELLED').length,
-    pastDue: subscriptions.filter((s) => s.status === 'PAST_DUE').length,
+    active: subscriptions.filter((s) => s.status === "ACTIVE").length,
+    cancelled: subscriptions.filter((s) => s.status === "CANCELLED").length,
+    pastDue: subscriptions.filter((s) => s.status === "PAST_DUE").length,
     totalMRR: {
       COP: subscriptions
-        .filter((s) => s.currency === 'COP' && s.status === 'ACTIVE' && s.billingInterval === 'MONTHLY')
+        .filter(
+          (s) => s.currency === "COP" && s.status === "ACTIVE" && s.billingInterval === "MONTHLY"
+        )
         .reduce((sum, s) => sum + Number(s.amount), 0),
       USD: subscriptions
-        .filter((s) => s.currency === 'USD' && s.status === 'ACTIVE' && s.billingInterval === 'MONTHLY')
+        .filter(
+          (s) => s.currency === "USD" && s.status === "ACTIVE" && s.billingInterval === "MONTHLY"
+        )
         .reduce((sum, s) => sum + Number(s.amount), 0),
     },
-  }
+  };
 
   return (
     <div className="space-y-6">
@@ -72,7 +76,7 @@ export default async function AdminSubscriptionsPage() {
           <div className="flex flex-col">
             {stats.totalMRR.COP > 0 && (
               <p className="text-lg font-semibold text-[#654177]">
-                ${stats.totalMRR.COP.toLocaleString('es-CO')} COP
+                ${stats.totalMRR.COP.toLocaleString("es-CO")} COP
               </p>
             )}
             {stats.totalMRR.USD > 0 && (
@@ -89,5 +93,5 @@ export default async function AdminSubscriptionsPage() {
 
       <AdminSubscriptionsList initialSubscriptions={serializedSubscriptions} />
     </div>
-  )
+  );
 }

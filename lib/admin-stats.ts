@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma'
+import { prisma } from "@/lib/prisma";
 
 // ============================================
 // Estadísticas de Ventas
@@ -6,67 +6,66 @@ import { prisma } from '@/lib/prisma'
 
 interface SalesStats {
   today: {
-    COP: number
-    USD: number
-    count: number
-  }
+    COP: number;
+    USD: number;
+    count: number;
+  };
   week: {
-    COP: number
-    USD: number
-    count: number
-  }
+    COP: number;
+    USD: number;
+    count: number;
+  };
 }
 
 /**
  * Obtiene estadísticas de ventas para el día actual y los últimos N días
  */
 export async function getSalesStats(days: number = 7): Promise<SalesStats> {
-  const now = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - days)
-  from.setHours(0, 0, 0, 0)
+  const from = new Date();
+  from.setDate(from.getDate() - days);
+  from.setHours(0, 0, 0, 0);
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
   const orders = await prisma.order.findMany({
     where: {
       createdAt: { gte: from },
-      paymentStatus: 'COMPLETED',
+      paymentStatus: "COMPLETED",
     },
     select: {
       amount: true,
       currency: true,
       createdAt: true,
     },
-  })
+  });
 
   const stats: SalesStats = {
     today: { COP: 0, USD: 0, count: 0 },
     week: { COP: 0, USD: 0, count: 0 },
-  }
+  };
 
   for (const order of orders) {
-    const amount = Number(order.amount)
-    const currency = order.currency as 'COP' | 'USD'
-    const isToday = order.createdAt >= today
+    const amount = Number(order.amount);
+    const currency = order.currency as "COP" | "USD";
+    const isToday = order.createdAt >= today;
 
     // Acumular en semana
-    if (currency === 'COP' || currency === 'USD') {
-      stats.week[currency] += amount
+    if (currency === "COP" || currency === "USD") {
+      stats.week[currency] += amount;
     }
-    stats.week.count++
+    stats.week.count++;
 
     // Acumular en hoy
     if (isToday) {
-      if (currency === 'COP' || currency === 'USD') {
-        stats.today[currency] += amount
+      if (currency === "COP" || currency === "USD") {
+        stats.today[currency] += amount;
       }
-      stats.today.count++
+      stats.today.count++;
     }
   }
 
-  return stats
+  return stats;
 }
 
 // ============================================
@@ -74,52 +73,52 @@ export async function getSalesStats(days: number = 7): Promise<SalesStats> {
 // ============================================
 
 interface DashboardAlerts {
-  failedPayments: number
-  recentCancellations: number
-  pendingBookings: number
+  failedPayments: number;
+  recentCancellations: number;
+  pendingBookings: number;
   lowStockEvents: Array<{
-    id: string
-    name: string
-    available: number
-  }>
+    id: string;
+    name: string;
+    available: number;
+  }>;
 }
 
 /**
  * Obtiene alertas para el dashboard de admin
  */
 export async function getAlerts(): Promise<DashboardAlerts> {
-  const yesterday = new Date()
-  yesterday.setDate(yesterday.getDate() - 1)
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
 
   const [failedPayments, recentCancellations, pendingBookings] = await Promise.all([
     // Pagos fallidos en las últimas 24h
     prisma.order.count({
       where: {
-        paymentStatus: 'FAILED',
+        paymentStatus: "FAILED",
         createdAt: { gte: yesterday },
       },
     }),
     // Cancelaciones recientes
     prisma.booking.count({
       where: {
-        status: 'CANCELLED',
+        status: "CANCELLED",
         cancelledAt: { gte: yesterday },
       },
     }),
     // Bookings pendientes de confirmación
     prisma.booking.count({
       where: {
-        status: 'PENDING',
+        status: "PENDING",
       },
     }),
-  ])
+  ]);
 
   return {
     failedPayments,
     recentCancellations,
     pendingBookings,
     lowStockEvents: [], // TODO: Implementar cuando tengamos eventos con cupos en Sanity
-  }
+  };
 }
 
 // ============================================
@@ -127,44 +126,44 @@ export async function getAlerts(): Promise<DashboardAlerts> {
 // ============================================
 
 interface BookingStats {
-  total: number
-  upcoming: number
-  pending: number
-  completedThisMonth: number
-  cancelledThisMonth: number
+  total: number;
+  upcoming: number;
+  pending: number;
+  completedThisMonth: number;
+  cancelledThisMonth: number;
 }
 
 /**
  * Obtiene estadísticas de bookings/sesiones
  */
 export async function getBookingStats(): Promise<BookingStats> {
-  const now = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
   const [total, upcoming, pending, completedThisMonth, cancelledThisMonth] = await Promise.all([
     prisma.booking.count(),
     prisma.booking.count({
       where: {
         scheduledAt: { gte: now },
-        status: { in: ['CONFIRMED', 'PENDING'] },
+        status: { in: ["CONFIRMED", "PENDING"] },
       },
     }),
     prisma.booking.count({
-      where: { status: 'PENDING' },
+      where: { status: "PENDING" },
     }),
     prisma.booking.count({
       where: {
-        status: 'COMPLETED',
+        status: "COMPLETED",
         updatedAt: { gte: startOfMonth },
       },
     }),
     prisma.booking.count({
       where: {
-        status: 'CANCELLED',
+        status: "CANCELLED",
         cancelledAt: { gte: startOfMonth },
       },
     }),
-  ])
+  ]);
 
   return {
     total,
@@ -172,7 +171,7 @@ export async function getBookingStats(): Promise<BookingStats> {
     pending,
     completedThisMonth,
     cancelledThisMonth,
-  }
+  };
 }
 
 // ============================================
@@ -180,44 +179,45 @@ export async function getBookingStats(): Promise<BookingStats> {
 // ============================================
 
 interface UserStats {
-  totalUsers: number
-  newUsersThisMonth: number
-  activeSubscriptions: number
-  cancelledSubscriptionsThisMonth: number
+  totalUsers: number;
+  newUsersThisMonth: number;
+  activeSubscriptions: number;
+  cancelledSubscriptionsThisMonth: number;
 }
 
 /**
  * Obtiene estadísticas de usuarios y suscripciones
  */
 export async function getUserStats(): Promise<UserStats> {
-  const now = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
   const [totalUsers, newUsersThisMonth, activeSubscriptions, cancelledSubscriptionsThisMonth] =
     await Promise.all([
-      prisma.user.count(),
+      prisma.user.count({ where: { deletedAt: null } }),
       prisma.user.count({
         where: {
+          deletedAt: null,
           createdAt: { gte: startOfMonth },
         },
       }),
       prisma.subscription.count({
-        where: { status: 'ACTIVE' },
+        where: { status: "ACTIVE" },
       }),
       prisma.subscription.count({
         where: {
-          status: 'CANCELLED',
+          status: "CANCELLED",
           cancelledAt: { gte: startOfMonth },
         },
       }),
-    ])
+    ]);
 
   return {
     totalUsers,
     newUsersThisMonth,
     activeSubscriptions,
     cancelledSubscriptionsThisMonth,
-  }
+  };
 }
 
 // ============================================
@@ -225,32 +225,32 @@ export async function getUserStats(): Promise<UserStats> {
 // ============================================
 
 interface EventStats {
-  totalEventOrders: number
-  eventOrdersThisMonth: number
+  totalEventOrders: number;
+  eventOrdersThisMonth: number;
   eventRevenueThisMonth: {
-    COP: number
-    USD: number
-  }
+    COP: number;
+    USD: number;
+  };
   upcomingEvents: Array<{
-    eventName: string
-    ticketsSold: number
-    revenue: number
-    currency: string
-  }>
+    eventName: string;
+    ticketsSold: number;
+    revenue: number;
+    currency: string;
+  }>;
 }
 
 /**
  * Obtiene estadísticas de eventos
  */
 export async function getEventStats(): Promise<EventStats> {
-  const now = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
   // Órdenes de eventos completadas
   const eventOrders = await prisma.order.findMany({
     where: {
-      orderType: 'EVENT',
-      paymentStatus: 'COMPLETED',
+      orderType: "EVENT",
+      paymentStatus: "COMPLETED",
     },
     select: {
       id: true,
@@ -259,33 +259,33 @@ export async function getEventStats(): Promise<EventStats> {
       currency: true,
       createdAt: true,
     },
-  })
+  });
 
-  const totalEventOrders = eventOrders.length
-  const ordersThisMonth = eventOrders.filter((o) => o.createdAt >= startOfMonth)
-  const eventOrdersThisMonth = ordersThisMonth.length
+  const totalEventOrders = eventOrders.length;
+  const ordersThisMonth = eventOrders.filter((o) => o.createdAt >= startOfMonth);
+  const eventOrdersThisMonth = ordersThisMonth.length;
 
   // Revenue por moneda este mes
   const eventRevenueThisMonth = {
     COP: ordersThisMonth
-      .filter((o) => o.currency === 'COP')
+      .filter((o) => o.currency === "COP")
       .reduce((sum, o) => sum + Number(o.amount), 0),
     USD: ordersThisMonth
-      .filter((o) => o.currency === 'USD')
+      .filter((o) => o.currency === "USD")
       .reduce((sum, o) => sum + Number(o.amount), 0),
-  }
+  };
 
   // Agrupar por evento para ver tickets vendidos
-  const eventSales = new Map<string, { ticketsSold: number; revenue: number; currency: string }>()
+  const eventSales = new Map<string, { ticketsSold: number; revenue: number; currency: string }>();
   for (const order of eventOrders) {
     const existing = eventSales.get(order.itemName) || {
       ticketsSold: 0,
       revenue: 0,
       currency: order.currency,
-    }
-    existing.ticketsSold++
-    existing.revenue += Number(order.amount)
-    eventSales.set(order.itemName, existing)
+    };
+    existing.ticketsSold++;
+    existing.revenue += Number(order.amount);
+    eventSales.set(order.itemName, existing);
   }
 
   const upcomingEvents = Array.from(eventSales.entries())
@@ -294,14 +294,14 @@ export async function getEventStats(): Promise<EventStats> {
       ...stats,
     }))
     .sort((a, b) => b.ticketsSold - a.ticketsSold)
-    .slice(0, 5)
+    .slice(0, 5);
 
   return {
     totalEventOrders,
     eventOrdersThisMonth,
     eventRevenueThisMonth,
     upcomingEvents,
-  }
+  };
 }
 
 // ============================================
@@ -309,22 +309,22 @@ export async function getEventStats(): Promise<EventStats> {
 // ============================================
 
 interface UpcomingSession {
-  id: string
-  userName: string | null
-  userEmail: string
-  resourceName: string
-  scheduledAt: Date
-  status: string
+  id: string;
+  userName: string | null;
+  userEmail: string;
+  resourceName: string;
+  scheduledAt: Date;
+  status: string;
 }
 
 /**
  * Obtiene las próximas sesiones programadas
  */
 export async function getUpcomingSessions(limit: number = 5): Promise<UpcomingSession[]> {
-  const now = new Date()
-  const twoDaysFromNow = new Date()
-  twoDaysFromNow.setDate(twoDaysFromNow.getDate() + 2)
-  twoDaysFromNow.setHours(0, 0, 0, 0)
+  const now = new Date();
+  const twoDaysFromNow = new Date();
+  twoDaysFromNow.setDate(twoDaysFromNow.getDate() + 2);
+  twoDaysFromNow.setHours(0, 0, 0, 0);
 
   const sessions = await prisma.booking.findMany({
     where: {
@@ -332,25 +332,27 @@ export async function getUpcomingSessions(limit: number = 5): Promise<UpcomingSe
         gte: now,
         lt: twoDaysFromNow,
       },
-      status: { in: ['CONFIRMED', 'PENDING'] },
+      status: { in: ["CONFIRMED", "PENDING"] },
     },
     include: {
       user: {
         select: { name: true, email: true },
       },
     },
-    orderBy: { scheduledAt: 'asc' },
+    orderBy: { scheduledAt: "asc" },
     take: limit,
-  })
+  });
 
-  return sessions.map((s) => ({
-    id: s.id,
-    userName: s.user.name,
-    userEmail: s.user.email,
-    resourceName: s.resourceName,
-    scheduledAt: s.scheduledAt!,
-    status: s.status,
-  }))
+  return sessions
+    .filter((s): s is typeof s & { scheduledAt: Date } => s.scheduledAt !== null)
+    .map((s) => ({
+      id: s.id,
+      userName: s.user.name,
+      userEmail: s.user.email,
+      resourceName: s.resourceName,
+      scheduledAt: s.scheduledAt,
+      status: s.status,
+    }));
 }
 
 // ============================================
@@ -358,12 +360,12 @@ export async function getUpcomingSessions(limit: number = 5): Promise<UpcomingSe
 // ============================================
 
 export interface DashboardSummary {
-  sales: SalesStats
-  alerts: DashboardAlerts
-  bookings: BookingStats
-  users: UserStats
-  events: EventStats
-  upcomingSessions: UpcomingSession[]
+  sales: SalesStats;
+  alerts: DashboardAlerts;
+  bookings: BookingStats;
+  users: UserStats;
+  events: EventStats;
+  upcomingSessions: UpcomingSession[];
 }
 
 /**
@@ -377,7 +379,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     getUserStats(),
     getEventStats(),
     getUpcomingSessions(5),
-  ])
+  ]);
 
   return {
     sales,
@@ -386,5 +388,5 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     users,
     events,
     upcomingSessions,
-  }
+  };
 }

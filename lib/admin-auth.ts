@@ -10,10 +10,10 @@ export async function requireAdminSession() {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, email: true, name: true, role: true },
+    select: { id: true, email: true, name: true, role: true, deletedAt: true },
   });
 
-  if (user?.role !== "ADMIN") {
+  if (user?.role !== "ADMIN" || user.deletedAt) {
     return null;
   }
 

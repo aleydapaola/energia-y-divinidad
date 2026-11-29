@@ -49,6 +49,12 @@ test("PATCH /api/admin/users/[id] enforces admin auth, validates name and writes
   const { PATCH } = load("app/api/admin/users/[id]/route.ts", {
     "@/lib/auth": { auth: async () => session },
     "@/lib/prisma": { prisma },
+    "@/lib/services/user-deletion": {
+      deleteUserSafely: async () => {
+        throw new Error("not used");
+      },
+      UserDeletionError: class extends Error {},
+    },
     "@/lib/user-names": userNames,
   });
 
@@ -146,8 +152,9 @@ test("GET /api/admin/users supports missingName, role and search filters togethe
   const data = await res.json();
   assert.equal(data.total, 1);
   assert.equal(data.users[0].email, "echag@example.test");
-  assert.equal(captured[0].where.AND.length, 3);
-  assert.deepEqual(captured[0].where.AND[1], { OR: [{ name: null }, { name: "" }] });
+  assert.equal(captured[0].where.AND.length, 4);
+  assert.deepEqual(captured[0].where.AND[0], { deletedAt: null });
+  assert.deepEqual(captured[0].where.AND[2], { OR: [{ name: null }, { name: "" }] });
 });
 
 test("POST /api/auth/set-password requires and saves name when missing, preserves existing name", async () => {
