@@ -36,7 +36,12 @@
   - **Escritorio `1280 × 800 px` (`overflowX: false`):** verificados `/admin/users` (tabla escritorio con 7 filas), `/admin/installments` (ambas pestañas con grid de 16 tarjetas), `/mi-cuenta/cuotas` y `/admin/communications`.
 - **Limitaciones / pruebas no ejecutadas en vivo (para transparencia antes de publicar):**
   - No se ejecutó un cobro real/sandbox completo ni se dio de baja un usuario real en Neon Preview durante este pase para mantener los datos de QA intactos; el ciclo completo de cobro de 1.ª cuota, pago de cuotas siguientes, cancelación conservando `paidThroughAt`, confirmación manual Bre-B y soft-delete está cubierto por los tests automatizados (`tests/payment-installments.test.mjs`, `tests/admin-user-deletion.test.mjs`, `tests/admin-user-names.test.mjs`). Si Xavier lo desea antes de Production, puede hacerse un cobro sandbox de prueba (PayPal Sandbox o Bre-B simulado) en Preview sobre un usuario desechable.
-- **Punto seguro de represa:** candidato verificado en Preview **`dcc218cf`** (`dpl_4qjvsHNk8MdZuDHRjpZU2ujY3FKR`). Esta actualización de `AUTONOMY_STATUS.md` queda registrada localmente en `feat/fase1-nombres-usuarios` para no lanzar un build extra innecesario. **Esperando aprobación explícita de Xavier** sobre el commit concreto antes de cualquier merge/despliegue a `main`/Production.
+- **Despliegue en Producción verificado (autorizado por Xavier sobre `dcc218cf`) · 29/11/2026:**
+  - Push fast-forward `9b37f871..dcc218cf` a `origin/main` (incluye `6235414b` + Fases 1, 3, 4 y 4.5).
+  - Despliegue Vercel Production **`dpl_DJniNKdCD3J9ojJQmUbs5gzfaM5U`** en estado **Ready** (`https://energia-y-divinidad-aibwegezg-aleyda-paola-vargas-projects.vercel.app`), activo y verificado en **`https://www.energiaydivinidad.com`** y **`https://energiaydivinidad.com`**.
+  - Migraciones aplicadas limpiamente en Neon Production (`ep-snowy-sea-aglcoi8l-pooler.c-2.eu-central-1.aws.neon.tech`): `20261129203000_user_soft_delete`, `20261129210000_payment_installments` y `20261129213000_installment_offer_configs` (`All migrations have been successfully applied.`, `✓ Compiled successfully in 64s`).
+  - Smoke checks no destructivos en `https://www.energiaydivinidad.com`: `200 /`, `200 /auth/set-password`, `200 /api/checkout/session-prices` (`installments: { single: null, pack: null }`), `401 /api/installments`, `403 /api/admin/installments/config`, `401 /api/admin/users?missingName=true`.
+- **Punto seguro de represa:** `origin/preview` y `origin/main` alineados en **`dcc218cf`** (`dpl_4qjvsHNk8MdZuDHRjpZU2ujY3FKR` en Preview y `dpl_DJniNKdCD3J9ojJQmUbs5gzfaM5U` en Production). Esta nota documental queda local en `feat/fase1-nombres-usuarios` para no lanzar un build extra innecesario.
 
 ---
 
