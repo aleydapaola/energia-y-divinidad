@@ -1,9 +1,9 @@
 import { assertLocalDatabaseSafety, isPreviewDatabaseHost } from "./local-database-safety.mjs";
 
-const workerOrigins = {
+export const campaignWorkerOrigins = Object.freeze({
   preview: "https://eyd-communications-preview-scheduler.contacto-a85.workers.dev",
   production: "https://eyd-communications-production-scheduler.contacto-a85.workers.dev",
-};
+});
 
 function campaignProductionEnabled(env) {
   return (
@@ -42,7 +42,7 @@ export function campaignSchedulerOrigin(env) {
   ) {
     return undefined;
   }
-  const origin = workerOrigins[environment];
+  const origin = campaignWorkerOrigins[environment];
   return [origin, `${origin}/`].includes(env.CAMPAIGN_SCHEDULER_URL) ? origin : undefined;
 }
 
@@ -82,22 +82,24 @@ export function assertCampaignDriveDatabase(env, environment) {
   }
 }
 
-export function assertCampaignWorkerDatabase(env) {
+export function assertCampaignWorkerDatabase(env, { forReadiness = false } = {}) {
   if (env.VERCEL_ENV === "preview" && env.EMAIL_DELIVERY_MODE === "preview") {
     assertLocalDatabaseSafety(env);
-    return;
+    return "eyd_preview_campaign_worker";
   }
   if (
     env.VERCEL_ENV !== "production" ||
     env.CAMPAIGN_WORKER_ENV !== "production" ||
     env.EMAIL_DELIVERY_MODE !== "production" ||
-    env.CAMPAIGN_DISPATCH_ENABLED !== "true" ||
+    env.CAMPAIGN_DISPATCH_ENABLED !== (forReadiness ? "false" : "true") ||
     env.PREVIEW_EMAIL_RECIPIENT
   ) {
     throw new Error("Entorno del Worker de Comunicaciones no verificado.");
   }
   assertCampaignProductionDatabase(env);
-  if (new URL(env.DATABASE_URL).username !== "eyd_production_campaign_worker") {
+  const role = "eyd_production_campaign_worker";
+  if (new URL(env.DATABASE_URL).username !== role) {
     throw new Error("El Worker requiere el rol limitado de Comunicaciones de Producción.");
   }
+  return role;
 }

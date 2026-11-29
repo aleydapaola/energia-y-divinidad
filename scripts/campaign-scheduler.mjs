@@ -2,17 +2,13 @@ import { Buffer } from "node:buffer";
 import { timingSafeEqual } from "node:crypto";
 
 import { assertCampaignWorkerDatabase } from "./campaign-scheduler-environment.mjs";
-import { assertLocalDatabaseSafety } from "./local-database-safety.mjs";
 import { parseCampaignAlarm } from "../lib/campaign-alarm";
 
 const alarmKey = "alarm";
 
-function previewDatabaseConfigured(env) {
-  if (env.VERCEL_ENV !== "preview" || env.EMAIL_DELIVERY_MODE !== "preview") {
-    return false;
-  }
+function readinessConfigured(env) {
   try {
-    assertLocalDatabaseSafety(env);
+    assertCampaignWorkerDatabase(env, { forReadiness: true });
     return true;
   } catch {
     return false;
@@ -47,13 +43,17 @@ const worker = {
       if (request.method !== "GET") {
         return new Response(null, { status: 405, headers: { Allow: "GET" } });
       }
-      if (!authorized(request, env.CAMPAIGN_DB_PROBE_TOKEN)) {
+      const token =
+        env.VERCEL_ENV === "production"
+          ? env.CAMPAIGN_SCHEDULER_TOKEN
+          : env.CAMPAIGN_DB_PROBE_TOKEN;
+      if (!authorized(request, token)) {
         return new Response(null, { status: 401 });
       }
-      if (!previewDatabaseConfigured(env)) {
+      if (!readinessConfigured(env)) {
         return new Response(null, { status: 503 });
       }
-      const id = env.CAMPAIGN_ALARM.idFromName("preview-db-readiness");
+      const id = env.CAMPAIGN_ALARM.idFromName(`${env.VERCEL_ENV}-db-readiness`);
       return env.CAMPAIGN_ALARM.get(id).fetch(new Request("https://internal/ready/database"));
     }
     if (path !== "/alarms") {
@@ -90,21 +90,21 @@ export class CampaignAlarmClock {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/ready/database" && request.method === "GET") {
-      if (!previewDatabaseConfigured(this.env)) {
-        return new Response(null, { status: 503 });
-      }
       try {
         const { prisma, withCampaignPrisma } = await import("./campaign-scheduler-prisma.mjs");
-        const ready = await withCampaignPrisma(this.env, () =>
-          prisma.$transaction(async (tx) => {
-            await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-            const [result] = await tx.$queryRaw`
-              SELECT current_database() = 'neondb'
-                AND current_user = 'eyd_preview_campaign_worker'
-                AND current_setting('transaction_read_only') = 'on' AS ready
-            `;
-            return result?.ready === true;
-          })
+        const ready = await withCampaignPrisma(
+          this.env,
+          (expectedRole) =>
+            prisma.$transaction(async (tx) => {
+              await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+              const [result] = await tx.$queryRaw`
+                SELECT current_database() = 'neondb'
+                  AND current_user::text = ${expectedRole}
+                  AND current_setting('transaction_read_only') = 'on' AS ready
+              `;
+              return result?.ready === true;
+            }),
+          { forReadiness: true }
         );
         return Response.json(
           { ready },
@@ -115,7 +115,7 @@ export class CampaignAlarmClock {
         );
       } catch (error) {
         const code = /^P[0-9]{4}$/.test(error?.code) ? error.code : "UNKNOWN";
-        console.warn("No se pudo comprobar Neon Preview", code);
+        console.warn("No se pudo comprobar Neon para Comunicaciones", code);
         return new Response(null, { status: 503 });
       }
     }

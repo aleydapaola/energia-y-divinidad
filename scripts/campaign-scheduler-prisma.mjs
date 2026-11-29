@@ -22,12 +22,12 @@ export const prisma = new Proxy(
   }
 );
 
-export async function withCampaignPrisma(env, run) {
-  assertCampaignWorkerDatabase(env);
+export async function withCampaignPrisma(env, run, options) {
+  const expectedRole = assertCampaignWorkerDatabase(env, options);
   const adapter = new PrismaNeon({ connectionString: env.DATABASE_URL });
   const db = new PrismaClient({ adapter });
   try {
-    return await currentDatabase.run(db, run);
+    return await currentDatabase.run(db, run, expectedRole);
   } finally {
     await db.$disconnect();
   }

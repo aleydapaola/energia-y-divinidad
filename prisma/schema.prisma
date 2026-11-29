@@ -1260,6 +1260,7 @@ enum EmailDeliveryStatus {
   BOUNCED
   COMPLAINED
   DELAYED
+  FAILED
 }
 
 model EmailCampaign {

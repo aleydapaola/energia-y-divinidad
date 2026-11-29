@@ -9,6 +9,7 @@ import {
   campaignSchedulerOrigin,
 } from "../scripts/campaign-scheduler-environment.mjs";
 import { checkPreviewCampaignScheduler } from "../scripts/check-preview-campaign-scheduler.mjs";
+import { checkProductionCampaignScheduler } from "../scripts/check-production-campaign-scheduler.mjs";
 import { loadMembership as load } from "./helpers/membership-loader.mjs";
 
 test("only the configured Preview Worker can acknowledge campaign scheduling", async (t) => {
@@ -98,6 +99,32 @@ test("Production requires explicit activation and only its assigned Worker and N
     DATABASE_URL: db(productionHost),
   };
   assert.doesNotThrow(() => assertCampaignWorkerDatabase(worker));
+  const stopped = { ...worker, CAMPAIGN_DISPATCH_ENABLED: "false" };
+  assert.equal(
+    assertCampaignWorkerDatabase(stopped, { forReadiness: true }),
+    "eyd_production_campaign_worker"
+  );
+  assert.throws(() => assertCampaignWorkerDatabase(stopped), /no verificado/);
+  assert.throws(
+    () => assertCampaignWorkerDatabase(worker, { forReadiness: true }),
+    /no verificado/
+  );
+  assert.throws(
+    () =>
+      assertCampaignWorkerDatabase(
+        { ...stopped, DATABASE_URL: db(previewHost) },
+        { forReadiness: true }
+      ),
+    /no corresponde/
+  );
+  assert.throws(
+    () =>
+      assertCampaignWorkerDatabase(
+        { ...stopped, DATABASE_URL: app.DATABASE_URL },
+        { forReadiness: true }
+      ),
+    /rol limitado/
+  );
   assert.throws(
     () => assertCampaignWorkerDatabase({ ...worker, DATABASE_URL: app.DATABASE_URL }),
     /rol limitado/
@@ -382,4 +409,73 @@ test("build-time Preview scheduler probe verifies auth with {} and never blocks 
     }
   );
   assert.equal(cliStderr, "");
+});
+
+test("staged Production verifies the read-only Worker before migrations without arming an alarm", async () => {
+  const worker = "https://eyd-communications-production-scheduler.contacto-a85.workers.dev";
+  const host = "ep-production-fixture.c-2.eu-central-1.aws.neon.tech";
+  const token = "synthetic-production-token-at-least-32-characters";
+  const env = {
+    VERCEL: "1",
+    VERCEL_ENV: "production",
+    VERCEL_GIT_COMMIT_REF: "main",
+    CAMPAIGN_DISPATCH_ENABLED: "false",
+    CAMPAIGN_PRODUCTION_DATABASE_HOST: host,
+    CAMPAIGN_SCHEDULER_URL: worker,
+    CAMPAIGN_SCHEDULER_TOKEN: token,
+    DATABASE_URL: `postgresql://fixture-app:synthetic@${host}/neondb?sslmode=require`,
+  };
+  let reply = () => Response.json({ ready: true });
+  let requests = 0;
+  const options = {
+    fetchImpl: async (url, request) => {
+      requests++;
+      assert.equal(url.href, `${worker}/ready/database`);
+      assert.equal(request.method, "GET");
+      assert.equal(request.headers.Authorization, `Bearer ${token}`);
+      assert.equal(request.redirect, "error");
+      assert.equal(request.body, undefined);
+      return reply();
+    },
+    log: () => {},
+    warn: () => {},
+  };
+
+  assert.equal(await checkProductionCampaignScheduler(env, options), "verified");
+  reply = () => Response.json({ ready: false });
+  assert.equal(await checkProductionCampaignScheduler(env, options), "not-ready");
+  reply = () => new Response(null, { status: 401 });
+  assert.equal(await checkProductionCampaignScheduler(env, options), "not-ready");
+  assert.equal(
+    await checkProductionCampaignScheduler({ ...env, CAMPAIGN_DISPATCH_ENABLED: "true" }, options),
+    "skipped"
+  );
+  assert.equal(
+    await checkProductionCampaignScheduler({ ...env, VERCEL_ENV: "preview" }, options),
+    "skipped"
+  );
+  assert.equal(
+    await checkProductionCampaignScheduler(
+      { ...env, CAMPAIGN_SCHEDULER_URL: "https://other.example.test" },
+      options
+    ),
+    "misconfigured"
+  );
+  assert.equal(
+    await checkProductionCampaignScheduler(
+      { ...env, DATABASE_URL: env.DATABASE_URL.replace(host, "ep-wrong.example.test") },
+      options
+    ),
+    "misconfigured"
+  );
+  assert.equal(requests, 3);
+
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, ["scripts/check-production-campaign-scheduler.mjs"], {
+        env: { ...env, CAMPAIGN_SCHEDULER_TOKEN: "short" },
+        stdio: "pipe",
+      }),
+    { status: 1 }
+  );
 });

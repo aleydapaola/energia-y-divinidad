@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
-export type DeliveryStatusValue = "DELIVERED" | "BOUNCED" | "COMPLAINED" | "DELAYED";
+export type DeliveryStatusValue = "DELIVERED" | "BOUNCED" | "COMPLAINED" | "DELAYED" | "FAILED";
 
 export interface ParsedResendWebhookEvent {
   svixId: string;
@@ -24,8 +24,9 @@ const MAX_TOLERANCE_SECONDS = 300;
 const STATUS_RANK: Record<DeliveryStatusValue, number> = {
   DELAYED: 1,
   DELIVERED: 2,
-  COMPLAINED: 3,
-  BOUNCED: 4,
+  FAILED: 3,
+  COMPLAINED: 4,
+  BOUNCED: 5,
 };
 
 const webhookPayloadSchema = z.object({
@@ -146,8 +147,9 @@ export function mapResendEventToDeliveryStatus(eventType: string): DeliveryStatu
   switch (eventType) {
     case "email.delivered":
       return "DELIVERED";
-    case "email.bounced":
     case "email.failed":
+      return "FAILED";
+    case "email.bounced":
       return "BOUNCED";
     case "email.complained":
       return "COMPLAINED";
@@ -206,7 +208,7 @@ export function resolveDeliveryTransition(
       next.deliveryEventAt = incoming.eventCreatedAt;
       if (incoming.detail) {
         next.deliveryDetail = incoming.detail;
-      } else if (nextStatus === "DELIVERED") {
+      } else if (nextStatus === "DELIVERED" || nextStatus === "FAILED") {
         next.deliveryDetail = null;
       }
       changed = true;

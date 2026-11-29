@@ -138,6 +138,9 @@ export function classifyRecipientOutcome(recipient: {
       if (recipient.deliveryStatus === "BOUNCED") {
         return { key: "BOUNCED", label: "Rebotado" };
       }
+      if (recipient.deliveryStatus === "FAILED") {
+        return { key: "FAILED", label: "Fallido tras la aceptación" };
+      }
       if (recipient.deliveryStatus === "COMPLAINED") {
         return { key: "BOUNCED", label: "Rebotado · queja de spam" };
       }
@@ -177,6 +180,8 @@ export function summarizeCampaignRecipients(
       counts.accepted++;
       if (recipient.deliveryStatus === "DELIVERED") {
         counts.delivered++;
+      } else if (recipient.deliveryStatus === "FAILED") {
+        counts.failed++;
       } else if (
         recipient.deliveryStatus === "BOUNCED" ||
         recipient.deliveryStatus === "COMPLAINED"

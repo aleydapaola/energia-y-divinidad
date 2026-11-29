@@ -263,6 +263,31 @@ test("Resend webhook route rejects invalid requests, deduplicates events and rec
   assert.equal(recipients[1].deliveryStatus, "BOUNCED");
   assert.equal(recipients[1].deliveryDetail, "Hard bounce");
   assert.ok(events.get("msg_early_1").reconciledAt instanceof Date);
+
+  recipients.push({
+    id: "rec_3",
+    providerMessageId: "re_failed_1",
+    deliveryStatus: null,
+    deliveredAt: null,
+    bouncedAt: null,
+    deliveryEventAt: null,
+    deliveryDetail: null,
+  });
+  const failure = await route.POST(
+    buildReq(
+      {
+        type: "email.failed",
+        created_at: "2026-11-29T08:07:00.000Z",
+        data: { email_id: "re_failed_1", failed: { reason: "reached_daily_quota" } },
+      },
+      "msg_failed_1"
+    )
+  );
+  assert.equal(failure.status, 200);
+  assert.deepEqual(await failure.json(), { received: true, duplicate: false, reconciled: true });
+  assert.equal(recipients[2].deliveryStatus, "FAILED");
+  assert.equal(recipients[2].deliveryDetail, "reached_daily_quota");
+  assert.equal(recipients[2].bouncedAt, null);
 });
 
 test("E1 history and detail endpoints enforce ADMIN role, filter by status and support legacy and new campaigns", async () => {
@@ -405,8 +430,22 @@ test("E1 history and detail endpoints enforce ADMIN role, filter by status and s
         errorMessage: "Rejected",
         attemptCount: 1,
       },
+      {
+        id: "r_6",
+        email: "accepted-but-failed@example.test",
+        name: null,
+        status: "SENT",
+        deliveryStatus: "FAILED",
+        providerMessageId: "re_6",
+        sentAt: new Date("2026-11-29T08:00:01.000Z"),
+        deliveredAt: null,
+        bouncedAt: null,
+        deliveryDetail: "reached_daily_quota",
+        errorMessage: null,
+        attemptCount: 1,
+      },
     ],
-    _count: { recipients: 5 },
+    _count: { recipients: 6 },
   };
   const allCampaigns = [richCampaign, legacyCampaign];
 
@@ -491,6 +530,7 @@ test("E1 history and detail endpoints enforce ADMIN role, filter by status and s
   assert.equal(filtered[0].id, "camp_new");
   assert.equal(filtered[0].delivered, 1);
   assert.equal(filtered[0].bounced, 1);
+  assert.equal(filtered[0].failed, 2);
   assert.equal(filtered[0].skipped, 1);
 
   const legacyRes = await detailRoute.GET(new Request("https://preview.example"), {
@@ -512,13 +552,17 @@ test("E1 history and detail endpoints enforce ADMIN role, filter by status and s
   assert.equal(richDetail.attachments[0].filename, "guia.pdf");
   assert.equal(richDetail.blocks[0].label, "Abrir web");
   assert.deepEqual(richDetail.counts, {
-    total: 5,
+    total: 6,
     pending: 1,
-    accepted: 2,
+    accepted: 3,
     delivered: 1,
     bounced: 1,
-    failed: 1,
+    failed: 2,
     skipped: 1,
     review: 0,
   });
+  const failed = richDetail.recipients.find((recipient) => recipient.providerMessageId === "re_6");
+  assert.equal(failed.outcomeLabel, "Fallido tras la aceptación");
+  assert.ok(failed.sentAt);
+  assert.equal(failed.bouncedAt, null);
 });

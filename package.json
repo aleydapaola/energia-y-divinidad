@@ -20,7 +20,7 @@
     "prisma:studio": "node scripts/run-local.mjs development prisma studio",
     "local:check": "node scripts/run-local.mjs development next --version",
     "postinstall": "prisma generate",
-    "vercel-build": "prisma generate && node scripts/migrate-vercel.mjs && node scripts/check-preview-campaign-scheduler.mjs && next build",
+    "vercel-build": "node scripts/check-production-campaign-scheduler.mjs && prisma generate && node scripts/migrate-vercel.mjs && node scripts/check-preview-campaign-scheduler.mjs && next build",
     "prepare": "husky",
     "test:preview": "node --experimental-strip-types --test tests/*.test.mjs"
   },
