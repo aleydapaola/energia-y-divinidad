@@ -381,3 +381,39 @@ test("cancellation during an authorised attempt prevents an ambiguous retry", as
   assert.equal(row.nextAttemptAt, null);
   assert.equal(await dispatch(row), null);
 });
+
+test("pre-claim defers back off exponentially and terminate as FAILED without infinite alarm loops", async (t) => {
+  const start = Date.UTC(2026, 10, 29, 21, 0, 0);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const { add, queue } = queueFixture(t, async () => assert.fail("No Resend call expected"));
+  const row = add("pre-claim-defer");
+
+  const expectedDelays = [60_000, 120_000, 300_000, 600_000, 900_000];
+  let now = start;
+  for (let i = 0; i < expectedDelays.length; i++) {
+    const outcome = await queue.postponeCampaignRecipient(
+      row,
+      "defer",
+      "No se pudo verificar la audiencia de Mailchimp."
+    );
+    assert.equal(outcome, "QUEUED");
+    assert.equal(row.firstAttemptAt, null);
+    assert.equal(row.attemptCount, 0);
+    assert.equal(row.nextAttemptAt.getTime(), now + expectedDelays[i]);
+    assert.match(row.errorMessage, new RegExp(`\\(Intento ${i + 1}/5\\)$`));
+    now = row.nextAttemptAt.getTime();
+    t.mock.timers.setTime(now);
+  }
+
+  // 6th consecutive pre-claim defer terminates cleanly as FAILED so the DO stops re-arming.
+  const finalOutcome = await queue.postponeCampaignRecipient(
+    row,
+    "defer",
+    "No se pudo verificar la audiencia de Mailchimp."
+  );
+  assert.equal(finalOutcome, "FAILED");
+  assert.equal(row.firstAttemptAt, null);
+  assert.equal(row.attemptCount, 0);
+  assert.equal(row.nextAttemptAt, null);
+  assert.match(row.errorMessage, /Se agotaron los reintentos previos al envío/);
+});

@@ -17,6 +17,8 @@ import type { EmailCampaignRecipient, Prisma } from "@prisma/client";
 
 const LEASE_MS = 120_000;
 const RETRY_MS = 60_000;
+const PRE_CLAIM_DEFER_DELAYS_MS = [60_000, 120_000, 300_000, 600_000, 900_000] as const;
+const PRE_CLAIM_DEFER_MARKER = /\s*\(Intento (\d+)\/\d+\)\s*$/;
 // Leave a margin before Resend's 24-hour key retention expires.
 const RETRY_WINDOW_MS = (24 * 60 - 5) * 60_000;
 const configurationWait = "No se pudo preparar la solicitud de correo.";
@@ -33,7 +35,9 @@ type Recipient = Pick<
   | "quotaReservedAt"
   | "attemptCount"
   | "emailLogId"
->;
+> & {
+  errorMessage?: string | null;
+};
 type Outcome = "SENT" | "FAILED" | "SKIPPED" | "QUEUED" | "REVIEW_REQUIRED";
 const snapshotSchema = z.object({
   payload: z.object({
@@ -100,6 +104,15 @@ async function saveOutcome(
   return status;
 }
 
+function parsePreClaimDeferCount(errorMessage?: string | null): number {
+  const match = errorMessage?.match(PRE_CLAIM_DEFER_MARKER);
+  if (!match) {
+    return 0;
+  }
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
 export function postponeCampaignRecipient(
   recipient: Recipient,
   action: "skip" | "defer" | "review",
@@ -107,11 +120,28 @@ export function postponeCampaignRecipient(
   revision = 0
 ) {
   let status: Outcome = "QUEUED";
+  let message = reason;
+  let retry: Retry | undefined;
+
   if (action === "review" || (action === "skip" && recipient.firstAttemptAt)) {
     status = "REVIEW_REQUIRED";
+    message = reviewReason;
   } else if (action === "skip") {
     status = "SKIPPED";
+  } else if (action === "defer" && !recipient.firstAttemptAt) {
+    const priorDefers = parsePreClaimDeferCount(recipient.errorMessage);
+    const nextAttempt = priorDefers + 1;
+    const baseReason = reason.replace(PRE_CLAIM_DEFER_MARKER, "").trim();
+    if (nextAttempt > PRE_CLAIM_DEFER_DELAYS_MS.length) {
+      status = "FAILED";
+      message = `${baseReason} Se agotaron los reintentos previos al envío.`;
+    } else {
+      status = "QUEUED";
+      message = `${baseReason} (Intento ${nextAttempt}/${PRE_CLAIM_DEFER_DELAYS_MS.length})`;
+      retry = { at: new Date(Date.now() + PRE_CLAIM_DEFER_DELAYS_MS[priorDefers]) };
+    }
   }
+
   return prisma.$transaction(async (tx) => {
     if (!mayDispatchCampaign(await lockCampaign(tx, recipient.campaignId), revision)) {
       return null;
@@ -126,7 +156,9 @@ export function postponeCampaignRecipient(
       },
       recipient.emailLogId,
       status,
-      status === "REVIEW_REQUIRED" ? reviewReason : reason
+      message,
+      undefined,
+      retry
     );
   });
 }

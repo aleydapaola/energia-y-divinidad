@@ -66,6 +66,7 @@ function setup(prisma, driveFetch, extras = {}) {
     },
     "@/lib/digital-products/drive-config": {
       driveConfig: () => ({ environment: extras.environment ?? "preview" }),
+      driveEnvironment: () => extras.environment ?? "preview",
       decryptDriveSecret: (v) => v,
       encryptDriveSecret: (v) => v,
     },
@@ -190,4 +191,69 @@ test("Production validates only its registered Drive folder and rejects the Prev
   process.env.DATABASE_URL = `postgresql://fixture:fixture@${previewHost}/neondb?sslmode=require`;
   await assert.rejects(service.campaignDownloads("draft"), /no corresponde a Neon de Producción/);
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("Worker scheduled dispatch validates persisted PDF invariants without Drive OAuth credentials", async (t) => {
+  driveDatabase(t, productionHost, false);
+  process.env.VERCEL_ENV = "production";
+  process.env.CAMPAIGN_DRIVE_ENABLED = "false";
+
+  let attachment = pdf;
+  const prisma = {
+    campaignAttachment: { findMany: async () => [attachment] },
+    campaignDriveFolder: {
+      findUnique: async ({ where }) => {
+        assert.equal(where.environment, "production");
+        return { fileId: folderId };
+      },
+    },
+  };
+
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    assert.fail("Worker dispatch must not call external Google Drive API");
+  });
+
+  const service = load("lib/services/campaign-drive.ts", {
+    "@/lib/campaign-attachment": { CAMPAIGN_PDF_LIMIT: 10_000_000 },
+    "@/lib/digital-products/drive-api": {
+      assertPrivateFolder: async () => assert.fail("Must not touch Drive API"),
+      assertPrivatePermissions: () => assert.fail("Must not touch Drive API"),
+      connectedDrive: async () => assert.fail("Must not require Drive OAuth in Worker"),
+      driveFetch: async () => assert.fail("Must not call driveFetch in Worker"),
+      validDriveId: (id) => id,
+    },
+    "@/lib/digital-products/drive-config": {
+      driveConfig: () => {
+        throw new Error("Drive OAuth secrets not present in Worker");
+      },
+      driveEnvironment: () => "production",
+      decryptDriveSecret: () => assert.fail("Must not decrypt Drive secrets in Worker"),
+      encryptDriveSecret: () => assert.fail("Must not encrypt Drive secrets in Worker"),
+    },
+    "@/lib/digital-products/drive-upload": {
+      driveFileIntegrity: () => "valid",
+      validUploadSession: (v) => v,
+    },
+    "@/lib/digital-products/files": { safeFilename: (v) => v },
+    "@/lib/prisma": { prisma },
+  });
+
+  const downloads = await service.campaignDownloads("draft", { verifyRemote: false });
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].downloadUrl, pdf.downloadUrl);
+  assert.equal(fetch.mock.callCount(), 0);
+
+  // Rejects mismatched folderId
+  attachment = { ...pdf, folderId: "other-folder" };
+  await assert.rejects(
+    service.campaignDownloads("draft", { verifyRemote: false }),
+    /carpeta de Drive distinta/
+  );
+
+  // Rejects tampered non-Google download URL
+  attachment = { ...pdf, downloadUrl: "https://evil.example/file.pdf" };
+  await assert.rejects(
+    service.campaignDownloads("draft", { verifyRemote: false }),
+    /Drive no confirmó un enlace/
+  );
 });

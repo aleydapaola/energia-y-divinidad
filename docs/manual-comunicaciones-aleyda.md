@@ -74,7 +74,7 @@ En **Cuándo enviar** verás dos botones claros:
   3. Asegúrate de haber pulsado **Previsualizar audiencia**.
   4. Pulsa **Programar envío** y acepta la confirmación. Verás un aviso verde confirmando la fecha, hora y número de destinatarios.
 
-> **Nota sobre envíos programados con PDF:** los PDF adjuntos funcionan ya en pruebas y en **Enviar ahora**. Si en el futuro necesitas programar con antelación una campaña que lleve PDF adjunto, avisa antes a Xavier para activar también las credenciales de Drive en el programador.
+> **Nota sobre envíos programados con PDF:** los PDF adjuntos funcionan tanto en pruebas como en **Enviar ahora** y en **Programar para después** (el enlace se verifica automáticamente en Google Drive al programar; procura no borrar ni quitar permisos al archivo en Drive antes de la hora programada).
 
 ---
 

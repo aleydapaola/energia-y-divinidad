@@ -10,6 +10,7 @@ import {
 import {
   decryptDriveSecret,
   driveConfig,
+  driveEnvironment,
   encryptDriveSecret,
 } from "@/lib/digital-products/drive-config";
 import { driveFileIntegrity, validUploadSession } from "@/lib/digital-products/drive-upload";
@@ -413,13 +414,42 @@ export async function removeCampaignAttachment(campaignId: string, id: string) {
   });
 }
 
-export async function campaignDownloads(campaignId: string) {
+export async function campaignDownloads(
+  campaignId: string,
+  options: { verifyRemote?: boolean } = {}
+) {
+  const { verifyRemote = true } = options;
   const attachments = await prisma.campaignAttachment.findMany({
     where: { campaignId, removedAt: null },
     orderBy: { createdAt: "asc" },
   });
   if (!attachments.length) {
     return [];
+  }
+  if (!verifyRemote) {
+    // Scheduled Worker dispatch uses the attachment snapshot verified by Vercel OAuth at schedule time,
+    // validating isolated DB invariants (folderId + publicDriveUrl) without replicating Drive OAuth secrets.
+    const environment = driveEnvironment();
+    assertCampaignDriveDatabase(process.env, environment);
+    const folder = await prisma.campaignDriveFolder.findUnique({
+      where: { environment },
+      select: { fileId: true },
+    });
+    if (!folder || attachments.some(({ folderId }) => folderId !== folder.fileId)) {
+      throw new Error("El adjunto pertenece a una carpeta de Drive distinta.");
+    }
+    return attachments.map((attachment) => {
+      if (!attachment.downloadUrl) {
+        throw new Error("Completa o retira los PDF pendientes antes de continuar.");
+      }
+      const url = publicDriveUrl(attachment.downloadUrl);
+      return {
+        id: attachment.id,
+        filename: attachment.filename,
+        size: attachment.size,
+        downloadUrl: url,
+      };
+    });
   }
   const drive = await pdfDrive();
   const folder = await prisma.campaignDriveFolder.findUnique({

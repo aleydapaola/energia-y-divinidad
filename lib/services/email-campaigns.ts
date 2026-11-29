@@ -530,7 +530,9 @@ export async function processEmailCampaignBatch(
 
   let attachments: CampaignDownloads;
   try {
-    attachments = await campaignDownloads(campaign.id);
+    attachments = await campaignDownloads(campaign.id, {
+      verifyRemote: scheduleRevision === undefined,
+    });
   } catch {
     for (const recipient of recipients) {
       count(
