@@ -1,7 +1,8 @@
 "use client";
 
-import { UserPlus, UserMinus, Users, Mail, Calendar } from "lucide-react";
+import { UserPlus, UserMinus, Users, Mail, Calendar, Pencil, Check, X } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 interface AccessEntry {
@@ -54,9 +55,48 @@ export function CourseAccessManager({
   );
   const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [savingName, setSavingName] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const duplicateEmails = useMemo(() => getDuplicateEmails(emails), [emails]);
+
+  async function handleSaveStudentName(userId: string) {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      setError("Escribe el nombre y apellidos del estudiante.");
+      return;
+    }
+
+    setSavingName(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setError(data.error ?? "No se pudo actualizar el nombre");
+        return;
+      }
+
+      const updatedName: string = data.user?.name ?? trimmed;
+      setAccessList((prev) =>
+        prev.map((entry) => (entry.userId === userId ? { ...entry, userName: updatedName } : entry))
+      );
+      setEditingUserId(null);
+      setEditingName("");
+      setSuccess("Nombre del estudiante actualizado correctamente");
+    } finally {
+      setSavingName(false);
+    }
+  }
 
   async function handleGrant(e: React.FormEvent) {
     e.preventDefault();
@@ -291,12 +331,60 @@ tercera@email.com`}
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <p className="font-dm-sans font-medium text-gray-900 text-sm truncate">
-                      {entry.userName ?? entry.userEmail}
-                    </p>
+                    {editingUserId === entry.userId ? (
+                      <div className="flex flex-col sm:flex-row gap-2 mb-1.5">
+                        <input
+                          type="text"
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          maxLength={160}
+                          placeholder="Nombre y apellidos"
+                          aria-label="Nombre y apellidos del estudiante"
+                          disabled={savingName}
+                          className="flex-1 min-h-10 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-dm-sans text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                        />
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={savingName}
+                            onClick={() => handleSaveStudentName(entry.userId)}
+                            className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-[#654177] px-3 text-xs font-semibold text-white hover:bg-[#563666] disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Guardar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingName}
+                            onClick={() => {
+                              setEditingUserId(null);
+                              setEditingName("");
+                            }}
+                            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-gray-300 px-2.5 text-xs text-gray-600 hover:bg-gray-50"
+                            aria-label="Cancelar edición"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/admin/users/${entry.userId}`}
+                          className="font-dm-sans font-medium text-gray-900 hover:text-[#654177] hover:underline text-sm break-all"
+                        >
+                          {entry.userName?.trim() || entry.userEmail}
+                        </Link>
+                        {!entry.userName?.trim() && (
+                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                            Sin nombre
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center gap-2 flex-wrap">
-                      {entry.userName && (
-                        <p className="text-xs text-gray-500 font-dm-sans truncate">
+                      {entry.userName?.trim() && (
+                        <p className="text-xs text-gray-500 font-dm-sans break-all">
                           {entry.userEmail}
                         </p>
                       )}
@@ -317,14 +405,34 @@ tercera@email.com`}
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => handleRevoke(entry.userId, entry.userName)}
-                    disabled={revoking === entry.userId}
-                    title="Revocar acceso"
-                    className="flex-shrink-0 p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    <UserMinus className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {editingUserId !== entry.userId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUserId(entry.userId);
+                          setEditingName(entry.userName ?? "");
+                          setError(null);
+                          setSuccess(null);
+                        }}
+                        title={entry.userName?.trim() ? "Editar nombre" : "Completar nombre"}
+                        aria-label={entry.userName?.trim() ? "Editar nombre" : "Completar nombre"}
+                        className="p-2 text-gray-400 hover:text-[#654177] hover:bg-[#f8f0f5] rounded-lg transition-colors"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRevoke(entry.userId, entry.userName)}
+                      disabled={revoking === entry.userId}
+                      title="Revocar acceso"
+                      aria-label="Revocar acceso"
+                      className="flex-shrink-0 p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      <UserMinus className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

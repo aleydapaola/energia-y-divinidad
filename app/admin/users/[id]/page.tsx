@@ -8,19 +8,21 @@ import {
   ShoppingBag,
   CreditCard,
   CalendarCheck,
-} from "lucide-react"
-import Image from "next/image"
-import Link from "next/link"
-import { notFound } from "next/navigation"
+} from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
 
-import { prisma } from "@/lib/prisma"
+import { prisma } from "@/lib/prisma";
+
+import { UserNameEditor } from "./UserNameEditor";
 
 interface UserDetailPageProps {
-  params: Promise<{ id: string }>
+  params: Promise<{ id: string }>;
 }
 
 export default async function UserDetailPage({ params }: UserDetailPageProps) {
-  const { id } = await params
+  const { id } = await params;
 
   const user = await prisma.user.findUnique({
     where: { id },
@@ -41,17 +43,17 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
         },
       },
     },
-  })
+  });
 
   if (!user) {
-    notFound()
+    notFound();
   }
 
   // Get active subscription
   const activeSubscription = await prisma.subscription.findFirst({
     where: {
       userId: id,
-      status: 'ACTIVE',
+      status: "ACTIVE",
     },
     select: {
       id: true,
@@ -64,12 +66,12 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
       currentPeriodEnd: true,
       createdAt: true,
     },
-  })
+  });
 
   // Get recent orders
   const recentOrders = await prisma.order.findMany({
     where: { userId: id },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: 10,
     select: {
       id: true,
@@ -80,12 +82,12 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
       paymentStatus: true,
       createdAt: true,
     },
-  })
+  });
 
   // Get recent bookings
   const recentBookings = await prisma.booking.findMany({
     where: { userId: id },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: 10,
     select: {
       id: true,
@@ -95,153 +97,163 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
       scheduledAt: true,
       createdAt: true,
     },
-  })
+  });
 
   // Get audit logs
   const auditLogs = await prisma.auditLog.findMany({
     where: {
-      entityType: 'user',
+      entityType: "user",
       entityId: id,
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: 20,
-  })
+  });
 
   const formatDate = (date: Date) => {
-    return date.toLocaleDateString('es-CO', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    })
-  }
+    return date.toLocaleDateString("es-CO", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  };
 
   const formatDateTime = (date: Date) => {
-    return date.toLocaleDateString('es-CO', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
+    return date.toLocaleDateString("es-CO", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
 
   const formatAmount = (amount: number, currency: string) => {
-    if (currency === 'USD') {
-      return `$${amount.toFixed(2)} USD`
+    if (currency === "USD") {
+      return `$${amount.toFixed(2)} USD`;
     }
-    return `$${amount.toLocaleString('es-CO')} COP`
-  }
+    return `$${amount.toLocaleString("es-CO")} COP`;
+  };
 
   const getRoleBadge = (role: string) => {
     const styles: Record<string, string> = {
-      ADMIN: 'bg-blue-100 text-blue-700',
-      USER: 'bg-gray-100 text-gray-700',
-    }
+      ADMIN: "bg-blue-100 text-blue-700",
+      USER: "bg-gray-100 text-gray-700",
+    };
     const labels: Record<string, string> = {
-      ADMIN: 'Administrador',
-      USER: 'Usuario',
-    }
+      ADMIN: "Administrador",
+      USER: "Usuario",
+    };
     return (
-      <span className={`px-3 py-1 rounded-full text-sm font-medium ${styles[role] || 'bg-gray-100 text-gray-700'}`}>
+      <span
+        className={`px-3 py-1 rounded-full text-sm font-medium ${styles[role] || "bg-gray-100 text-gray-700"}`}
+      >
         {labels[role] || role}
       </span>
-    )
-  }
+    );
+  };
 
   const getPaymentStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
-      PENDING: 'bg-yellow-100 text-yellow-700',
-      COMPLETED: 'bg-green-100 text-green-700',
-      FAILED: 'bg-red-100 text-red-700',
-      REFUNDED: 'bg-purple-100 text-purple-700',
-    }
+      PENDING: "bg-yellow-100 text-yellow-700",
+      COMPLETED: "bg-green-100 text-green-700",
+      FAILED: "bg-red-100 text-red-700",
+      REFUNDED: "bg-purple-100 text-purple-700",
+    };
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-gray-100 text-gray-700'}`}>
+      <span
+        className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || "bg-gray-100 text-gray-700"}`}
+      >
         {status}
       </span>
-    )
-  }
+    );
+  };
 
   const getBookingStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
-      PENDING: 'bg-yellow-100 text-yellow-700',
-      CONFIRMED: 'bg-green-100 text-green-700',
-      COMPLETED: 'bg-blue-100 text-blue-700',
-      CANCELLED: 'bg-gray-100 text-gray-700',
-      NO_SHOW: 'bg-red-100 text-red-700',
-    }
+      PENDING: "bg-yellow-100 text-yellow-700",
+      CONFIRMED: "bg-green-100 text-green-700",
+      COMPLETED: "bg-blue-100 text-blue-700",
+      CANCELLED: "bg-gray-100 text-gray-700",
+      NO_SHOW: "bg-red-100 text-red-700",
+    };
     const labels: Record<string, string> = {
-      PENDING: 'Pendiente',
-      CONFIRMED: 'Confirmada',
-      COMPLETED: 'Completada',
-      CANCELLED: 'Cancelada',
-      NO_SHOW: 'No asistió',
-    }
+      PENDING: "Pendiente",
+      CONFIRMED: "Confirmada",
+      COMPLETED: "Completada",
+      CANCELLED: "Cancelada",
+      NO_SHOW: "No asistió",
+    };
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-gray-100 text-gray-700'}`}>
+      <span
+        className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || "bg-gray-100 text-gray-700"}`}
+      >
         {labels[status] || status}
       </span>
-    )
-  }
+    );
+  };
 
   const getOrderTypeBadge = (type: string) => {
     const styles: Record<string, string> = {
-      SESSION: 'bg-violet-100 text-violet-700',
-      MEMBERSHIP: 'bg-indigo-100 text-indigo-700',
-      EVENT: 'bg-pink-100 text-pink-700',
-      PRODUCT: 'bg-teal-100 text-teal-700',
-    }
+      SESSION: "bg-violet-100 text-violet-700",
+      MEMBERSHIP: "bg-indigo-100 text-indigo-700",
+      EVENT: "bg-pink-100 text-pink-700",
+      PRODUCT: "bg-teal-100 text-teal-700",
+    };
     const labels: Record<string, string> = {
-      SESSION: 'Sesión',
-      MEMBERSHIP: 'Membresía',
-      EVENT: 'Evento',
-      PRODUCT: 'Producto',
-    }
+      SESSION: "Sesión",
+      MEMBERSHIP: "Membresía",
+      EVENT: "Evento",
+      PRODUCT: "Producto",
+    };
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[type] || 'bg-gray-100 text-gray-700'}`}>
+      <span
+        className={`px-2 py-1 rounded-full text-xs font-medium ${styles[type] || "bg-gray-100 text-gray-700"}`}
+      >
         {labels[type] || type}
       </span>
-    )
-  }
+    );
+  };
 
   const getActionLabel = (action: string) => {
     const labels: Record<string, string> = {
-      role_change: 'Cambio de rol',
-      create: 'Creación',
-      update: 'Actualización',
-    }
-    return labels[action] || action
-  }
+      role_change: "Cambio de rol",
+      profile_update: "Actualización de nombre",
+      create: "Creación",
+      update: "Actualización",
+    };
+    return labels[action] || action;
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3 sm:gap-4">
         <Link
           href="/admin/users"
-          className="p-2 text-gray-500 hover:text-[#8A4BAF] hover:bg-[#f8f0f5] rounded-lg transition-colors"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-gray-500 hover:text-[#8A4BAF] hover:bg-[#f8f0f5] rounded-lg transition-colors"
+          aria-label="Volver a usuarios"
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
-        <div className="flex-1 flex items-center gap-4">
+        <div className="min-w-0 flex-1 flex items-center gap-3 sm:gap-4">
           {user.image ? (
             <Image
               src={user.image}
-              alt={user.name || 'Usuario'}
+              alt={user.name || "Usuario"}
               width={56}
               height={56}
-              className="rounded-full"
+              className="rounded-full shrink-0"
             />
           ) : (
-            <div className="w-14 h-14 rounded-full bg-[#f8f0f5] flex items-center justify-center">
-              <User className="w-7 h-7 text-[#8A4BAF]" />
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#f8f0f5] flex items-center justify-center shrink-0">
+              <User className="w-6 h-6 sm:w-7 sm:h-7 text-[#8A4BAF]" />
             </div>
           )}
-          <div>
-            <h1 className="font-gazeta text-3xl text-[#654177]">
-              {user.name || 'Sin nombre'}
+          <div className="min-w-0">
+            <h1 className="font-gazeta text-2xl sm:text-3xl text-[#654177] break-words">
+              {user.name || "Sin nombre"}
             </h1>
-            <p className="text-gray-600 font-dm-sans mt-1">
+            <p className="text-sm sm:text-base text-gray-600 font-dm-sans mt-1 break-all">
               {user.email}
             </p>
           </div>
@@ -251,41 +263,39 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Info */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="lg:col-span-2 space-y-6 min-w-0">
           {/* User Info */}
-          <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6">
             <h2 className="font-gazeta text-xl text-[#654177] flex items-center gap-2 mb-4">
               <User className="w-5 h-5" />
               Información del Usuario
             </h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm text-gray-500 font-dm-sans">Nombre</p>
-                <p className="font-medium text-gray-900 font-dm-sans">
-                  {user.name || 'Sin nombre'}
-                </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <p className="text-sm text-gray-500 font-dm-sans mb-1">Nombre y apellidos</p>
+                <UserNameEditor userId={user.id} initialName={user.name} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm text-gray-500 font-dm-sans">Email</p>
-                <p className="font-medium text-gray-900 font-dm-sans flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-gray-400" />
-                  {user.email}
+                <p className="font-medium text-gray-900 font-dm-sans flex items-center gap-2 break-all">
+                  <Mail className="w-4 h-4 text-gray-400 shrink-0" />
+                  <span>{user.email}</span>
                 </p>
               </div>
               <div>
                 <p className="text-sm text-gray-500 font-dm-sans">Email Verificado</p>
                 <p className="font-medium text-gray-900 font-dm-sans">
-                  {user.emailVerified ? formatDateTime(user.emailVerified) : 'No verificado'}
+                  {user.emailVerified ? formatDateTime(user.emailVerified) : "No verificado"}
                 </p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm text-gray-500 font-dm-sans">ID de Usuario</p>
-                <p className="font-mono text-sm text-gray-900">{user.id}</p>
+                <p className="font-mono text-xs sm:text-sm text-gray-900 break-all">{user.id}</p>
               </div>
               <div>
                 <p className="text-sm text-gray-500 font-dm-sans">Fecha de Registro</p>
                 <p className="font-medium text-gray-900 font-dm-sans flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-gray-400" />
+                  <Calendar className="w-4 h-4 text-gray-400 shrink-0" />
                   {formatDate(user.createdAt)}
                 </p>
               </div>
@@ -299,7 +309,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
           </div>
 
           {/* Stats Cards */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-[#f8f0f5] rounded-lg">
@@ -328,7 +338,9 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                   <CreditCard className="w-5 h-5 text-green-600" />
                 </div>
                 <div>
-                  <p className="text-2xl font-semibold text-gray-900">{user._count.subscriptions}</p>
+                  <p className="text-2xl font-semibold text-gray-900">
+                    {user._count.subscriptions}
+                  </p>
                   <p className="text-sm text-gray-500 font-dm-sans">Suscripciones</p>
                 </div>
               </div>
@@ -356,13 +368,14 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                     <p className="text-gray-500 font-dm-sans">Monto</p>
                     <p className="font-medium text-gray-900 font-dm-sans">
                       {formatAmount(Number(activeSubscription.amount), activeSubscription.currency)}
-                      {activeSubscription.billingInterval === 'MONTHLY' ? '/mes' : '/año'}
+                      {activeSubscription.billingInterval === "MONTHLY" ? "/mes" : "/año"}
                     </p>
                   </div>
                   <div>
                     <p className="text-gray-500 font-dm-sans">Período Actual</p>
                     <p className="font-medium text-gray-900 font-dm-sans">
-                      {formatDate(activeSubscription.currentPeriodStart)} - {formatDate(activeSubscription.currentPeriodEnd)}
+                      {formatDate(activeSubscription.currentPeriodStart)} -{" "}
+                      {formatDate(activeSubscription.currentPeriodEnd)}
                     </p>
                   </div>
                 </div>
@@ -411,9 +424,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-500 font-dm-sans">
-                No hay órdenes registradas.
-              </p>
+              <p className="text-sm text-gray-500 font-dm-sans">No hay órdenes registradas.</p>
             )}
           </div>
 
@@ -441,7 +452,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                       <p className="text-sm text-gray-600 font-dm-sans">
                         {booking.scheduledAt
                           ? `Agendada: ${formatDateTime(booking.scheduledAt)}`
-                          : 'Sin agendar'}
+                          : "Sin agendar"}
                       </p>
                       <p className="text-xs text-gray-500 font-dm-sans">
                         Creada: {formatDateTime(booking.createdAt)}
@@ -451,9 +462,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-500 font-dm-sans">
-                No hay sesiones registradas.
-              </p>
+              <p className="text-sm text-gray-500 font-dm-sans">No hay sesiones registradas.</p>
             )}
           </div>
         </div>
@@ -473,9 +482,7 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
                     <p className="text-sm font-medium text-gray-900 font-dm-sans">
                       {getActionLabel(log.action)}
                     </p>
-                    <p className="text-xs text-gray-500 font-dm-sans">
-                      Por: {log.actorEmail}
-                    </p>
+                    <p className="text-xs text-gray-500 font-dm-sans">Por: {log.actorEmail}</p>
                     {log.reason && (
                       <p className="text-xs text-gray-600 font-dm-sans mt-1">
                         &ldquo;{log.reason}&rdquo;
@@ -496,5 +503,5 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
         </div>
       </div>
     </div>
-  )
+  );
 }

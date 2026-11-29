@@ -1,85 +1,94 @@
-"use client"
+"use client";
 
-import { Loader2, Eye, EyeOff, CheckCircle, XCircle, ArrowRight } from "lucide-react"
-import Link from "next/link"
-import { useSearchParams } from "next/navigation"
-import { Suspense, useState, useEffect } from "react"
+import { Loader2, Eye, EyeOff, CheckCircle, XCircle, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
 
 interface TokenValidation {
-  valid: boolean
-  email?: string
-  name?: string
-  error?: string
+  valid: boolean;
+  email?: string;
+  name?: string;
+  error?: string;
 }
 
 function SetPasswordForm() {
-  const searchParams = useSearchParams()
-  const token = searchParams.get("token")
+  const searchParams = useSearchParams();
+  const token = searchParams.get("token");
 
-  const [isLoading, setIsLoading] = useState(false)
-  const [isValidating, setIsValidating] = useState(true)
-  const [tokenData, setTokenData] = useState<TokenValidation | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [isLoading, setIsLoading] = useState(false);
+  const [isValidating, setIsValidating] = useState(true);
+  const [tokenData, setTokenData] = useState<TokenValidation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [formData, setFormData] = useState({
+    firstName: "",
+    lastName: "",
     password: "",
     confirmPassword: "",
-  })
+  });
+
+  const needsName = Boolean(tokenData?.valid && !tokenData.name?.trim());
 
   // Validar token al cargar
   useEffect(() => {
     async function validateToken() {
       if (!token) {
-        setTokenData({ valid: false, error: "Token no proporcionado" })
-        setIsValidating(false)
-        return
+        setTokenData({ valid: false, error: "Token no proporcionado" });
+        setIsValidating(false);
+        return;
       }
 
       try {
-        const response = await fetch(`/api/auth/set-password?token=${token}`)
-        const data = await response.json()
-        setTokenData(data)
+        const response = await fetch(`/api/auth/set-password?token=${token}`);
+        const data = await response.json();
+        setTokenData(data);
       } catch {
-        setTokenData({ valid: false, error: "Error al validar el token" })
+        setTokenData({ valid: false, error: "Error al validar el token" });
       } finally {
-        setIsValidating(false)
+        setIsValidating(false);
       }
     }
 
-    validateToken()
-  }, [token])
+    validateToken();
+  }, [token]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((prev) => ({
       ...prev,
       [e.target.name]: e.target.value,
-    }))
-    setError(null)
-  }
+    }));
+    setError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+    e.preventDefault();
+
+    if (needsName && (!formData.firstName.trim() || !formData.lastName.trim())) {
+      setError("Por favor, introduce tu nombre y apellidos");
+      return;
+    }
 
     if (!formData.password || !formData.confirmPassword) {
-      setError("Todos los campos son requeridos")
-      return
+      setError("Todos los campos son requeridos");
+      return;
     }
 
     if (formData.password.length < 8) {
-      setError("La contraseña debe tener al menos 8 caracteres")
-      return
+      setError("La contraseña debe tener al menos 8 caracteres");
+      return;
     }
 
     if (formData.password !== formData.confirmPassword) {
-      setError("Las contraseñas no coinciden")
-      return
+      setError("Las contraseñas no coinciden");
+      return;
     }
 
-    setIsLoading(true)
-    setError(null)
+    setIsLoading(true);
+    setError(null);
 
     try {
       const response = await fetch("/api/auth/set-password", {
@@ -88,23 +97,29 @@ function SetPasswordForm() {
         body: JSON.stringify({
           token,
           password: formData.password,
+          ...(needsName
+            ? {
+                firstName: formData.firstName.trim(),
+                lastName: formData.lastName.trim(),
+              }
+            : {}),
         }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || "Error al establecer la contraseña")
-        return
+        setError(data.error || "Error al establecer la contraseña");
+        return;
       }
 
-      setSuccess(true)
+      setSuccess(true);
     } catch {
-      setError("Error al establecer la contraseña")
+      setError("Error al establecer la contraseña");
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   // Estado de carga inicial
   if (isValidating) {
@@ -115,7 +130,7 @@ function SetPasswordForm() {
           <p className="text-[#654177] font-dm-sans">Validando enlace...</p>
         </div>
       </div>
-    )
+    );
   }
 
   // Token inválido o expirado
@@ -138,7 +153,7 @@ function SetPasswordForm() {
           </Link>
         </div>
       </div>
-    )
+    );
   }
 
   // Éxito al establecer contraseña
@@ -151,7 +166,8 @@ function SetPasswordForm() {
             ¡Contraseña establecida!
           </h2>
           <p className="text-gray-600 font-dm-sans text-center mb-6">
-            Tu contraseña ha sido configurada correctamente. Ya puedes iniciar sesión y acceder a tu cuenta.
+            Tu contraseña ha sido configurada correctamente. Ya puedes iniciar sesión y acceder a tu
+            cuenta.
           </p>
           <Link
             href="/auth/signin?callbackUrl=%2Fmi-cuenta"
@@ -162,7 +178,7 @@ function SetPasswordForm() {
           </Link>
         </div>
       </div>
-    )
+    );
   }
 
   // Formulario para establecer contraseña
@@ -192,6 +208,54 @@ function SetPasswordForm() {
           />
         </div>
 
+        {/* Nombre y apellidos si faltan */}
+        {needsName && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="firstName"
+                className="block text-sm font-medium text-[#654177] mb-2 font-dm-sans"
+              >
+                Nombre
+              </label>
+              <input
+                id="firstName"
+                name="firstName"
+                type="text"
+                autoComplete="given-name"
+                required
+                maxLength={80}
+                value={formData.firstName}
+                onChange={handleChange}
+                disabled={isLoading}
+                className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]/20 focus:border-[#8A4BAF] font-dm-sans transition-colors disabled:opacity-50"
+                placeholder="Tu nombre"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="lastName"
+                className="block text-sm font-medium text-[#654177] mb-2 font-dm-sans"
+              >
+                Apellidos
+              </label>
+              <input
+                id="lastName"
+                name="lastName"
+                type="text"
+                autoComplete="family-name"
+                required
+                maxLength={80}
+                value={formData.lastName}
+                onChange={handleChange}
+                disabled={isLoading}
+                className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]/20 focus:border-[#8A4BAF] font-dm-sans transition-colors disabled:opacity-50"
+                placeholder="Tus apellidos"
+              />
+            </div>
+          </div>
+        )}
+
         {/* Password */}
         <div>
           <label
@@ -218,11 +282,7 @@ function SetPasswordForm() {
               onClick={() => setShowPassword(!showPassword)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#8A4BAF] transition-colors"
             >
-              {showPassword ? (
-                <EyeOff className="w-5 h-5" />
-              ) : (
-                <Eye className="w-5 h-5" />
-              )}
+              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
           </div>
         </div>
@@ -253,11 +313,7 @@ function SetPasswordForm() {
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#8A4BAF] transition-colors"
             >
-              {showConfirmPassword ? (
-                <EyeOff className="w-5 h-5" />
-              ) : (
-                <Eye className="w-5 h-5" />
-              )}
+              {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
           </div>
         </div>
@@ -286,7 +342,7 @@ function SetPasswordForm() {
         </button>
       </form>
     </div>
-  )
+  );
 }
 
 function SetPasswordLoading() {
@@ -298,7 +354,7 @@ function SetPasswordLoading() {
         <div className="h-12 bg-gray-200 rounded-lg" />
       </div>
     </div>
-  )
+  );
 }
 
 export default function SetPasswordPage() {
@@ -307,13 +363,9 @@ export default function SetPasswordPage() {
       <div className="max-w-md w-full space-y-8">
         <div className="text-center">
           <Link href="/" className="inline-block">
-            <h1 className="font-rightland text-4xl text-[#8A4BAF] mb-2">
-              Energía y Divinidad
-            </h1>
+            <h1 className="font-rightland text-4xl text-[#8A4BAF] mb-2">Energía y Divinidad</h1>
           </Link>
-          <p className="text-[#654177] font-dm-sans">
-            Establece tu contraseña para acceder
-          </p>
+          <p className="text-[#654177] font-dm-sans">Establece tu contraseña para acceder</p>
         </div>
 
         <Suspense fallback={<SetPasswordLoading />}>
@@ -321,5 +373,5 @@ export default function SetPasswordPage() {
         </Suspense>
       </div>
     </div>
-  )
+  );
 }

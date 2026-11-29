@@ -1,28 +1,32 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 
-import { auth } from '@/lib/auth'
-import { prisma } from '@/lib/prisma'
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { isValidUserName, normalizeUserName, USER_NAME_ERROR } from "@/lib/user-names";
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+const updateUserNameSchema = z.object({
+  name: z.string(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await auth()
-    const { id } = await params
+    const session = await auth();
+    const { id } = await params;
 
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
     // Verificar rol de admin
     const currentUser = await prisma.user.findUnique({
       where: { id: session.user.id },
       select: { role: true },
-    })
+    });
 
-    if (currentUser?.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    if (currentUser?.role !== "ADMIN") {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
     const user = await prisma.user.findUnique({
@@ -44,16 +48,16 @@ export async function GET(
           },
         },
       },
-    })
+    });
 
     if (!user) {
-      return NextResponse.json({ error: 'Usuario no encontrado' }, { status: 404 })
+      return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
     }
 
     // Get recent orders
     const recentOrders = await prisma.order.findMany({
       where: { userId: id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       take: 10,
       select: {
         id: true,
@@ -64,12 +68,12 @@ export async function GET(
         paymentStatus: true,
         createdAt: true,
       },
-    })
+    });
 
     // Get recent bookings
     const recentBookings = await prisma.booking.findMany({
       where: { userId: id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       take: 10,
       select: {
         id: true,
@@ -79,13 +83,13 @@ export async function GET(
         scheduledAt: true,
         createdAt: true,
       },
-    })
+    });
 
     // Get active subscription
     const activeSubscription = await prisma.subscription.findFirst({
       where: {
         userId: id,
-        status: 'ACTIVE',
+        status: "ACTIVE",
       },
       select: {
         id: true,
@@ -98,17 +102,17 @@ export async function GET(
         currentPeriodEnd: true,
         createdAt: true,
       },
-    })
+    });
 
     // Get audit logs related to this user
     const auditLogs = await prisma.auditLog.findMany({
       where: {
-        entityType: 'user',
+        entityType: "user",
         entityId: id,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       take: 20,
-    })
+    });
 
     const serialized = {
       id: user.id,
@@ -161,14 +165,114 @@ export async function GET(
         reason: log.reason,
         createdAt: log.createdAt.toISOString(),
       })),
+    };
+
+    return NextResponse.json(serialized);
+  } catch (error) {
+    console.error("Error fetching user:", error);
+    return NextResponse.json({ error: "Error al obtener usuario" }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const session = await auth();
+    const { id } = await params;
+
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    return NextResponse.json(serialized)
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true, email: true },
+    });
+
+    if (currentUser?.role !== "ADMIN") {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const parsed = updateUserNameSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success || !isValidUserName(parsed.data.name)) {
+      return NextResponse.json({ error: USER_NAME_ERROR }, { status: 400 });
+    }
+
+    const normalizedName = normalizeUserName(parsed.data.name);
+    const reason = parsed.data.reason || undefined;
+
+    const targetUser = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, email: true, role: true },
+    });
+
+    if (!targetUser) {
+      return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
+    }
+
+    const previousName = targetUser.name ? normalizeUserName(targetUser.name) : null;
+    if (previousName === normalizedName) {
+      return NextResponse.json({
+        message: "El nombre ya estaba actualizado",
+        unchanged: true,
+        user: {
+          id: targetUser.id,
+          name: targetUser.name,
+          email: targetUser.email,
+          role: targetUser.role,
+        },
+      });
+    }
+
+    const [updatedUser] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id },
+        data: { name: normalizedName },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          entityType: "user",
+          entityId: id,
+          action: "profile_update",
+          actorId: session.user.id,
+          actorEmail: currentUser.email || session.user.email || "unknown",
+          before: { name: targetUser.name },
+          after: { name: normalizedName },
+          reason:
+            reason ||
+            (previousName
+              ? `Nombre actualizado de "${previousName}" a "${normalizedName}"`
+              : `Nombre completado: "${normalizedName}"`),
+          metadata: {
+            previousName: targetUser.name,
+            newName: normalizedName,
+            targetEmail: targetUser.email,
+          },
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      message: "Nombre actualizado correctamente",
+      user: {
+        id: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        role: updatedUser.role,
+        updatedAt: updatedUser.updatedAt.toISOString(),
+      },
+    });
   } catch (error) {
-    console.error('Error fetching user:', error)
+    console.error("Error updating user name:", error);
     return NextResponse.json(
-      { error: 'Error al obtener usuario' },
+      { error: "Error al actualizar el nombre del usuario" },
       { status: 500 }
-    )
+    );
   }
 }
