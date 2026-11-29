@@ -1,0 +1,313 @@
+/* eslint-disable require-await -- Isolated Prisma and gateway test doubles. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { loadMembership as load } from "./helpers/membership-loader.mjs";
+
+const calc = load("lib/checkout/installments.ts");
+
+test("configurable installment counts and amounts calculate totals, surcharges and reject disabled plans", () => {
+  const config = {
+    enabled: true,
+    intervalDays: 30,
+    graceDays: 5,
+    options: [
+      { count: 2, amountCOP: 220000, amountUSD: 60, label: "2 cuotas mensuales" },
+      { count: 3, amountCOP: 160000, amountUSD: 45 },
+    ],
+  };
+
+  const copOptions = calc.getAvailableInstallmentOptions(config, "COP", 400000);
+  assert.equal(copOptions.length, 2);
+  assert.equal(copOptions[0].count, 2);
+  assert.equal(copOptions[0].installmentAmount, 220000);
+  assert.equal(copOptions[0].totalAmount, 440000);
+  assert.equal(copOptions[0].surchargeAmount, 40000);
+  assert.equal(copOptions[0].surchargePercent, 10);
+
+  assert.equal(copOptions[1].count, 3);
+  assert.equal(copOptions[1].installmentAmount, 160000);
+  assert.equal(copOptions[1].totalAmount, 480000);
+  assert.equal(copOptions[1].surchargeAmount, 80000);
+  assert.equal(copOptions[1].surchargePercent, 20);
+
+  // USD options with seat multiplier (2 seats on an event)
+  const usdTwoSeats = calc.resolveSelectedInstallmentOption(config, "USD", 200, 2, 2);
+  assert.equal(usdTwoSeats.installmentAmount, 120);
+  assert.equal(usdTwoSeats.totalAmount, 240);
+  assert.equal(usdTwoSeats.surchargeAmount, 40);
+
+  // Single payment returns null
+  assert.equal(calc.resolveSelectedInstallmentOption(config, "USD", 100, 1), null);
+
+  // Unconfigured installment count rejected
+  assert.throws(
+    () => calc.resolveSelectedInstallmentOption(config, "COP", 400000, 4),
+    /no está disponible/
+  );
+
+  // Disabled config yields empty options
+  assert.deepEqual(
+    calc.getAvailableInstallmentOptions({ ...config, enabled: false }, "COP", 400000),
+    []
+  );
+});
+
+test("installment plan lifecycle: first payment, subsequent payments, completion and cancellation preserving paid access", async () => {
+  const startedAt = new Date("2026-12-01T12:00:00.000Z");
+  const plans = new Map();
+  const installments = new Map();
+  const entitlements = new Map([
+    [
+      "ent_1",
+      {
+        id: "ent_1",
+        userId: "user_1",
+        expiresAt: null,
+        revoked: false,
+        revokedAt: null,
+        revokedReason: null,
+      },
+    ],
+  ]);
+  const auditLogs = [];
+
+  let idSeq = 1;
+  const prisma = {
+    installment: {
+      findUnique: async ({ where, include }) => {
+        for (const item of installments.values()) {
+          if (
+            (where.id && item.id === where.id) ||
+            (where.orderId && item.orderId === where.orderId)
+          ) {
+            if (include?.plan) {
+              const plan = plans.get(item.planId);
+              const planInstallments = Array.from(installments.values())
+                .filter((x) => x.planId === plan.id)
+                .sort((a, b) => a.installmentNumber - b.installmentNumber);
+              return { ...item, plan: { ...plan, installments: planInstallments } };
+            }
+            return item;
+          }
+        }
+        return null;
+      },
+      update: async ({ where, data }) => {
+        const next = { ...installments.get(where.id), ...data };
+        installments.set(where.id, next);
+        return next;
+      },
+      updateMany: async ({ where, data }) => {
+        let count = 0;
+        for (const [id, item] of installments.entries()) {
+          if (item.planId === where.planId && where.status.in.includes(item.status)) {
+            installments.set(id, { ...item, ...data });
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
+    installmentPlan: {
+      create: async ({ data }) => {
+        const planId = `plan_${idSeq++}`;
+        const createdInstallments = data.installments.create.map((inst) => {
+          const item = { id: `inst_${idSeq++}`, planId, ...inst };
+          installments.set(item.id, item);
+          return item;
+        });
+        const plan = {
+          id: planId,
+          ...data,
+          createdAt: startedAt,
+          installments: createdInstallments,
+        };
+        plans.set(planId, plan);
+        return plan;
+      },
+      findUnique: async ({ where }) => {
+        const plan = plans.get(where.id);
+        if (!plan) {
+          return null;
+        }
+        const planInstallments = Array.from(installments.values())
+          .filter((x) => x.planId === plan.id)
+          .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        return { ...plan, installments: planInstallments };
+      },
+      update: async ({ where, data }) => {
+        const next = { ...plans.get(where.id), ...data };
+        plans.set(where.id, next);
+        const planInstallments = Array.from(installments.values())
+          .filter((x) => x.planId === next.id)
+          .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        return { ...next, installments: planInstallments };
+      },
+    },
+    entitlement: {
+      update: async ({ where, data }) => {
+        const next = { ...entitlements.get(where.id), ...data };
+        entitlements.set(where.id, next);
+        return next;
+      },
+    },
+    auditLog: {
+      create: async ({ data }) => {
+        auditLogs.push(data);
+        return data;
+      },
+    },
+    $transaction: async (fn) => fn(prisma),
+  };
+
+  const service = load("lib/services/installments.ts", {
+    "@/lib/checkout/installments": calc,
+    "@/lib/breb": { getBrebConfiguration: () => ({ enabled: true, simulation: true }) },
+    "@/lib/order-access": { allowOrderInBrowser: async () => {} },
+    "@/lib/paypal": {
+      createPayPalOrder: async () => ({ success: false }),
+      isPayPalConfigured: () => true,
+    },
+    "@/lib/prisma": { prisma },
+    "@/lib/utils": { getAppUrl: () => "https://preview.energiaydivinidad.com" },
+  });
+
+  // 1. First order paid -> creates 3-installment plan and grants access through paid period + grace
+  const plan = await service.createInstallmentPlanFromFirstOrder({
+    order: {
+      id: "ord_1",
+      orderType: "COURSE",
+      itemId: "course_1",
+      itemName: "Formación Canalización",
+      currency: "USD",
+      metadata: {
+        installmentPlan: {
+          totalInstallments: 3,
+          installmentNumber: 1,
+          installmentAmount: 115,
+          totalAmount: 345,
+          baseAmount: 300,
+          intervalDays: 30,
+          graceDays: 5,
+        },
+      },
+    },
+    userId: "user_1",
+    entitlementId: "ent_1",
+    startedAt,
+  });
+
+  assert.equal(plan.paidInstallments, 1);
+  assert.equal(plan.installments.length, 3);
+  assert.equal(plan.installments[0].status, "PAID");
+  assert.equal(plan.installments[1].status, "PENDING");
+  assert.equal(plan.paidThroughAt.toISOString(), "2026-12-31T12:00:00.000Z");
+  // While active, entitlement has paidThroughAt + graceDays (5 days)
+  assert.equal(entitlements.get("ent_1").expiresAt.toISOString(), "2027-01-05T12:00:00.000Z");
+
+  // 2. User pays installment 2 -> paidThroughAt advances to +60 days
+  const inst2 = plan.installments[1];
+  const afterSecond = await service.recordPaidInstallmentOrder({
+    id: "ord_2",
+    metadata: {
+      installmentPayment: {
+        planId: plan.id,
+        installmentId: inst2.id,
+        installmentNumber: 2,
+        totalInstallments: 3,
+      },
+    },
+  });
+  assert.equal(afterSecond.paidInstallments, 2);
+  assert.equal(afterSecond.status, "ACTIVE");
+  assert.equal(afterSecond.paidThroughAt.toISOString(), "2027-01-30T12:00:00.000Z");
+
+  // 3. User cancels before installment 3 ("se da de baja"):
+  //    - installment 3 is cancelled
+  //    - entitlement is NOT revoked; expiresAt is set to exact paidThroughAt (2027-01-30)
+  const cancelled = await service.cancelInstallmentPlan({
+    planId: plan.id,
+    actorUserId: "user_1",
+    actorEmail: "alumna@example.test",
+    isAdmin: false,
+    reason: "No puedo continuar el tercer mes",
+  });
+  assert.equal(cancelled.status, "CANCELLED");
+  assert.equal(cancelled.installments[0].status, "PAID");
+  assert.equal(cancelled.installments[1].status, "PAID");
+  assert.equal(cancelled.installments[2].status, "CANCELLED");
+  assert.equal(entitlements.get("ent_1").revoked, false);
+  assert.equal(entitlements.get("ent_1").expiresAt.toISOString(), "2027-01-30T12:00:00.000Z");
+  assert.equal(auditLogs.length, 1);
+  assert.equal(auditLogs[0].action, "cancel");
+});
+
+test("paying final installment marks plan COMPLETED and makes entitlement permanent", async () => {
+  const startedAt = new Date("2026-12-01T12:00:00.000Z");
+  const plan = {
+    id: "plan_full",
+    userId: "user_2",
+    totalInstallments: 2,
+    paidInstallments: 1,
+    intervalDays: 30,
+    graceDays: 5,
+    status: "ACTIVE",
+    paidThroughAt: new Date("2026-12-31T12:00:00.000Z"),
+    entitlementId: "ent_2",
+    createdAt: startedAt,
+  };
+  const instList = [
+    { id: "i_1", planId: "plan_full", installmentNumber: 1, status: "PAID", orderId: "ord_a" },
+    { id: "i_2", planId: "plan_full", installmentNumber: 2, status: "PENDING", orderId: null },
+  ];
+  const entitlement = {
+    id: "ent_2",
+    expiresAt: new Date("2027-01-05T12:00:00.000Z"),
+    revoked: true,
+  };
+
+  const prisma = {
+    installment: {
+      findUnique: async () => ({ ...instList[1], plan: { ...plan, installments: instList } }),
+      update: async ({ data }) => Object.assign(instList[1], data),
+    },
+    installmentPlan: {
+      update: async ({ data }) => Object.assign(plan, data),
+    },
+    entitlement: {
+      update: async ({ data }) => Object.assign(entitlement, data),
+    },
+    $transaction: async (fn) => fn(prisma),
+  };
+
+  const service = load("lib/services/installments.ts", {
+    "@/lib/checkout/installments": calc,
+    "@/lib/breb": { getBrebConfiguration: () => ({ enabled: true, simulation: true }) },
+    "@/lib/order-access": { allowOrderInBrowser: async () => {} },
+    "@/lib/paypal": {
+      createPayPalOrder: async () => ({ success: false }),
+      isPayPalConfigured: () => true,
+    },
+    "@/lib/prisma": { prisma },
+    "@/lib/utils": { getAppUrl: () => "https://preview.energiaydivinidad.com" },
+  });
+
+  const updated = await service.recordPaidInstallmentOrder({
+    id: "ord_b",
+    metadata: {
+      installmentPayment: {
+        planId: "plan_full",
+        installmentId: "i_2",
+        installmentNumber: 2,
+        totalInstallments: 2,
+      },
+    },
+  });
+
+  assert.equal(updated.status, "COMPLETED");
+  assert.equal(updated.paidInstallments, 2);
+  assert.equal(updated.paidThroughAt, null);
+  assert.equal(entitlement.expiresAt, null);
+  assert.equal(entitlement.revoked, false);
+});

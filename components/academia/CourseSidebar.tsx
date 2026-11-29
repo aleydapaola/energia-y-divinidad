@@ -7,6 +7,8 @@ import { AddToCartButton } from "@/components/cart/AddToCartButton";
 import { getCoursePlayerHref, type CourseSlug } from "@/lib/course-slug";
 import { formatPrice } from "@/lib/stores/cart-store";
 
+import type { SanityInstallmentsConfig } from "@/lib/checkout/installments";
+
 interface CourseSidebarProps {
   course: {
     _id: string;
@@ -17,6 +19,7 @@ interface CourseSidebarProps {
     compareAtPrice?: number;
     compareAtPriceUSD?: number;
     isFree?: boolean;
+    installments?: SanityInstallmentsConfig | null;
     visibility?: "public" | "private";
     totalDuration?: string;
     lessonCount?: number;

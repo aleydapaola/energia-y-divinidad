@@ -45,6 +45,12 @@ export default defineType({
       description: 'Marcar si el contenido es gratuito',
       initialValue: false,
     }),
+    defineField({
+      name: 'installments',
+      title: 'Pago en Cuotas',
+      type: 'installmentConfig',
+      description: 'Opcional: permite pagar en cuotas configurando el número de cuotas y el importe de cada pago',
+    }),
   ],
   options: {
     collapsible: true,

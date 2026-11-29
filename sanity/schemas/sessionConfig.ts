@@ -120,6 +120,20 @@ export default defineType({
       validation: (Rule) => Rule.min(0),
     }),
     defineField({
+      name: 'installments',
+      title: 'Cuotas para Sesión Individual',
+      type: 'installmentConfig',
+      group: 'session',
+      description: 'Opcional: configura cuotas e importe para sesiones individuales',
+    }),
+    defineField({
+      name: 'packInstallments',
+      title: 'Cuotas para Pack de 8 Sesiones',
+      type: 'installmentConfig',
+      group: 'session',
+      description: 'Opcional: configura cuotas e importe para el pack de sesiones',
+    }),
+    defineField({
       name: 'priceEUR',
       title: 'Precio (EUR)',
       description: 'Para pagos internacionales en euros',

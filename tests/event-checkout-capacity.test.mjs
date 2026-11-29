@@ -151,6 +151,7 @@ test("event checkout displays Colombia time and redirects paid and free reservat
           "0000000",
           "international",
           "paypal_direct",
+          1,
           "",
           true,
           "",
@@ -175,6 +176,8 @@ test("event checkout displays Colombia time and redirects paid and free reservat
           },
           "next/image": { default: () => null },
           "@/components/checkout/CheckoutHeader": { CheckoutHeader: () => null },
+          "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
+          "@/lib/checkout/installments": load("lib/checkout/installments.ts"),
           "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
         });
         const tree = Checkout({ params: Promise.resolve({ slug: "test" }) });
@@ -258,7 +261,10 @@ test("a published free event reserves seats at zero even with obsolete prices an
         return { success: true };
       },
     },
-    "@/lib/paypal": { isPayPalConfigured: () => !doc.pricing.isFree, createPayPalOrder: providerCall },
+    "@/lib/paypal": {
+      isPayPalConfigured: () => !doc.pricing.isFree,
+      createPayPalOrder: providerCall,
+    },
     "@/lib/prisma": {
       prisma: {
         checkoutHold: { findMany: async () => [] },

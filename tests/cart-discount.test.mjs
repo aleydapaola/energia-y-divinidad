@@ -194,7 +194,7 @@ test("checkout uses the validated cart currency for item price, discount, total 
     ["COP", null, 130000, 0],
     ["USD", null, 40, 0],
   ]) {
-    const states = [null, method, false, null, true];
+    const states = [null, method, 1, false, null, true];
     let index = 0;
     const subtotal = currency === "COP" ? 130000 : 40;
     const store = { items: [{ id: "qa-course", title: "QA course", price: 130000, priceUSD: 40 }] };
@@ -206,7 +206,9 @@ test("checkout uses the validated cart currency for item price, discount, total 
       "next/link": { default: () => null },
       "@/components/cart": { DiscountCodeInput: () => null },
       "@/components/checkout/CheckoutHeader": { CheckoutHeader: () => null },
+      "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
       "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
+      "@/lib/checkout/installments": load("lib/checkout/installments.ts", {}),
       "@/lib/purchase-methods": { purchaseMethods: () => [] },
       "@/sanity/lib/image": {},
       "@/lib/stores/cart-store": {

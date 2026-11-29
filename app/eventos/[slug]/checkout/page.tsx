@@ -20,7 +20,12 @@ import { useSession } from "next-auth/react";
 import { useState, useEffect } from "react";
 
 import { CheckoutHeader } from "@/components/checkout/CheckoutHeader";
+import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { PurchasePolicy } from "@/components/checkout/PurchasePolicy";
+import {
+  getAvailableInstallmentOptions,
+  type SanityInstallmentsConfig,
+} from "@/lib/checkout/installments";
 import { formatEventDate } from "@/lib/event-time";
 import { purchaseMethods } from "@/lib/purchase-methods";
 
@@ -39,6 +44,7 @@ interface Event {
   price?: number;
   priceUSD?: number;
   isFree?: boolean;
+  installments?: SanityInstallmentsConfig | null;
   earlyBirdPrice?: number;
   earlyBirdDeadline?: string;
   capacity?: number;
@@ -67,6 +73,7 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
   const [customerPhone, setCustomerPhone] = useState("");
   const [country, setCountry] = useState<"colombia" | "international">("colombia");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>("paypal_direct");
+  const [installmentCount, setInstallmentCount] = useState(1);
   const [notes, setNotes] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [discountInput, setDiscountInput] = useState("");
@@ -123,10 +130,21 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
     return isEarlyBird ? event.earlyBirdPrice! : event.price || 0;
   };
 
-  const getCurrency = () => (paymentMethod?.startsWith("paypal") ? "USD" : "COP");
+  const getCurrency = (): "COP" | "USD" => (paymentMethod?.startsWith("paypal") ? "USD" : "COP");
   const unitPrice = getUnitPrice();
   const totalPrice = unitPrice * seats;
-  const finalTotalPrice = appliedDiscount ? appliedDiscount.finalAmount : totalPrice;
+  const availableInstallments = !isFree
+    ? getAvailableInstallmentOptions(event?.installments, getCurrency(), totalPrice, seats)
+    : [];
+  const activeInstallment =
+    availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
+  const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
+  let finalTotalPrice = totalPrice;
+  if (activeInstallment) {
+    finalTotalPrice = activeInstallment.installmentAmount;
+  } else if (appliedDiscount) {
+    finalTotalPrice = appliedDiscount.finalAmount;
+  }
 
   const formatPrice = (amount: number, currency: string) => {
     if (currency === "USD") {
@@ -146,7 +164,7 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
 
     try {
       const currency = getCurrency();
-      const amount = totalPrice;
+      const amount = activeInstallment ? activeInstallment.installmentAmount : totalPrice;
 
       // Determinar endpoint según método de pago
       let endpoint: string;
@@ -160,7 +178,8 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
           productId: event._id,
           productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
           amount,
-          discountCode: appliedDiscount?.code,
+          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
           guestEmail: customerEmail,
           guestName: customerName,
           scheduledAt: event.eventDate,
@@ -176,7 +195,8 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
           productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
           amount,
           currency,
-          discountCode: appliedDiscount?.code,
+          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
           guestEmail: customerEmail,
           guestName: customerName,
           scheduledAt: event.eventDate, // Fecha del evento para el dashboard
@@ -539,7 +559,9 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                             />
                             <span>
                               <strong>{option.label}</strong>
-                              <span className="block text-sm text-gray-600">{option.description}</span>
+                              <span className="block text-sm text-gray-600">
+                                {option.description}
+                              </span>
                             </span>
                           </label>
                         ))}
@@ -550,6 +572,23 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                           : "Pago procesado de forma segura por PayPal"}
                       </p>
                     </div>
+
+                    {/* Installment Selector */}
+                    <InstallmentSelector
+                      config={event.installments}
+                      currency={getCurrency()}
+                      basePrice={totalPrice}
+                      multiplier={seats}
+                      selectedCount={effectiveInstallmentCount}
+                      onSelect={(count) => {
+                        setInstallmentCount(count);
+                        if (count > 1) {
+                          setAppliedDiscount(null);
+                          setDiscountInput("");
+                          setDiscountError(null);
+                        }
+                      }}
+                    />
 
                     {/* Discount Code */}
                     <div>
@@ -614,7 +653,9 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                           </button>
                         </div>
                       )}
-                      {discountError && <p className="mt-2 text-sm text-red-500">{discountError}</p>}
+                      {discountError && (
+                        <p className="mt-2 text-sm text-red-500">{discountError}</p>
+                      )}
                     </div>
                   </>
                 )}

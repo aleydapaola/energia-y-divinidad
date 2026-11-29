@@ -3,6 +3,7 @@
 import {
   User,
   Calendar,
+  CreditCard,
   ShoppingBag,
   Settings,
   Crown,
@@ -38,6 +39,11 @@ const navItems = [
     href: "/mi-cuenta/compras",
     label: "Mis Compras",
     icon: ShoppingBag,
+  },
+  {
+    href: "/mi-cuenta/cuotas",
+    label: "Mis Cuotas",
+    icon: CreditCard,
   },
   {
     href: "/mi-cuenta/configuracion",

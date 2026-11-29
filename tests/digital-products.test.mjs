@@ -156,26 +156,29 @@ function delivery({
     "@/lib/digital-products/owned-files": load("lib/digital-products/owned-files.ts", {
       "@/lib/digital-products/drive-delivery": {
         activeProductEntitlement: (userId, resourceId) => ({
-          userId, resourceId, type: "PRODUCT", revoked: false,
+          userId,
+          resourceId,
+          type: "PRODUCT",
+          revoked: false,
           OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
         }),
       },
-    "@/lib/prisma": {
-      prisma: {
-        orderDigitalProduct: { findMany: async () => [] },
-        entitlement: {
-          findMany: async ({ where }) => {
-            assert.equal(where.userId, userId);
-            assert.equal(where.type, "PRODUCT");
-            assert.equal(where.resourceId, "p1");
-            assert.equal(where.revoked, false);
-            assert.equal(where.OR[0].expiresAt, null);
-            assert.ok(where.OR[1].expiresAt.gt instanceof Date);
-            return entitled ? [{ orderId: null }] : [];
+      "@/lib/prisma": {
+        prisma: {
+          orderDigitalProduct: { findMany: async () => [] },
+          entitlement: {
+            findMany: async ({ where }) => {
+              assert.equal(where.userId, userId);
+              assert.equal(where.type, "PRODUCT");
+              assert.equal(where.resourceId, "p1");
+              assert.equal(where.revoked, false);
+              assert.equal(where.OR[0].expiresAt, null);
+              assert.ok(where.OR[1].expiresAt.gt instanceof Date);
+              return entitled ? [{ orderId: null }] : [];
+            },
           },
         },
       },
-    },
     }),
     "@/sanity/lib/client": {
       client: {
@@ -371,13 +374,19 @@ test("product form starts with an available method and submits the matching curr
   ]) {
     let sent;
     const component = load("app/productos/[slug]/DigitalProductCheckout.tsx", {
-      react: { ...require("react"), useState: (value) => [value, () => {}], useRef: (current) => ({ current }) },
+      react: {
+        ...require("react"),
+        useState: (value) => [value, () => {}],
+        useRef: (current) => ({ current }),
+      },
       "next/navigation": { useRouter: () => ({ push: () => {} }) },
       "next-auth/react": {
         useSession: () => ({ data: { user: { email: "buyer@example.invalid" } } }),
       },
       "@/lib/digital-products/prices": prices,
+      "@/lib/checkout/installments": load("lib/checkout/installments.ts"),
       "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
+      "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
       "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
     });
     const form = component.DigitalProductCheckout({
@@ -408,18 +417,29 @@ test("product form starts with an available method and submits the matching curr
 test("Drive carts show line amounts and total before requiring verified sign-in", () => {
   const { renderToStaticMarkup } = require("react-dom/server");
   const { DigitalProductCheckout } = load("app/productos/[slug]/DigitalProductCheckout.tsx", {
-    react: { ...require("react"), useState: (value) => [value, () => {}], useRef: (current) => ({ current }) },
+    react: {
+      ...require("react"),
+      useState: (value) => [value, () => {}],
+      useRef: (current) => ({ current }),
+    },
     "next/navigation": { useRouter: () => ({}) },
     "next-auth/react": { useSession: () => ({ data: null }) },
     "@/lib/digital-products/prices": prices,
+    "@/lib/checkout/installments": load("lib/checkout/installments.ts"),
     "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
+    "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
     "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
   });
-  const html = renderToStaticMarkup(DigitalProductCheckout({
-    products: [{ id: "audio", title: "Audio", priceUSD: 10 }, { id: "guide", title: "Guía", priceUSD: 20 }],
-    driveDelivery: true,
-    removeItem: () => {},
-  }));
+  const html = renderToStaticMarkup(
+    DigitalProductCheckout({
+      products: [
+        { id: "audio", title: "Audio", priceUSD: 10 },
+        { id: "guide", title: "Guía", priceUSD: 20 },
+      ],
+      driveDelivery: true,
+      removeItem: () => {},
+    })
+  );
   assert.match(html, /Audio/);
   assert.match(html, /Guía/);
   assert.match(html, /Total:.*30/);

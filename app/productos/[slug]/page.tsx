@@ -24,12 +24,20 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
     notFound();
   }
   const session = !product.isFree ? await auth() : null;
-  const owned = session?.user?.id && await prisma.entitlement.findFirst({
-    where: activeProductEntitlement(session.user.id, product._id), select: { id: true },
-  });
+  const owned =
+    session?.user?.id &&
+    (await prisma.entitlement.findFirst({
+      where: activeProductEntitlement(session.user.id, product._id),
+      select: { id: true },
+    }));
   const cartItem = {
-    id: product._id, title: product.title, slug,
-    price: product.price, priceUSD: product.priceUSD, driveDelivery: product.digitalDeliveryVersion === 2,
+    id: product._id,
+    title: product.title,
+    slug,
+    price: product.price,
+    priceUSD: product.priceUSD,
+    installments: product.installments ?? null,
+    driveDelivery: product.digitalDeliveryVersion === 2,
   };
   return (
     <main className="bg-[#f8f0f5] min-h-screen p-4 sm:p-10">

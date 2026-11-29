@@ -10,5 +10,9 @@ export async function GET() {
   return NextResponse.json({
     single: { COP: session.price, USD: session.priceUSD || 0 },
     pack: SESSION_PACK_PRICES,
+    installments: {
+      single: session.installments ?? null,
+      pack: session.packInstallments ?? null,
+    },
   });
 }

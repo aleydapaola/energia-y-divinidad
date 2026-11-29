@@ -26,6 +26,7 @@ interface CheckoutBody {
   currency: "COP" | "USD";
   paymentMethod: PaymentMethod;
   discountCode?: string;
+  installmentCount?: number;
 }
 
 interface CheckoutCourse {
@@ -35,6 +36,17 @@ interface CheckoutCourse {
   price?: number | null;
   priceUSD?: number | null;
   isFree?: boolean;
+  installments?: {
+    enabled?: boolean;
+    intervalDays?: number;
+    graceDays?: number;
+    options?: Array<{
+      count?: number;
+      amountCOP?: number;
+      amountUSD?: number;
+      label?: string;
+    }>;
+  };
   status: string;
   published: boolean;
   visibility?: "public" | "private";
@@ -54,7 +66,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body: CheckoutBody = await request.json();
-    const { items, currency, paymentMethod, discountCode } = body;
+    const { items, currency, paymentMethod, discountCode, installmentCount } = body;
+    const hasInstallments = Boolean(installmentCount && installmentCount > 1);
 
     if (!["breb_manual", "paypal_direct", "paypal_card", "FREE"].includes(paymentMethod)) {
       return NextResponse.json({ error: "Selecciona PayPal o Bre-B." }, { status: 400 });
@@ -150,6 +163,63 @@ export async function POST(request: NextRequest) {
     // Calcular subtotal
     const subtotal = serverItems.reduce((sum, item) => sum + item.price, 0);
 
+    let installmentPlanMeta:
+      | {
+          totalInstallments: number;
+          installmentNumber: number;
+          installmentAmount: number;
+          totalAmount: number;
+          baseAmount: number;
+          intervalDays: number;
+          graceDays: number;
+        }
+      | undefined;
+
+    if (hasInstallments) {
+      if (courses.length !== 1) {
+        return NextResponse.json(
+          { error: "El pago en cuotas está disponible comprando un curso a la vez." },
+          { status: 400 }
+        );
+      }
+      if (discountCode) {
+        return NextResponse.json(
+          { error: "Los códigos de descuento aplican solo al pago único." },
+          { status: 400 }
+        );
+      }
+      const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
+      try {
+        const selected = resolveSelectedInstallmentOption(
+          courses[0].installments,
+          currency,
+          subtotal,
+          installmentCount
+        );
+        if (selected) {
+          installmentPlanMeta = {
+            totalInstallments: selected.count,
+            installmentNumber: 1,
+            installmentAmount: selected.installmentAmount,
+            totalAmount: selected.totalAmount,
+            baseAmount: selected.baseAmount,
+            intervalDays: selected.intervalDays,
+            graceDays: selected.graceDays,
+          };
+        }
+      } catch (installmentErr) {
+        return NextResponse.json(
+          {
+            error:
+              installmentErr instanceof Error
+                ? installmentErr.message
+                : "Opción de cuotas no disponible.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     // Validar y aplicar código de descuento si existe
     let discountAmount = 0;
     let discountCodeId: string | undefined;
@@ -174,7 +244,9 @@ export async function POST(request: NextRequest) {
       discountCodeValue = discountResult.discountCode?.code;
     }
 
-    const finalAmount = Math.max(0, subtotal - discountAmount);
+    const finalAmount = installmentPlanMeta
+      ? installmentPlanMeta.installmentAmount
+      : Math.max(0, subtotal - discountAmount);
 
     // Generar referencia
     const reference = `${paymentMethod === "breb_manual" ? "BREB" : "PP"}-${randomUUID()}`;
@@ -274,6 +346,7 @@ export async function POST(request: NextRequest) {
         metadata: {
           courseIds,
           items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
+          ...(installmentPlanMeta ? { installmentPlan: installmentPlanMeta } : {}),
         },
       },
     });

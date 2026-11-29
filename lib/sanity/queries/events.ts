@@ -8,6 +8,7 @@ import {
 
 import { client } from '../client'
 
+import type { SanityInstallmentsConfig } from '@/lib/checkout/installments'
 import type { EventPerk } from '@/types/events'
 
 export { formatEventDate } from '@/lib/event-time'
@@ -67,6 +68,7 @@ export interface Event {
   priceUSD?: number
   memberDiscount?: number
   isFree?: boolean
+  installments?: SanityInstallmentsConfig | null
   earlyBirdPrice?: number
   earlyBirdDeadline?: string
 

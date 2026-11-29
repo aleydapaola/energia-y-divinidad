@@ -31,13 +31,28 @@ export const seoProjection = `
  * Proyección para precios - soporta el nuevo objeto pricing y campos legacy
  * Prioriza campos del nuevo objeto, fallback a legacy
  */
+export const installmentsProjection = `
+  "installments": coalesce(pricing.installments, installments) {
+    "enabled": coalesce(enabled, false),
+    "intervalDays": coalesce(intervalDays, 30),
+    "graceDays": coalesce(graceDays, 5),
+    options[] {
+      count,
+      amountCOP,
+      amountUSD,
+      label
+    }
+  }
+`
+
 export const pricingProjection = `
   "price": select(coalesce(pricing.isFree, false) => 0, coalesce(pricing.price, price)),
   "priceUSD": select(coalesce(pricing.isFree, false) => 0, coalesce(pricing.priceUSD, priceUSD)),
   "compareAtPrice": coalesce(pricing.compareAtPrice, compareAtPrice),
   "compareAtPriceUSD": coalesce(pricing.compareAtPriceUSD, compareAtPriceUSD),
   "memberDiscount": coalesce(pricing.memberDiscount, memberDiscount, 0),
-  "isFree": coalesce(pricing.isFree, false)
+  "isFree": coalesce(pricing.isFree, false),
+  ${installmentsProjection}
 `
 
 /**
@@ -50,7 +65,18 @@ export const pricingObjectProjection = `
     compareAtPrice,
     compareAtPriceUSD,
     memberDiscount,
-    isFree
+    isFree,
+    installments {
+      "enabled": coalesce(enabled, false),
+      "intervalDays": coalesce(intervalDays, 30),
+      "graceDays": coalesce(graceDays, 5),
+      options[] {
+        count,
+        amountCOP,
+        amountUSD,
+        label
+      }
+    }
   }
 `
 

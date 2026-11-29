@@ -20,10 +20,16 @@ import { getAppUrl } from "@/lib/utils";
 const inputSchema = z.object({
   productType: z.enum(["session", "pack", "event", "course", "product"]),
   productId: z.string().min(1).max(150).optional(),
-  products: z.array(z.object({
-    id: z.string().min(1).max(150),
-    amount: z.number().positive().finite(),
-  })).min(1).max(20).optional(),
+  products: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(150),
+        amount: z.number().positive().finite(),
+      })
+    )
+    .min(1)
+    .max(20)
+    .optional(),
   checkoutKey: z.string().uuid().optional(),
   guestEmail: z
     .string()
@@ -38,6 +44,7 @@ const inputSchema = z.object({
   seats: z.number().int().min(1).max(100).optional(),
   notes: z.string().max(2000).optional(),
   discountCode: z.string().max(100).optional(),
+  installmentCount: z.number().int().min(1).max(24).optional(),
   currency: z.enum(["COP", "USD"]).optional(),
   amount: z.number().nonnegative().finite().optional(),
 });
@@ -61,13 +68,22 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
     if (body.productType === "product") {
       const { checkoutDigitalProducts } = await import("@/lib/checkout/digital-products");
       return await checkoutDigitalProducts({
-        method, currency, body, email, userId: session?.user?.id, name: session?.user?.name ?? undefined,
+        method,
+        currency,
+        body,
+        email,
+        userId: session?.user?.id,
+        name: session?.user?.name ?? undefined,
       });
     }
     if (!body.productId || body.products || body.checkoutKey) {
       throw new Error("Revisa los datos de la compra.");
     }
     const quote = await quoteCatalogItem({ ...body, productId: body.productId, currency });
+    const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
+    if (hasInstallments && body.discountCode) {
+      throw new Error("Los códigos de descuento aplican solo al pago único.");
+    }
     const isFreeEvent = body.productType === "event" && quote.amount === 0;
     const breb = !isFreeEvent && method === "breb" ? getBrebConfiguration() : null;
     if (breb && !breb.enabled) {

@@ -89,7 +89,9 @@ export async function processApprovedPayment(
     return { success: false, error: "El pago no está verificado" };
   }
   try {
-    let digitalConfirmation: { order: OrderWithUser; userId: string; setPasswordToken?: string } | undefined;
+    let digitalConfirmation:
+      | { order: OrderWithUser; userId: string; setPasswordToken?: string }
+      | undefined;
     const result = await prisma.$transaction(
       async (lock) => {
         await lock.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fulfillment:${order.id}`}))`;
@@ -113,21 +115,33 @@ export async function processApprovedPayment(
           if (!userId && fresh.guestEmail) {
             const guestEmail = fresh.guestEmail.toLowerCase();
             await lock.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`digital-checkout:${guestEmail}`}))`;
-            ({ userId, setPasswordToken } = await findOrCreateUserForGuest(guestEmail, fresh.guestName, lock));
+            ({ userId, setPasswordToken } = await findOrCreateUserForGuest(
+              guestEmail,
+              fresh.guestName,
+              lock
+            ));
             await lock.order.update({ where: { id: fresh.id }, data: { userId } });
           }
           if (!userId) {
             return { success: false, error: "No se pudo determinar el usuario" };
           }
           const granted = await lock.entitlement.findMany({
-            where: { orderId: fresh.id, userId, type: "PRODUCT" }, select: { resourceId: true },
+            where: { orderId: fresh.id, userId, type: "PRODUCT" },
+            select: { resourceId: true },
           });
-          const missing = fresh.digitalProducts.filter(({ productId }) =>
-            !granted.some(({ resourceId }) => resourceId === productId));
+          const missing = fresh.digitalProducts.filter(
+            ({ productId }) => !granted.some(({ resourceId }) => resourceId === productId)
+          );
           if (missing.length) {
-            await lock.entitlement.createMany({ data: missing.map(({ productId, title }) => ({
-              userId, type: "PRODUCT", resourceId: productId, resourceName: title, orderId: fresh.id,
-            })) });
+            await lock.entitlement.createMany({
+              data: missing.map(({ productId, title }) => ({
+                userId,
+                type: "PRODUCT",
+                resourceId: productId,
+                resourceName: title,
+                orderId: fresh.id,
+              })),
+            });
             digitalConfirmation = { order: fresh, userId, setPasswordToken };
           }
           return { success: true, userId };
@@ -139,7 +153,12 @@ export async function processApprovedPayment(
     if (digitalConfirmation) {
       const confirmed = digitalConfirmation;
       if (!options?.skipEmail) {
-        await sendConfirmationEmail(confirmed.order, confirmed.userId, options?.transactionId, confirmed.setPasswordToken);
+        await sendConfirmationEmail(
+          confirmed.order,
+          confirmed.userId,
+          options?.transactionId,
+          confirmed.setPasswordToken
+        );
       }
       try {
         await sendAdminSaleNotification(confirmed.order, confirmed.userId, options?.transactionId);
@@ -147,11 +166,18 @@ export async function processApprovedPayment(
         console.warn("La notificación de venta digital queda pendiente.");
       }
     }
-    if (result.success && order.orderType === "PRODUCT" && order.metadata?.deliveryProvider === "GOOGLE_DRIVE") {
+    if (
+      result.success &&
+      order.orderType === "PRODUCT" &&
+      order.metadata?.deliveryProvider === "GOOGLE_DRIVE"
+    ) {
       try {
-        const { deliverOrderDriveProducts } = await import("@/lib/digital-products/drive-auto-delivery");
+        const { deliverOrderDriveProducts } =
+          await import("@/lib/digital-products/drive-auto-delivery");
         await deliverOrderDriveProducts(order.id);
-      } catch { console.warn("Entrega Drive pendiente; el pago confirmado se conserva."); }
+      } catch {
+        console.warn("Entrega Drive pendiente; el pago confirmado se conserva.");
+      }
     }
     return result;
   } catch {
@@ -207,6 +233,20 @@ async function processApprovedPaymentUnlocked(
       return { success: false, error: "No se pudo determinar el usuario" };
     }
 
+    // 1.5. Si esta orden corresponde al pago de una cuota 2..N de un plan existente
+    if (metadata?.installmentPayment) {
+      const { recordPaidInstallmentOrder } = await import("@/lib/services/installments");
+      const plan = await recordPaidInstallmentOrder(order);
+      if (plan) {
+        createdResources.push({ type: "installment_plan", id: plan.id });
+      }
+      if (!skipEmail) {
+        await sendConfirmationEmail(order, userId, transactionId, setPasswordToken);
+      }
+      await sendAdminSaleNotification(order, userId, transactionId);
+      return { success: true, userId, createdResources };
+    }
+
     // 2. Verificar duplicados antes de crear recursos
     const isDuplicate = await checkForDuplicateProcessing(order, userId);
     if (isDuplicate) {
@@ -256,6 +296,22 @@ async function processApprovedPaymentUnlocked(
       }
       default:
         console.log(`[PAYMENT-PROCESSOR] Tipo de orden no manejado: ${order.orderType}`);
+    }
+
+    // 3.5. Si esta orden corresponde a la cuota 1 de un plan en cuotas, crear el plan y cronograma
+    if (metadata?.installmentPlan) {
+      const { createInstallmentPlanFromFirstOrder } = await import("@/lib/services/installments");
+      const firstEntitlement = createdResources.find((r) => r.type === "entitlement");
+      const firstBooking = createdResources.find((r) => r.type === "booking");
+      const plan = await createInstallmentPlanFromFirstOrder({
+        order,
+        userId,
+        entitlementId: firstEntitlement?.id ?? null,
+        bookingId: firstBooking?.id ?? null,
+      });
+      if (plan) {
+        createdResources.push({ type: "installment_plan", id: plan.id });
+      }
     }
 
     // 4. Registrar uso de código de descuento si existe

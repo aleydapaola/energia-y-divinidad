@@ -17,7 +17,12 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useState, useEffect, Suspense } from "react";
 
 import { CheckoutHeader } from "@/components/checkout/CheckoutHeader";
+import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { BOOKING_TIME_ZONE, colombiaBookingInstant } from "@/lib/booking-time";
+import {
+  getAvailableInstallmentOptions,
+  type SanityInstallmentsConfig,
+} from "@/lib/checkout/installments";
 import { purchaseMethods } from "@/lib/purchase-methods";
 
 import type { PaymentMethodType } from "@/lib/membership-access";
@@ -45,6 +50,7 @@ function SessionCheckoutContent() {
   // State
   const [selectedRegion, setSelectedRegion] = useState<PaymentRegion | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType | null>(null);
+  const [installmentCount, setInstallmentCount] = useState(1);
   const [guestEmail, setGuestEmail] = useState("");
   const [guestName, setGuestName] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -64,7 +70,14 @@ function SessionCheckoutContent() {
   const [discountError, setDiscountError] = useState<string | null>(null);
 
   // Prices
-  const [PRICES, setPrices] = useState({ single: { COP: 0, USD: 0 }, pack: { COP: 0, USD: 0 } });
+  const [PRICES, setPrices] = useState<{
+    single: { COP: number; USD: number };
+    pack: { COP: number; USD: number };
+    installments?: {
+      single: SanityInstallmentsConfig | null;
+      pack: SanityInstallmentsConfig | null;
+    };
+  }>({ single: { COP: 0, USD: 0 }, pack: { COP: 0, USD: 0 } });
   useEffect(() => {
     fetch("/api/checkout/session-prices")
       .then(async (response) => {
@@ -75,6 +88,18 @@ function SessionCheckoutContent() {
       })
       .catch(() => setError("No se pudieron consultar los precios. Recarga la página."));
   }, []);
+
+  const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
+  const activeBasePrice = PRICES[type][activeCurrency];
+  const activeInstallmentConfig = PRICES.installments?.[type] ?? null;
+  const availableInstallments = getAvailableInstallmentOptions(
+    activeInstallmentConfig,
+    activeCurrency,
+    activeBasePrice
+  );
+  const activeInstallment =
+    availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
+  const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
 
   // Auto-detect region based on timezone
   useEffect(() => {
@@ -186,8 +211,9 @@ function SessionCheckoutContent() {
           productType: type === "pack" ? "pack" : "session",
           productId: "session-canalizacion",
           productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
-          amount: PRICES[type].COP,
-          discountCode: appliedDiscount?.code,
+          amount: activeInstallment ? activeInstallment.installmentAmount : PRICES[type].COP,
+          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
           guestEmail,
           guestName: guestName || undefined,
           scheduledAt,
@@ -199,9 +225,10 @@ function SessionCheckoutContent() {
           productType: type === "pack" ? "pack" : "session",
           productId: "session-canalizacion",
           productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
-          amount: PRICES[type].USD,
+          amount: activeInstallment ? activeInstallment.installmentAmount : PRICES[type].USD,
           currency: "USD",
-          discountCode: appliedDiscount?.code,
+          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
           guestEmail,
           guestName: guestName || undefined,
           sessionSlug: type === "single" ? "sesion-canalizacion" : undefined,
@@ -486,6 +513,26 @@ function SessionCheckoutContent() {
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {/* Installment Selector */}
+                {selectedMethod && activeBasePrice > 0 && (
+                  <div className="mb-6">
+                    <InstallmentSelector
+                      config={activeInstallmentConfig}
+                      currency={activeCurrency}
+                      basePrice={activeBasePrice}
+                      selectedCount={effectiveInstallmentCount}
+                      onSelect={(count) => {
+                        setInstallmentCount(count);
+                        if (count > 1) {
+                          setAppliedDiscount(null);
+                          setDiscountInput("");
+                          setDiscountError(null);
+                        }
+                      }}
+                    />
                   </div>
                 )}
 

@@ -8,6 +8,8 @@ import { useState, useEffect } from "react";
 import { getCoursePlayerHref, getCourseSlug, type CourseSlug } from "@/lib/course-slug";
 import { useCartStore, type CartItem } from "@/lib/stores/cart-store";
 
+import type { SanityInstallmentsConfig } from "@/lib/checkout/installments";
+
 interface AddToCartButtonProps {
   course: {
     _id: string;
@@ -16,6 +18,7 @@ interface AddToCartButtonProps {
     price: number;
     priceUSD: number;
     isFree?: boolean;
+    installments?: SanityInstallmentsConfig | null;
     coverImage?: any;
   };
   variant?: "primary" | "secondary";
@@ -89,6 +92,7 @@ export function AddToCartButton({
       slug: courseSlug,
       price: course.price,
       priceUSD: course.priceUSD,
+      installments: course.installments ?? null,
       coverImage: course.coverImage,
     };
 

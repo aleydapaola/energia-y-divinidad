@@ -9,6 +9,7 @@ export async function quoteCatalogItem(input: {
   currency: "COP" | "USD";
   seats?: number;
   scheduledAt?: string;
+  installmentCount?: number;
   snapshotProductFiles?: boolean;
 }) {
   const { productType, productId, currency } = input;
@@ -23,23 +24,59 @@ export async function quoteCatalogItem(input: {
     isFree?: boolean;
     price?: number;
     priceUSD?: number;
+    installments?: {
+      enabled?: boolean;
+      intervalDays?: number;
+      graceDays?: number;
+      options?: Array<{
+        count?: number;
+        amountCOP?: number;
+        amountUSD?: number;
+        label?: string;
+      }>;
+    };
+    packInstallments?: {
+      enabled?: boolean;
+      intervalDays?: number;
+      graceDays?: number;
+      options?: Array<{
+        count?: number;
+        amountCOP?: number;
+        amountUSD?: number;
+        label?: string;
+      }>;
+    };
     productType?: string;
     digitalDeliveryVersion?: number;
-    privateDigitalFiles?: { internalFileRef?: string; _key: string; title?: string; description?: string; pathname?: string; originalFilename?: string }[];
-    digitalFiles?: { _key: string; title?: string; description?: string; asset?: { url?: string; originalFilename?: string } }[];
+    privateDigitalFiles?: {
+      internalFileRef?: string;
+      _key: string;
+      title?: string;
+      description?: string;
+      pathname?: string;
+      originalFilename?: string;
+    }[];
+    digitalFiles?: {
+      _key: string;
+      title?: string;
+      description?: string;
+      asset?: { url?: string; originalFilename?: string };
+    }[];
     earlyBirdPrice?: number;
     earlyBirdDeadline?: string;
     eventDate?: string;
     maxPerBooking?: number;
     capacity?: number;
     visibility?: string;
-  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
+  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},packInstallments{"enabled":coalesce(enabled,false),"intervalDays":coalesce(intervalDays,30),"graceDays":coalesce(graceDays,5),options[]{count,amountCOP,amountUSD,label}},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
   if (!doc || doc.visibility === "private") {
     throw new Error("Producto no disponible.");
   }
   if (
     productType === "product" &&
-    (doc.status !== "active" || doc.isFree === true || !["digital", "ebook", "audio", "course"].includes(doc.productType || ""))
+    (doc.status !== "active" ||
+      doc.isFree === true ||
+      !["digital", "ebook", "audio", "course"].includes(doc.productType || ""))
   ) {
     throw new Error("Este checkout es para productos digitales.");
   }
@@ -90,18 +127,71 @@ export async function quoteCatalogItem(input: {
   if (typeof amount !== "number" || !Number.isFinite(amount) || (!isFreeEvent && amount <= 0)) {
     throw new Error(`Precio en ${currency} no configurado.`);
   }
+  const baseAmount = amount;
+  let installmentPlan:
+    | {
+        totalInstallments: number;
+        installmentNumber: number;
+        installmentAmount: number;
+        totalAmount: number;
+        baseAmount: number;
+        intervalDays: number;
+        graceDays: number;
+      }
+    | undefined;
+  if (input.installmentCount && input.installmentCount > 1) {
+    if (isFreeEvent) {
+      throw new Error("Las cuotas no aplican a eventos gratuitos.");
+    }
+    const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
+    const installmentConfig = productType === "pack" ? doc.packInstallments : doc.installments;
+    const selected = resolveSelectedInstallmentOption(
+      installmentConfig,
+      currency,
+      baseAmount,
+      input.installmentCount,
+      productType === "event" ? seats : 1
+    );
+    if (selected) {
+      amount = selected.installmentAmount;
+      installmentPlan = {
+        totalInstallments: selected.count,
+        installmentNumber: 1,
+        installmentAmount: selected.installmentAmount,
+        totalAmount: selected.totalAmount,
+        baseAmount: selected.baseAmount,
+        intervalDays: selected.intervalDays,
+        graceDays: selected.graceDays,
+      };
+    }
+  }
   // Load the private delivery service only for new Drive products. Legacy checkout stays unchanged.
-  const driveDelivery = productType === "product" && doc.digitalDeliveryVersion === 2
-    ? await (await import("@/lib/digital-products/drive-delivery")).driveCheckoutSnapshot(doc._id, (doc.privateDigitalFiles || []).map((file) => file.internalFileRef || ""))
-    : undefined;
+  const driveDelivery =
+    productType === "product" && doc.digitalDeliveryVersion === 2
+      ? await (
+          await import("@/lib/digital-products/drive-delivery")
+        ).driveCheckoutSnapshot(
+          doc._id,
+          (doc.privateDigitalFiles || []).map((file) => file.internalFileRef || "")
+        )
+      : undefined;
   return {
     driveDelivery,
-    legacyFiles: input.snapshotProductFiles && !driveDelivery ? {
-      privateDigitalFiles: (doc.privateDigitalFiles ?? []).map(({ _key, title, description, pathname, originalFilename }) => ({
-        _key, title: title ?? null, description: description ?? null, pathname: pathname ?? null, originalFilename: originalFilename ?? null,
-      })),
-      digitalFiles: doc.digitalFiles ?? [],
-    } : undefined,
+    legacyFiles:
+      input.snapshotProductFiles && !driveDelivery
+        ? {
+            privateDigitalFiles: (doc.privateDigitalFiles ?? []).map(
+              ({ _key, title, description, pathname, originalFilename }) => ({
+                _key,
+                title: title ?? null,
+                description: description ?? null,
+                pathname: pathname ?? null,
+                originalFilename: originalFilename ?? null,
+              })
+            ),
+            digitalFiles: doc.digitalFiles ?? [],
+          }
+        : undefined,
     amount,
     capacity: doc.capacity,
     productId: doc._id,
@@ -111,6 +201,7 @@ export async function quoteCatalogItem(input: {
       : productType.toUpperCase()) as "SESSION" | "EVENT" | "PRODUCT" | "COURSE",
     metadata: {
       ...(driveDelivery ? { deliveryProvider: "GOOGLE_DRIVE" } : {}),
+      ...(installmentPlan ? { installmentPlan } : {}),
       productType,
       scheduledAt,
       seats,

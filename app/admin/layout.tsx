@@ -81,6 +81,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <span className="font-dm-sans">Ventas</span>
             </Link>
             <Link
+              href="/admin/installments"
+              className="flex items-center gap-3 px-4 py-3 text-gray-700 hover:bg-[#f8f0f5] rounded-lg transition-colors"
+            >
+              <CreditCard className="w-5 h-5 text-[#8A4BAF]" />
+              <span className="font-dm-sans">Cuotas</span>
+            </Link>
+            <Link
               href="/admin/product-drive"
               className="flex items-center gap-3 px-4 py-3 text-gray-700 hover:bg-[#f8f0f5] rounded-lg transition-colors"
             >

@@ -55,6 +55,7 @@ model User {
   emailCampaigns   EmailCampaignRecipient[]
   emailPreferences UserEmailPreferences?
   registrationNewsletter RegistrationNewsletter?
+  installmentPlans InstallmentPlan[]
 
   // Baja lógica (conserva pedidos, reservas, membresías y trazabilidad)
   deletedAt      DateTime?
@@ -267,6 +268,7 @@ model Order {
   checkoutHold  CheckoutHold?
   driveDelivery DriveProductDelivery?
   digitalProducts OrderDigitalProduct[]
+  installment   Installment?
 
   // Timestamps
   createdAt DateTime @default(now())
@@ -384,6 +386,78 @@ model CheckoutHold {
   @@index([orderType, resourceId, state, expiresAt])
   @@index([scheduledAt, state])
   @@map("checkout_holds")
+}
+
+// Planes de pago en cuotas configurables (PayPal y Bre-B)
+enum InstallmentPlanStatus {
+  ACTIVE
+  COMPLETED
+  PAST_DUE
+  CANCELLED
+}
+
+enum InstallmentStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model InstallmentPlan {
+  id                 String                @id @default(cuid())
+  userId             String
+  orderType          OrderType
+  itemId             String
+  itemName           String
+  currency           String                @default("COP")
+  baseAmount         Decimal               @db.Decimal(10, 2)
+  totalAmount        Decimal               @db.Decimal(10, 2)
+  installmentAmount  Decimal               @db.Decimal(10, 2)
+  totalInstallments  Int
+  paidInstallments   Int                   @default(0)
+  intervalDays       Int                   @default(30)
+  graceDays          Int                   @default(5)
+  status             InstallmentPlanStatus @default(ACTIVE)
+  paidThroughAt      DateTime?
+  entitlementId      String?
+  bookingId          String?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  metadata           Json?
+
+  user         User          @relation(fields: [userId], references: [id])
+  installments Installment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([status])
+  @@map("installment_plans")
+}
+
+model Installment {
+  id                String            @id @default(cuid())
+  planId            String
+  installmentNumber Int
+  amount            Decimal           @db.Decimal(10, 2)
+  currency          String            @default("COP")
+  dueDate           DateTime
+  status            InstallmentStatus @default(PENDING)
+  orderId           String?           @unique
+  paidAt            DateTime?
+  reminderSentAt    DateTime?
+
+  plan  InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  order Order?          @relation(fields: [orderId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([planId, installmentNumber])
+  @@index([status, dueDate])
+  @@index([planId])
+  @@map("installments")
 }
 
 // Pagos manuales (Nequi, Daviplata, Bancolombia)

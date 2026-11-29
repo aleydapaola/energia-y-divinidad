@@ -8,6 +8,8 @@ import { CourseHero, CourseContent, CourseSidebar } from "@/components/academia"
 import { getCoursePlayerHref, type CourseSlug } from "@/lib/course-slug";
 import { useCartStore } from "@/lib/stores/cart-store";
 
+import type { SanityInstallmentsConfig } from "@/lib/checkout/installments";
+
 interface Lesson {
   _id: string;
   title: string;
@@ -41,6 +43,7 @@ interface CourseDetailClientProps {
     compareAtPrice?: number;
     compareAtPriceUSD?: number;
     isFree?: boolean;
+    installments?: SanityInstallmentsConfig | null;
     visibility?: "public" | "private";
     totalDuration?: string;
     difficulty?: "beginner" | "intermediate" | "advanced";

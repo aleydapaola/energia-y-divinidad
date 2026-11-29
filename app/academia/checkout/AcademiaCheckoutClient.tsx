@@ -19,7 +19,9 @@ import { useState, useEffect } from "react";
 
 import { DiscountCodeInput } from "@/components/cart";
 import { CheckoutHeader } from "@/components/checkout/CheckoutHeader";
+import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { PurchasePolicy } from "@/components/checkout/PurchasePolicy";
+import { getAvailableInstallmentOptions } from "@/lib/checkout/installments";
 import { purchaseMethods } from "@/lib/purchase-methods";
 import { useCartStore, useCartSummary, formatPrice } from "@/lib/stores/cart-store";
 import { urlFor } from "@/sanity/lib/image";
@@ -47,9 +49,26 @@ export function AcademiaCheckoutClient() {
   // Payment selection state (inline, no modal)
   const [selectedRegion, setSelectedRegion] = useState<PaymentRegion | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType | null>(null);
+  const [installmentCount, setInstallmentCount] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+
+  const singleCourse = items.length === 1 ? items[0] : null;
+  const singleCourseInstallments = singleCourse?.installments ?? null;
+  const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
+  let singleBasePrice = 0;
+  if (singleCourse) {
+    singleBasePrice = activeCurrency === "COP" ? singleCourse.price : singleCourse.priceUSD || 0;
+  }
+  const availableInstallments = getAvailableInstallmentOptions(
+    singleCourseInstallments,
+    activeCurrency,
+    singleBasePrice
+  );
+  const activeInstallment =
+    availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
+  const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
 
   // Payment method options
   const colombiaOptions: PaymentOption[] = purchaseMethods("colombia").map((option) => ({
@@ -176,7 +195,8 @@ export function AcademiaCheckoutClient() {
           })),
           currency: selectedMethod === "breb_manual" ? "COP" : "USD",
           paymentMethod: selectedMethod,
-          discountCode: discount?.code,
+          discountCode: effectiveInstallmentCount > 1 ? undefined : discount?.code,
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
         }),
       });
 
@@ -457,6 +477,24 @@ export function AcademiaCheckoutClient() {
                             </button>
                           ))}
                         </div>
+                      </div>
+                    )}
+
+                    {/* Installment Plan Selection (single course) */}
+                    {selectedMethod && items.length === 1 && singleBasePrice > 0 && (
+                      <div className="mb-6">
+                        <InstallmentSelector
+                          config={singleCourseInstallments}
+                          currency={activeCurrency}
+                          basePrice={singleBasePrice}
+                          selectedCount={effectiveInstallmentCount}
+                          onSelect={(count) => {
+                            setInstallmentCount(count);
+                            if (count > 1 && discount) {
+                              useCartStore.getState().removeDiscount();
+                            }
+                          }}
+                        />
                       </div>
                     )}
                   </>
