@@ -20,6 +20,29 @@ const pdf = {
 };
 const owner = { id: "owner", role: "owner", type: "user" };
 const reader = { id: "anyone", role: "reader", type: "anyone", allowFileDiscovery: false };
+const previewHost = "ep-still-star-agi8b3ka.c-2.eu-central-1.aws.neon.tech";
+const productionHost = "ep-production-fixture.c-2.eu-central-1.aws.neon.tech";
+
+function driveDatabase(t, databaseHost = previewHost, production = false) {
+  const env = {
+    VERCEL_ENV: production ? "production" : "preview",
+    DATABASE_URL: `postgresql://fixture:fixture@${databaseHost}/neondb?sslmode=require`,
+    DIRECT_URL: "",
+    CAMPAIGN_PRODUCTION_DATABASE_HOST: productionHost,
+    CAMPAIGN_DRIVE_ENABLED: production ? "true" : "false",
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+  Object.assign(process.env, env);
+}
 
 function setup(prisma, driveFetch, extras = {}) {
   const connected = {
@@ -34,7 +57,10 @@ function setup(prisma, driveFetch, extras = {}) {
     "@/lib/digital-products/drive-api": {
       assertPrivateFolder: async (id) => assert.equal(id, folderId),
       assertPrivatePermissions: verifyOwner,
-      connectedDrive: async () => connected,
+      connectedDrive: async (environment) => {
+        assert.equal(environment, extras.environment ?? "preview");
+        return { ...connected, environment };
+      },
       driveFetch,
       validDriveId: (id) => id,
     },
@@ -56,6 +82,7 @@ function setup(prisma, driveFetch, extras = {}) {
 }
 
 test("download requires a verified PDF and a link-only reader permission", async (t) => {
+  driveDatabase(t);
   let acl = [owner, reader];
   let checksum = pdf.sha256;
   t.mock.method(globalThis, "fetch", async () =>
@@ -66,7 +93,10 @@ test("download requires a verified PDF and a link-only reader permission", async
       webContentLink: pdf.downloadUrl,
     })
   );
-  const prisma = { campaignAttachment: { findMany: async () => [pdf] } };
+  const prisma = {
+    campaignAttachment: { findMany: async () => [pdf] },
+    campaignDriveFolder: { findUnique: async () => ({ fileId: folderId }) },
+  };
   const service = setup(prisma, async () => ({ permissions: acl }));
   assert.equal((await service.campaignDownloads("draft"))[0].downloadUrl, pdf.downloadUrl);
   acl = [owner];
@@ -80,11 +110,12 @@ test("download requires a verified PDF and a link-only reader permission", async
     setup(prisma, async () => assert.fail(), { environment: "production" }).campaignDownloads(
       "draft"
     ),
-    /Preview/
+    /deshabilitado en Producción/
   );
 });
 
 test("retries use the existing upload session and quota blocks a new upload", async (t) => {
+  driveDatabase(t);
   let available = 0;
   let existing = null;
   let newFile = 0;
@@ -128,4 +159,35 @@ test("retries use the existing upload session and quota blocks a new upload", as
   assert.equal((await service.startCampaignAttachment("draft", input)).sessionUrl, session);
   assert.equal((await service.startCampaignAttachment("draft", input)).sessionUrl, session);
   assert.equal(newFile, 1);
+});
+
+test("Production validates only its registered Drive folder and rejects the Preview database", async (t) => {
+  driveDatabase(t, productionHost, true);
+  let attachment = pdf;
+  const prisma = {
+    campaignAttachment: { findMany: async () => [attachment] },
+    campaignDriveFolder: {
+      findUnique: async ({ where }) => {
+        assert.equal(where.environment, "production");
+        return { fileId: folderId };
+      },
+    },
+  };
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      mimeType: "application/pdf",
+      size: pdf.size,
+      sha256Checksum: pdf.sha256,
+      webContentLink: pdf.downloadUrl,
+    })
+  );
+  const service = setup(prisma, async () => ({ permissions: [owner, reader] }), {
+    environment: "production",
+  });
+  assert.equal((await service.campaignDownloads("draft"))[0].downloadUrl, pdf.downloadUrl);
+  attachment = { ...pdf, folderId: "preview-folder" };
+  await assert.rejects(service.campaignDownloads("draft"), /carpeta de Drive distinta/);
+  process.env.DATABASE_URL = `postgresql://fixture:fixture@${previewHost}/neondb?sslmode=require`;
+  await assert.rejects(service.campaignDownloads("draft"), /no corresponde a Neon de Producción/);
+  assert.equal(fetch.mock.callCount(), 2);
 });

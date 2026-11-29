@@ -15,6 +15,7 @@ import {
 import { driveFileIntegrity, validUploadSession } from "@/lib/digital-products/drive-upload";
 import { safeFilename } from "@/lib/digital-products/files";
 import { prisma } from "@/lib/prisma";
+import { assertCampaignDriveDatabase } from "@/scripts/campaign-scheduler-environment.mjs";
 
 import type { CampaignAttachment, Prisma } from "@prisma/client";
 
@@ -29,11 +30,31 @@ export const campaignAttachmentSelect = {
   downloadUrl: true,
 } as const;
 
-function pdfDrive() {
-  if (driveConfig().environment !== "preview") {
-    throw new Error("La cuenta gratuita de Drive de Comunicaciones está autorizada en Preview.");
+function campaignDriveEnvironment() {
+  const { environment } = driveConfig();
+  if (environment === "production" && process.env.CAMPAIGN_DRIVE_ENABLED !== "true") {
+    throw new Error("Drive de Comunicaciones está deshabilitado en Producción.");
   }
-  return connectedDrive();
+  assertCampaignDriveDatabase(process.env, environment);
+  return environment;
+}
+
+function pdfDrive() {
+  return connectedDrive(campaignDriveEnvironment());
+}
+
+async function assertCampaignFolder(
+  db: Pick<Prisma.TransactionClient, "campaignDriveFolder">,
+  environment: string,
+  folderId: string
+) {
+  const folder = await db.campaignDriveFolder.findUnique({
+    where: { environment },
+    select: { fileId: true },
+  });
+  if (folder?.fileId !== folderId) {
+    throw new Error("El adjunto pertenece a una carpeta de Drive distinta.");
+  }
 }
 
 async function availableSpace(drive: Drive, bytes: number) {
@@ -101,7 +122,7 @@ async function ensureFolder(drive: Drive) {
         method: "POST",
         body: JSON.stringify({
           id: folder.fileId,
-          name: "Energía y Divinidad · Comunicaciones · Preview",
+          name: `Energía y Divinidad · Comunicaciones · ${drive.environment === "preview" ? "Preview" : "Producción"}`,
           mimeType: folderMime,
         }),
       });
@@ -321,7 +342,9 @@ export async function startCampaignAttachment(
 }
 
 export async function campaignAttachmentStatus(campaignId: string, id: string) {
+  const environment = campaignDriveEnvironment();
   const attachment = await attachmentInDraft(campaignId, id);
+  await assertCampaignFolder(prisma, environment, attachment.folderId);
   if (attachment.downloadUrl) {
     return { complete: true, offset: attachment.size };
   }
@@ -368,6 +391,7 @@ export async function finalizeCampaignAttachment(campaignId: string, id: string)
       if (!attachment) {
         throw new Error("Adjunto no disponible en el borrador.");
       }
+      await assertCampaignFolder(tx, drive.environment, attachment.folderId);
       const downloadUrl = await verifyDownload(attachment, drive, !attachment.downloadUrl);
       return tx.campaignAttachment.update({
         where: { id },
@@ -398,6 +422,13 @@ export async function campaignDownloads(campaignId: string) {
     return [];
   }
   const drive = await pdfDrive();
+  const folder = await prisma.campaignDriveFolder.findUnique({
+    where: { environment: drive.environment },
+    select: { fileId: true },
+  });
+  if (!folder || attachments.some(({ folderId }) => folderId !== folder.fileId)) {
+    throw new Error("El adjunto pertenece a una carpeta de Drive distinta.");
+  }
   return Promise.all(
     attachments.map(async (attachment) => {
       if (!attachment.downloadUrl) {

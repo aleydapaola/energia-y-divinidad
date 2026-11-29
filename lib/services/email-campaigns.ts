@@ -22,6 +22,7 @@ import {
   postponeCampaignRecipient,
 } from "@/lib/services/campaign-queue";
 import { dueCampaign, reconcileCancelledCampaigns } from "@/lib/services/campaign-schedule";
+import { campaignDispatchAllowed } from "@/scripts/campaign-scheduler-environment.mjs";
 
 import type { CampaignAudienceInput } from "@/lib/campaign-audience-input";
 import type { CampaignSchedule } from "@/lib/campaign-schedule";
@@ -432,11 +433,6 @@ export async function processEmailCampaignBatch(
   campaignId?: string,
   scheduleRevision?: number
 ) {
-  if (!campaignId) {
-    await reconcileCancelledCampaigns();
-  }
-  const now = new Date();
-  const available = availableRecipient(now);
   const result = {
     processed: 0,
     successful: 0,
@@ -446,11 +442,26 @@ export async function processEmailCampaignBatch(
     review: 0,
     campaignId: null as string | null,
   };
+  if (scheduleRevision !== undefined && !campaignId) {
+    return result;
+  }
+  if (!campaignDispatchAllowed(process.env, scheduleRevision !== undefined)) {
+    return result;
+  }
+  if (!campaignId) {
+    await reconcileCancelledCampaigns();
+  }
+  const now = new Date();
+  const available = availableRecipient(now);
   const campaign = await prisma.emailCampaign.findFirst({
     where: {
       id: campaignId,
       scheduleRevision,
       ...dueCampaign(now),
+      ...(process.env.VERCEL_ENV === "production" && scheduleRevision === undefined
+        ? { scheduledAt: null }
+        : {}),
+      ...(scheduleRevision !== undefined ? { scheduledAt: { lte: now } } : {}),
       recipients: { some: available },
     },
     orderBy: [{ scheduledAt: { sort: "asc", nulls: "last" } }, { queuedAt: "asc" }],

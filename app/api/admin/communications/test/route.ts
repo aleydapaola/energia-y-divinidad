@@ -4,11 +4,18 @@ import { requireAdminSession } from "@/lib/admin-auth";
 import { campaignMessage } from "@/lib/campaign-content";
 import { campaignDownloads } from "@/lib/services/campaign-drive";
 import { sendCampaignTestEmail } from "@/lib/services/email-campaigns";
+import { campaignDispatchAllowed } from "@/scripts/campaign-scheduler-environment.mjs";
 
 export async function POST(request: NextRequest) {
   const session = await requireAdminSession();
   if (!session) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+  if (!campaignDispatchAllowed(process.env)) {
+    return NextResponse.json(
+      { error: "El envío de campañas está deshabilitado." },
+      { status: 503 }
+    );
   }
 
   const body = await request.json().catch(() => null);

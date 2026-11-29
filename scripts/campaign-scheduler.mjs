@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { timingSafeEqual } from "node:crypto";
 
+import { assertCampaignWorkerDatabase } from "./campaign-scheduler-environment.mjs";
 import { assertLocalDatabaseSafety } from "./local-database-safety.mjs";
 import { parseCampaignAlarm } from "../lib/campaign-alarm";
 
@@ -18,10 +19,16 @@ function previewDatabaseConfigured(env) {
   }
 }
 
-function previewConfigured(env) {
-  return Boolean(
-    env.PREVIEW_EMAIL_RECIPIENT && env.RESEND_API_KEY && previewDatabaseConfigured(env)
-  );
+function dispatchConfigured(env) {
+  if (!env.RESEND_API_KEY || (env.VERCEL_ENV === "preview" && !env.PREVIEW_EMAIL_RECIPIENT)) {
+    return false;
+  }
+  try {
+    assertCampaignWorkerDatabase(env);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function authorized(request, token) {
@@ -58,7 +65,7 @@ const worker = {
     if (!authorized(request, env.CAMPAIGN_SCHEDULER_TOKEN)) {
       return new Response(null, { status: 401 });
     }
-    if (!previewConfigured(env)) {
+    if (!dispatchConfigured(env)) {
       return new Response(null, { status: 503 });
     }
     const alarm = parseCampaignAlarm(await request.json().catch(() => null));
@@ -134,8 +141,8 @@ export class CampaignAlarmClock {
     if (!alarm) {
       return;
     }
-    if (!previewConfigured(this.env)) {
-      throw new Error("Entorno del despachador de Preview no verificado.");
+    if (!dispatchConfigured(this.env)) {
+      throw new Error("Entorno del despachador de campañas no verificado.");
     }
     try {
       const [{ processCampaignAlarm }, { withCampaignPrisma }] = await Promise.all([
@@ -149,7 +156,7 @@ export class CampaignAlarmClock {
       }
       await this.storage.setAlarm(next);
     } catch {
-      console.warn("El despachador de Preview se reintentará en un minuto.");
+      console.warn("El despachador de campañas se reintentará en un minuto.");
       await this.storage.setAlarm(Date.now() + 60_000);
     }
   }

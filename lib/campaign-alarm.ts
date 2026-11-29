@@ -1,3 +1,5 @@
+import { campaignSchedulerOrigin } from "@/scripts/campaign-scheduler-environment.mjs";
+
 export type CampaignAlarm = {
   campaignId: string;
   revision: number;
@@ -28,32 +30,13 @@ export class CampaignAlarmUnavailable extends Error {
 }
 
 export async function armCampaignAlarm(alarm: CampaignAlarm) {
-  const endpoint = process.env.CAMPAIGN_SCHEDULER_URL;
+  const endpoint = campaignSchedulerOrigin(process.env);
   const token = process.env.CAMPAIGN_SCHEDULER_TOKEN;
-  if (
-    process.env.VERCEL_ENV !== "preview" ||
-    process.env.VERCEL_GIT_COMMIT_REF !== "preview" ||
-    !endpoint ||
-    !token ||
-    token.length < 32
-  ) {
+  if (!endpoint || !token || token.length < 32) {
     throw new CampaignAlarmUnavailable();
   }
   try {
-    const url = new URL(endpoint);
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.port ||
-      !/^eyd-communications-preview-scheduler\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname) ||
-      url.pathname !== "/" ||
-      url.search ||
-      url.hash
-    ) {
-      throw new Error();
-    }
-    const response = await fetch(new URL("/alarms", url), {
+    const response = await fetch(new URL("/alarms", endpoint), {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(alarm),

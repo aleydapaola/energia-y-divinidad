@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 
+import {
+  assertCampaignWorkerDatabase,
+  campaignDispatchAllowed,
+  campaignSchedulerOrigin,
+} from "../scripts/campaign-scheduler-environment.mjs";
 import { checkPreviewCampaignScheduler } from "../scripts/check-preview-campaign-scheduler.mjs";
 import { loadMembership as load } from "./helpers/membership-loader.mjs";
 
@@ -11,7 +16,7 @@ test("only the configured Preview Worker can acknowledge campaign scheduling", a
   const config = {
     VERCEL_ENV: "preview",
     VERCEL_GIT_COMMIT_REF: "preview",
-    CAMPAIGN_SCHEDULER_URL: "https://eyd-communications-preview-scheduler.test-account.workers.dev",
+    CAMPAIGN_SCHEDULER_URL: "https://eyd-communications-preview-scheduler.contacto-a85.workers.dev",
     CAMPAIGN_SCHEDULER_TOKEN: "a-synthetic-token-at-least-32-characters",
   };
   const previous = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
@@ -49,6 +54,79 @@ test("only the configured Preview Worker can acknowledge campaign scheduling", a
   process.env.CAMPAIGN_SCHEDULER_URL = config.CAMPAIGN_SCHEDULER_URL;
   await assert.rejects(armCampaignAlarm(alarm), CampaignAlarmUnavailable);
   assert.equal(request.mock.callCount(), 3);
+});
+
+test("Production requires explicit activation and only its assigned Worker and Neon role", () => {
+  const previewHost = "ep-still-star-agi8b3ka.c-2.eu-central-1.aws.neon.tech";
+  const productionHost = "ep-production-fixture.c-2.eu-central-1.aws.neon.tech";
+  const previewWorker = "https://eyd-communications-preview-scheduler.contacto-a85.workers.dev";
+  const productionWorker =
+    "https://eyd-communications-production-scheduler.contacto-a85.workers.dev";
+  const db = (host, role = "eyd_production_campaign_worker") =>
+    `postgresql://${role}:synthetic@${host}/neondb?sslmode=require`;
+  const app = {
+    VERCEL: "1",
+    VERCEL_ENV: "production",
+    VERCEL_GIT_COMMIT_REF: "main",
+    CAMPAIGN_DISPATCH_ENABLED: "true",
+    CAMPAIGN_PRODUCTION_DATABASE_HOST: productionHost,
+    CAMPAIGN_SCHEDULER_URL: productionWorker,
+    DATABASE_URL: db(productionHost, "fixture-app"),
+  };
+  assert.equal(campaignSchedulerOrigin(app), productionWorker);
+  assert.equal(
+    campaignSchedulerOrigin({ ...app, CAMPAIGN_SCHEDULER_URL: previewWorker }),
+    undefined
+  );
+  assert.equal(campaignSchedulerOrigin({ ...app, CAMPAIGN_DISPATCH_ENABLED: "false" }), undefined);
+  assert.equal(campaignSchedulerOrigin({ ...app, VERCEL_GIT_COMMIT_REF: "preview" }), undefined);
+  assert.equal(campaignSchedulerOrigin({ ...app, DATABASE_URL: db(previewHost) }), undefined);
+  assert.equal(campaignDispatchAllowed({ ...app, DIRECT_URL: db(previewHost) }), false);
+  const preview = { ...app, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "preview" };
+  assert.equal(campaignSchedulerOrigin(preview), undefined);
+  assert.equal(
+    campaignSchedulerOrigin({ ...preview, CAMPAIGN_SCHEDULER_URL: previewWorker }),
+    previewWorker
+  );
+
+  const worker = {
+    ...app,
+    VERCEL: undefined,
+    VERCEL_GIT_COMMIT_REF: undefined,
+    CAMPAIGN_WORKER_ENV: "production",
+    EMAIL_DELIVERY_MODE: "production",
+    DATABASE_URL: db(productionHost),
+  };
+  assert.doesNotThrow(() => assertCampaignWorkerDatabase(worker));
+  assert.throws(
+    () => assertCampaignWorkerDatabase({ ...worker, DATABASE_URL: app.DATABASE_URL }),
+    /rol limitado/
+  );
+  assert.throws(
+    () => assertCampaignWorkerDatabase({ ...worker, PREVIEW_EMAIL_RECIPIENT: "test@example.test" }),
+    /no verificado/
+  );
+  assert.throws(
+    () => assertCampaignWorkerDatabase({ ...worker, CAMPAIGN_WORKER_ENV: "preview" }),
+    /no verificado/
+  );
+  assert.throws(
+    () =>
+      assertCampaignWorkerDatabase({
+        ...worker,
+        CAMPAIGN_PRODUCTION_DATABASE_HOST: previewHost,
+        DATABASE_URL: db(previewHost),
+      }),
+    /Falta verificar el servidor/
+  );
+  assert.throws(
+    () =>
+      assertCampaignWorkerDatabase({
+        ...worker,
+        DATABASE_URL: db(productionHost) + "&hostaddr=192.0.2.1",
+      }),
+    /no corresponde/
+  );
 });
 
 test("a reschedule requires a confirmed alarm before committing the new revision", async () => {
@@ -91,6 +169,54 @@ test("a reschedule requires a confirmed alarm before committing the new revision
   await changeCampaignSchedule("campaign", 0, command);
   assert.equal(saved.scheduleRevision, 1);
   assert.equal(saved.scheduledAt, scheduledAt);
+});
+
+test("the Vercel batch cannot claim scheduled Production campaigns", async (t) => {
+  const previousEnvironment = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "production";
+  t.after(() => {
+    if (previousEnvironment === undefined) {
+      delete process.env.VERCEL_ENV;
+    } else {
+      process.env.VERCEL_ENV = previousEnvironment;
+    }
+  });
+  const filters = [];
+  let enabled = false;
+  const { processEmailCampaignBatch } = load("lib/services/email-campaigns.ts", {
+    "@/lib/campaign-alarm": {},
+    "@/lib/campaign-content": {},
+    "@/lib/email": {},
+    "@/lib/email-audiences": {},
+    "@/lib/prisma": {
+      prisma: {
+        emailCampaign: {
+          findFirst: async ({ where }) => {
+            filters.push(where);
+            return null;
+          },
+        },
+      },
+    },
+    "@/lib/services/campaign-consent": {},
+    "@/lib/services/campaign-drive": {},
+    "@/lib/services/campaign-queue": { availableRecipient: () => ({ status: "QUEUED" }) },
+    "@/lib/services/campaign-schedule": {
+      dueCampaign: () => ({}),
+      reconcileCancelledCampaigns: async () => {},
+    },
+    "@/scripts/campaign-scheduler-environment.mjs": { campaignDispatchAllowed: () => enabled },
+  });
+  await processEmailCampaignBatch();
+  assert.deepEqual(filters, []);
+  enabled = true;
+  await processEmailCampaignBatch();
+  await processEmailCampaignBatch(undefined, "immediate");
+  await processEmailCampaignBatch(10, "scheduled", 2);
+  assert.equal(filters[0].scheduledAt, null);
+  assert.equal(filters[1].scheduledAt, null);
+  assert.equal(filters[2].scheduleRevision, 2);
+  assert.ok(filters[2].scheduledAt.lte instanceof Date);
 });
 
 test("an alarm ignores stale revisions and rearms unfinished work at its next eligible time", async (t) => {

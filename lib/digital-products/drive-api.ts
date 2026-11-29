@@ -28,8 +28,11 @@ export async function driveFetch(path: string, accessToken: string, init: Reques
   return response.json();
 }
 
-export async function connectedDrive() {
+export async function connectedDrive(expectedEnvironment?: "preview" | "production") {
   const config = driveConfig();
+  if (expectedEnvironment && config.environment !== expectedEnvironment) {
+    throw new Error("La conexión de Drive no corresponde al entorno solicitado.");
+  }
   const connection = await prisma.productDriveConnection.findUnique({ where: { environment: config.environment } });
   if (!connection || connection.ownerEmail !== config.ownerEmail) { throw new Error("Conecta primero la cuenta propietaria de Drive."); }
   const token = await googleToken({ grant_type: "refresh_token", refresh_token: decryptDriveSecret(connection.encryptedRefreshToken) });

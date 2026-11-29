@@ -13,6 +13,7 @@ import {
   findCampaignSubmission,
   processEmailCampaignBatch,
 } from "@/lib/services/email-campaigns";
+import { campaignDispatchAllowed } from "@/scripts/campaign-scheduler-environment.mjs";
 
 export const maxDuration = 300;
 
@@ -45,6 +46,12 @@ export async function POST(request: NextRequest) {
   const session = await requireAdminSession();
   if (!session) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+  if (!campaignDispatchAllowed(process.env)) {
+    return NextResponse.json(
+      { error: "El envío de campañas está deshabilitado." },
+      { status: 503 }
+    );
   }
 
   try {

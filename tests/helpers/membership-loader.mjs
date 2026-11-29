@@ -14,6 +14,9 @@ export function loadMembership(relative, dependencies = {}) {
     if (name === "next/server") {
       return { NextResponse: { json: Response.json, redirect: (url) => Response.redirect(url) } };
     }
+    if (name.startsWith("@/scripts/") && name.endsWith(".mjs")) {
+      return require(new URL("../../" + name.slice(2), import.meta.url).pathname);
+    }
     if (name.startsWith("./")) {
       return loadMembership(
         path.relative(

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "@prisma/client";
 
-import { assertLocalDatabaseSafety } from "./local-database-safety.mjs";
+import { assertCampaignWorkerDatabase } from "./campaign-scheduler-environment.mjs";
 
 const currentDatabase = new AsyncLocalStorage();
 
@@ -14,7 +14,7 @@ export const prisma = new Proxy(
     get(_target, property) {
       const db = currentDatabase.getStore();
       if (!db) {
-        throw new Error("Acceso fuera de una ejecución del despachador de Preview.");
+        throw new Error("Acceso fuera de una ejecución del despachador de campañas.");
       }
       const value = Reflect.get(db, property, db);
       return typeof value === "function" ? value.bind(db) : value;
@@ -23,7 +23,7 @@ export const prisma = new Proxy(
 );
 
 export async function withCampaignPrisma(env, run) {
-  assertLocalDatabaseSafety(env);
+  assertCampaignWorkerDatabase(env);
   const adapter = new PrismaNeon({ connectionString: env.DATABASE_URL });
   const db = new PrismaClient({ adapter });
   try {

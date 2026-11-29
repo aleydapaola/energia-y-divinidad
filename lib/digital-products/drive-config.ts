@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 export const DRIVE_MAX_BYTES = 50_000_000;
 
-export function driveEnvironment() {
+export function driveEnvironment(): "preview" | "production" {
   const production = process.env.VERCEL_ENV === "production";
   const dataset = process.env.NEXT_PUBLIC_SANITY_DATASET;
   if (process.env.NEXT_PUBLIC_SANITY_PROJECT_ID !== "81jpalr2" ||

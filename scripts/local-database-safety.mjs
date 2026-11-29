@@ -4,6 +4,10 @@ const previewHosts = new Set([
   "ep-still-star-agi8b3ka.c-2.eu-central-1.aws.neon.tech",
 ]);
 
+export function isPreviewDatabaseHost(host) {
+  return previewHosts.has(host);
+}
+
 export function assertLocalDatabaseSafety(env) {
   if (env.VERCEL_ENV === "production") {
     throw new Error("El entorno local no puede usar VERCEL_ENV=production.");
