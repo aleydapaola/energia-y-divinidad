@@ -248,6 +248,15 @@ export function AcademiaCheckoutClient({
 
   const displayPrice = currency === "COP" ? pricesCOP : pricesUSD;
   const displayCurrency = currency;
+  const payableNow = activeInstallment
+    ? activeInstallment.installmentAmount
+    : displayPrice - discountAmount;
+  let payButtonLabel = `Pagar ${formatPrice(payableNow, displayCurrency)}`;
+  if (isFree) {
+    payButtonLabel = "Obtener Gratis";
+  } else if (activeInstallment) {
+    payButtonLabel = `Pagar 1.ª cuota (${formatPrice(payableNow, displayCurrency)})`;
+  }
 
   // Loading / Hydration
   if (!mounted || status === "loading") {
@@ -367,13 +376,17 @@ export function AcademiaCheckoutClient({
                   )}
                   <hr className="border-gray-200" />
                   <div className="flex justify-between text-lg font-semibold">
-                    <span>Total</span>
+                    <span>{activeInstallment ? "1.ª cuota hoy" : "Total"}</span>
                     <span className="text-[#4944a4]">
-                      {isFree
-                        ? "Gratis"
-                        : formatPrice(displayPrice - discountAmount, displayCurrency)}
+                      {isFree ? "Gratis" : formatPrice(payableNow, displayCurrency)}
                     </span>
                   </div>
+                  {activeInstallment && (
+                    <p className="text-xs text-gray-500 text-right">
+                      Total en {activeInstallment.count} cuotas:{" "}
+                      {formatPrice(activeInstallment.totalAmount, displayCurrency)}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -533,13 +546,17 @@ export function AcademiaCheckoutClient({
                     )}
                     <hr className="border-gray-200" />
                     <div className="flex justify-between font-semibold text-base">
-                      <span>Total</span>
+                      <span>{activeInstallment ? "1.ª cuota hoy" : "Total"}</span>
                       <span className="text-[#4944a4]">
-                        {isFree
-                          ? "Gratis"
-                          : formatPrice(displayPrice - discountAmount, displayCurrency)}
+                        {isFree ? "Gratis" : formatPrice(payableNow, displayCurrency)}
                       </span>
                     </div>
+                    {activeInstallment && (
+                      <p className="text-xs text-gray-500 text-right">
+                        Total en {activeInstallment.count} cuotas:{" "}
+                        {formatPrice(activeInstallment.totalAmount, displayCurrency)}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -569,10 +586,8 @@ export function AcademiaCheckoutClient({
                       <Loader2 className="w-5 h-5 animate-spin" />
                       Procesando...
                     </span>
-                  ) : isFree ? (
-                    "Obtener Gratis"
                   ) : (
-                    `Pagar ${formatPrice(displayPrice - discountAmount, displayCurrency)}`
+                    payButtonLabel
                   )}
                 </button>
 

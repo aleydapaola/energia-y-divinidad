@@ -272,6 +272,10 @@ function SessionCheckoutContent() {
   const basePrice = useUSD ? currentPrice.USD : currentPrice.COP;
   const displayCurrency: "COP" | "USD" = useUSD ? "USD" : "COP";
   const displayPrice = appliedDiscount ? appliedDiscount.finalAmount : basePrice;
+  const amountDueNow = activeInstallment ? activeInstallment.installmentAmount : displayPrice;
+  const submitLabel = activeInstallment
+    ? `Pagar 1.ª cuota (${formatPrice(amountDueNow, displayCurrency)})`
+    : `Pagar ${formatPrice(amountDueNow, displayCurrency)}`;
 
   const handleApplyDiscount = async () => {
     if (!discountInput.trim()) {
@@ -390,7 +394,7 @@ function SessionCheckoutContent() {
 
                   {/* Price */}
                   <div className="pt-4 border-t border-gray-100">
-                    {appliedDiscount && (
+                    {appliedDiscount && !activeInstallment && (
                       <div className="flex items-baseline justify-between mb-1">
                         <span className="font-dm-sans text-gray-400 text-sm line-through">
                           {formatPrice(basePrice, displayCurrency)}
@@ -401,15 +405,24 @@ function SessionCheckoutContent() {
                       </div>
                     )}
                     <div className="flex items-baseline justify-between">
-                      <span className="font-dm-sans text-gray-600">Total a pagar:</span>
+                      <span className="font-dm-sans text-gray-600">
+                        {activeInstallment ? "1.ª cuota hoy:" : "Total a pagar:"}
+                      </span>
                       <span className="font-gazeta text-2xl text-[#8A4BAF]">
-                        {formatPrice(displayPrice, displayCurrency)}
+                        {formatPrice(amountDueNow, displayCurrency)}
                       </span>
                     </div>
-                    {!isPayPalSelected && (
+                    {activeInstallment ? (
                       <p className="font-dm-sans text-xs text-gray-500 text-right mt-1">
-                        ~${currentPrice.USD} USD
+                        Total en {activeInstallment.count} cuotas:{" "}
+                        {formatPrice(activeInstallment.totalAmount, displayCurrency)}
                       </p>
+                    ) : (
+                      !isPayPalSelected && (
+                        <p className="font-dm-sans text-xs text-gray-500 text-right mt-1">
+                          ~${currentPrice.USD} USD
+                        </p>
+                      )
                     )}
                   </div>
                 </div>
@@ -588,7 +601,7 @@ function SessionCheckoutContent() {
                 )}
 
                 {/* Discount Code */}
-                {selectedMethod && (
+                {selectedMethod && !activeInstallment && (
                   <div className="mb-6">
                     <p className="font-dm-sans text-sm text-gray-600 mb-3">
                       ¿Tienes un código de descuento?
@@ -678,7 +691,7 @@ function SessionCheckoutContent() {
                       Procesando...
                     </span>
                   ) : (
-                    `Pagar ${formatPrice(displayPrice, displayCurrency)}`
+                    submitLabel
                   )}
                 </button>
 
