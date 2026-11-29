@@ -3,6 +3,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 export type DeliveryStatusValue = "DELIVERED" | "BOUNCED" | "COMPLAINED" | "DELAYED" | "FAILED";
+export type ResendWebhookEnvironment = "production" | "preview";
+export type ResendWebhookScope = "match" | "untagged" | "ignore";
+
+export const RESEND_CAMPAIGN_ENV_TAG = "eyd_env";
+export const RESEND_CAMPAIGN_CHANNEL_TAG = "eyd_channel";
+export const RESEND_CAMPAIGN_CHANNEL_VALUE = "communications";
 
 export interface ParsedResendWebhookEvent {
   svixId: string;
@@ -10,6 +16,25 @@ export interface ParsedResendWebhookEvent {
   providerMessageId: string | null;
   eventCreatedAt: Date;
   detail: string | null;
+  environment: string | null;
+  channel: string | null;
+}
+
+export function resendWebhookEnvironment(
+  env: NodeJS.ProcessEnv = process.env
+): ResendWebhookEnvironment {
+  return env.VERCEL_ENV === "production" && env.EMAIL_DELIVERY_MODE !== "preview"
+    ? "production"
+    : "preview";
+}
+
+export function campaignResendTags(
+  env: NodeJS.ProcessEnv = process.env
+): Array<{ name: string; value: string }> {
+  return [
+    { name: RESEND_CAMPAIGN_ENV_TAG, value: resendWebhookEnvironment(env) },
+    { name: RESEND_CAMPAIGN_CHANNEL_TAG, value: RESEND_CAMPAIGN_CHANNEL_VALUE },
+  ];
 }
 
 export interface RecipientDeliveryState {
@@ -29,12 +54,18 @@ const STATUS_RANK: Record<DeliveryStatusValue, number> = {
   BOUNCED: 5,
 };
 
+const webhookTagsSchema = z.union([
+  z.record(z.string(), z.string()),
+  z.array(z.object({ name: z.string(), value: z.string() })),
+]);
+
 const webhookPayloadSchema = z.object({
   type: z.string().trim().min(1).max(64),
   created_at: z.string().trim().min(1).max(64),
   data: z
     .object({
       email_id: z.string().trim().min(1).max(128).optional(),
+      tags: webhookTagsSchema.optional(),
       bounce: z
         .object({
           message: z.string().optional(),
@@ -122,6 +153,35 @@ function extractDetail(data: z.infer<typeof webhookPayloadSchema>["data"]): stri
   return clean ? clean.slice(0, 300) : null;
 }
 
+function extractTag(
+  tags: z.infer<typeof webhookTagsSchema> | undefined,
+  name: string
+): string | null {
+  if (!tags) {
+    return null;
+  }
+  const raw = Array.isArray(tags) ? tags.find((entry) => entry.name === name)?.value : tags[name];
+  const clean = raw?.trim();
+  return clean ? clean.slice(0, 64) : null;
+}
+
+export function classifyResendWebhookScope(
+  event: Pick<ParsedResendWebhookEvent, "environment" | "channel">,
+  env: NodeJS.ProcessEnv = process.env
+): ResendWebhookScope {
+  const expectedEnv = resendWebhookEnvironment(env);
+  if (event.environment && event.environment !== expectedEnv) {
+    return "ignore";
+  }
+  if (event.channel && event.channel !== RESEND_CAMPAIGN_CHANNEL_VALUE) {
+    return "ignore";
+  }
+  if (event.environment === expectedEnv && event.channel === RESEND_CAMPAIGN_CHANNEL_VALUE) {
+    return "match";
+  }
+  return "untagged";
+}
+
 export function parseResendWebhookEvent(
   rawBody: string,
   svixId: string
@@ -140,6 +200,8 @@ export function parseResendWebhookEvent(
     providerMessageId: parsed.data?.email_id ?? null,
     eventCreatedAt: new Date(createdMs),
     detail: extractDetail(parsed.data),
+    environment: extractTag(parsed.data?.tags, RESEND_CAMPAIGN_ENV_TAG),
+    channel: extractTag(parsed.data?.tags, RESEND_CAMPAIGN_CHANNEL_TAG),
   };
 }
 

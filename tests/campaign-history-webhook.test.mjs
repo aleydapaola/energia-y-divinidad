@@ -237,16 +237,83 @@ test("Resend webhook route rejects invalid requests, deduplicates events and rec
   assert.equal(dupRes.status, 200);
   assert.deepEqual(await dupRes.json(), { received: true, duplicate: true, reconciled: false });
 
-  // Early webhook arrives BEFORE dispatch persists providerMessageId
+  // Early webhook arrives BEFORE dispatch persists providerMessageId (tagged for this environment)
   const earlyPayload = {
     type: "email.bounced",
     created_at: "2026-11-29T08:06:00.000Z",
-    data: { email_id: "re_early_1", bounce: { message: "Hard bounce" } },
+    data: {
+      email_id: "re_early_1",
+      tags: { eyd_env: "preview", eyd_channel: "communications" },
+      bounce: { message: "Hard bounce" },
+    },
   };
   const earlyRes = await route.POST(buildReq(earlyPayload, "msg_early_1"));
   assert.equal(earlyRes.status, 200);
   assert.deepEqual(await earlyRes.json(), { received: true, duplicate: false, reconciled: false });
   assert.equal(events.get("msg_early_1").reconciledAt, null);
+
+  // Event tagged for another environment is ignored without storing
+  const crossEnvRes = await route.POST(
+    buildReq(
+      {
+        type: "email.delivered",
+        created_at: "2026-11-29T08:06:30.000Z",
+        data: {
+          email_id: "re_prod_only_1",
+          tags: { eyd_env: "production", eyd_channel: "communications" },
+        },
+      },
+      "msg_cross_env_1"
+    )
+  );
+  assert.equal(crossEnvRes.status, 200);
+  assert.deepEqual(await crossEnvRes.json(), { received: true, ignored: true });
+  assert.equal(events.has("msg_cross_env_1"), false);
+
+  // Untagged event for an unknown message (e.g. transactional email) is ignored without storing
+  const untaggedRes = await route.POST(
+    buildReq(
+      {
+        type: "email.delivered",
+        created_at: "2026-11-29T08:06:45.000Z",
+        data: { email_id: "re_transactional_1" },
+      },
+      "msg_untagged_1"
+    )
+  );
+  assert.equal(untaggedRes.status, 200);
+  assert.deepEqual(await untaggedRes.json(), {
+    received: true,
+    duplicate: false,
+    reconciled: false,
+    ignored: true,
+  });
+  assert.equal(events.has("msg_untagged_1"), false);
+
+  // Array-form tags are also supported for early matching events
+  const arrayTagRes = await route.POST(
+    buildReq(
+      {
+        type: "email.delivery_delayed",
+        created_at: "2026-11-29T08:06:50.000Z",
+        data: {
+          email_id: "re_early_array_1",
+          tags: [
+            { name: "eyd_env", value: "preview" },
+            { name: "eyd_channel", value: "communications" },
+          ],
+        },
+      },
+      "msg_early_array_1"
+    )
+  );
+  assert.equal(arrayTagRes.status, 200);
+  assert.deepEqual(await arrayTagRes.json(), {
+    received: true,
+    duplicate: false,
+    reconciled: false,
+  });
+  assert.equal(events.has("msg_early_array_1"), true);
 
   // Later dispatch persists providerMessageId -> reconciliation applies early bounce
   recipients.push({
@@ -565,4 +632,89 @@ test("E1 history and detail endpoints enforce ADMIN role, filter by status and s
   assert.equal(failed.outcomeLabel, "Fallido tras la aceptación");
   assert.ok(failed.sentAt);
   assert.equal(failed.bouncedAt, null);
+});
+
+test("Campaign environment tags isolate shared Resend webhooks while preserving legacy retry fingerprints", (t) => {
+  const { campaignResendTags, classifyResendWebhookScope } = load("lib/resend-webhook.ts");
+  assert.deepEqual(campaignResendTags({ VERCEL_ENV: "production" }), [
+    { name: "eyd_env", value: "production" },
+    { name: "eyd_channel", value: "communications" },
+  ]);
+  assert.deepEqual(
+    campaignResendTags({ VERCEL_ENV: "production", EMAIL_DELIVERY_MODE: "preview" }),
+    [
+      { name: "eyd_env", value: "preview" },
+      { name: "eyd_channel", value: "communications" },
+    ]
+  );
+  assert.deepEqual(campaignResendTags({ VERCEL_ENV: "preview" }), [
+    { name: "eyd_env", value: "preview" },
+    { name: "eyd_channel", value: "communications" },
+  ]);
+
+  assert.equal(
+    classifyResendWebhookScope(
+      { environment: "preview", channel: "communications" },
+      { VERCEL_ENV: "production" }
+    ),
+    "ignore"
+  );
+  assert.equal(
+    classifyResendWebhookScope(
+      { environment: "production", channel: "communications" },
+      { VERCEL_ENV: "production" }
+    ),
+    "match"
+  );
+  assert.equal(
+    classifyResendWebhookScope(
+      { environment: "production", channel: "transactional" },
+      { VERCEL_ENV: "production" }
+    ),
+    "ignore"
+  );
+  assert.equal(
+    classifyResendWebhookScope({ environment: null, channel: null }, { VERCEL_ENV: "production" }),
+    "untagged"
+  );
+
+  const prevEnv = {
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,
+  };
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+  process.env.VERCEL_ENV = "production";
+  delete process.env.EMAIL_DELIVERY_MODE;
+  process.env.RESEND_API_KEY = "re_test_key";
+
+  const { emailDeliveryFingerprint } = load("lib/email-delivery.ts");
+  const legacyPayload = {
+    from: "Energía y Divinidad <noreply@energiaydivinidad.com>",
+    to: "dest@example.com",
+    subject: "Aviso",
+    html: "<p>Hola</p>",
+  };
+  const fpLegacy = emailDeliveryFingerprint(legacyPayload);
+  const fpEmptyTags = emailDeliveryFingerprint({ ...legacyPayload, tags: [] });
+  const fpProdTags = emailDeliveryFingerprint({
+    ...legacyPayload,
+    tags: campaignResendTags({ VERCEL_ENV: "production" }),
+  });
+  const fpPreviewTags = emailDeliveryFingerprint({
+    ...legacyPayload,
+    tags: campaignResendTags({ VERCEL_ENV: "preview" }),
+  });
+
+  assert.equal(fpEmptyTags, fpLegacy);
+  assert.notEqual(fpProdTags, fpLegacy);
+  assert.notEqual(fpProdTags, fpPreviewTags);
 });

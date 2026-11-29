@@ -9,6 +9,7 @@ import {
   resolveEmailAudience,
 } from "@/lib/email-audiences";
 import { prisma } from "@/lib/prisma";
+import { campaignResendTags } from "@/lib/resend-webhook";
 import {
   campaignNewsletterSettings,
   campaignRecipientEligibility,
@@ -577,6 +578,7 @@ export async function processEmailCampaignBatch(
         recipient,
         () => ({
           subject: campaign.subject,
+          tags: campaignResendTags(),
           ...(newsletter && {
             headers: campaignUnsubscribeHeaders(recipient.email, newsletter.config),
           }),

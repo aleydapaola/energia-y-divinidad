@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import {
+  classifyResendWebhookScope,
   parseResendWebhookEvent,
   resendWebhookSecret,
   verifyResendWebhookSignature,
@@ -75,8 +76,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   }
 
+  const scope = classifyResendWebhookScope(event);
+  if (scope === "ignore") {
+    return NextResponse.json({ received: true, ignored: true });
+  }
+
   try {
-    const result = await recordResendWebhookEvent(event);
+    const result = await recordResendWebhookEvent(event, { allowEarly: scope === "match" });
     return NextResponse.json({ received: true, ...result });
   } catch {
     // Allow Resend to retry transient failures without logging payloads, emails or secrets.

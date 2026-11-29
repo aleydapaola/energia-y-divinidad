@@ -42,6 +42,7 @@ const snapshotSchema = z.object({
     subject: z.string(),
     html: z.string(),
     headers: z.record(z.string(), z.string()).optional(),
+    tags: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
   }),
   fingerprint: z.string(),
   simulated: z.boolean(),
@@ -133,7 +134,12 @@ export function postponeCampaignRecipient(
 export async function dispatchCampaignRecipient(
   campaignId: string,
   recipient: Recipient,
-  render: () => { subject: string; html: string; headers?: Record<string, string> },
+  render: () => {
+    subject: string;
+    html: string;
+    headers?: Record<string, string>;
+    tags?: Array<{ name: string; value: string }>;
+  },
   revision = 0
 ) {
   let snapshot: z.infer<typeof snapshotSchema>;

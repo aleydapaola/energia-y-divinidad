@@ -69,10 +69,25 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export async function recordResendWebhookEvent(
-  event: ParsedResendWebhookEvent
-): Promise<{ duplicate: boolean; reconciled: boolean }> {
+  event: ParsedResendWebhookEvent,
+  options: { allowEarly?: boolean } = {}
+): Promise<{ duplicate: boolean; reconciled: boolean; ignored?: boolean }> {
+  const allowEarly = options.allowEarly ?? true;
   try {
-    const reconciled = await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
+      if (!allowEarly) {
+        if (!event.providerMessageId) {
+          return { duplicate: false, reconciled: false, ignored: true };
+        }
+        const existingRecipient = await tx.emailCampaignRecipient.findMany({
+          where: { providerMessageId: event.providerMessageId },
+          select: { id: true },
+        });
+        if (existingRecipient.length === 0) {
+          return { duplicate: false, reconciled: false, ignored: true };
+        }
+      }
+
       const created = await tx.resendWebhookEvent.create({
         data: {
           svixId: event.svixId,
@@ -91,9 +106,8 @@ export async function recordResendWebhookEvent(
           data: { reconciledAt: new Date() },
         });
       }
-      return matched;
+      return { duplicate: false, reconciled: matched };
     });
-    return { duplicate: false, reconciled };
   } catch (error) {
     if (isUniqueViolation(error)) {
       return { duplicate: true, reconciled: false };

@@ -48,6 +48,13 @@ function fingerprint(message: EmailPayload) {
         message.html,
         message.text,
         ...(message.headers ? [Object.entries(message.headers).sort()] : []),
+        ...(message.tags?.length
+          ? [
+              message.tags
+                .map((tag) => [tag.name, tag.value])
+                .sort(([a], [b]) => a.localeCompare(b)),
+            ]
+          : []),
       ])
     )
     .digest("hex");

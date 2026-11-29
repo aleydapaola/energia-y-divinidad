@@ -102,6 +102,7 @@ test("the batch dispatches only eligible recipients and postpones errors", async
     "@/lib/campaign-content": load("lib/campaign-content.ts"),
     "@/lib/email": {},
     "@/lib/email-audiences": {},
+    "@/lib/resend-webhook": load("lib/resend-webhook.ts"),
     "@/lib/prisma": { prisma: { emailCampaign: { findFirst: async () => campaign } } },
     "../campaign-unsubscribe": {
       campaignUnsubscribeHeaders: () => ({ "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }),

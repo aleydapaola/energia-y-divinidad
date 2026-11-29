@@ -45,6 +45,7 @@ test("combined audience deduplicates and refuses confirmation when a hidden addr
     "@/lib/services/campaign-consent": {},
     "@/lib/email": { sendEmailWithLogging: () => assert.fail("No test email expected") },
     "@/lib/email-audiences": audience,
+    "@/lib/resend-webhook": load("lib/resend-webhook.ts"),
     "@/lib/prisma": { prisma },
   });
   const selectedUsers = { audienceType: "SELECTED_USERS", userIds: users.map(({ id }) => id) };
@@ -101,6 +102,7 @@ test("preview and delivery template renders labels and alt text safely", () => {
     "@/lib/services/campaign-consent": {},
     "@/lib/email": {},
     "@/lib/email-audiences": {},
+    "@/lib/resend-webhook": load("lib/resend-webhook.ts"),
     "@/lib/prisma": {},
   });
   const message = content.campaignMessage.parse({

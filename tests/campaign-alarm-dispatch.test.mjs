@@ -215,6 +215,7 @@ test("the Vercel batch cannot claim scheduled Production campaigns", async (t) =
     "@/lib/campaign-content": {},
     "@/lib/email": {},
     "@/lib/email-audiences": {},
+    "@/lib/resend-webhook": load("lib/resend-webhook.ts"),
     "@/lib/prisma": {
       prisma: {
         emailCampaign: {
