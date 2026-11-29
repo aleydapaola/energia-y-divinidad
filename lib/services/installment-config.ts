@@ -50,6 +50,7 @@ function parseOptionsJson(raw: unknown): NormalizedInstallmentOptionInput[] {
       typeof rec.amountCOP === "number" ? rec.amountCOP : Number(rec.amountCOP ?? 0);
     const amountUSD =
       typeof rec.amountUSD === "number" ? rec.amountUSD : Number(rec.amountUSD ?? 0);
+    const surchargePercent = rec.surchargePercent;
     const label = typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : undefined;
     if (!Number.isInteger(count) || count < 2 || count > 24) {
       continue;
@@ -58,6 +59,11 @@ function parseOptionsJson(raw: unknown): NormalizedInstallmentOptionInput[] {
       count,
       amountCOP: Number.isFinite(amountCOP) && amountCOP > 0 ? amountCOP : 0,
       amountUSD: Number.isFinite(amountUSD) && amountUSD > 0 ? amountUSD : 0,
+      ...(typeof surchargePercent === "number" &&
+      Number.isFinite(surchargePercent) &&
+      surchargePercent > 0
+        ? { surchargePercent }
+        : {}),
       ...(label ? { label } : {}),
     });
   }
@@ -366,7 +372,10 @@ export async function saveInstallmentOfferConfig(params: {
   let basePriceCOP = 0;
   let basePriceUSD = 0;
 
-  if (preValidated.enabled) {
+  if (
+    preValidated.enabled ||
+    preValidated.options.some((option) => option.surchargePercent !== undefined)
+  ) {
     const authoritativePrices = await resolveAuthoritativeBasePrices(
       preValidated.itemType,
       preValidated.itemKey

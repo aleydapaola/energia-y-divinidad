@@ -204,6 +204,7 @@ export interface NormalizedInstallmentOptionInput {
   count: number;
   amountCOP: number;
   amountUSD: number;
+  surchargePercent?: number;
   label?: string;
 }
 
@@ -225,27 +226,15 @@ export function suggestInstallmentAmount(
   if (!Number.isFinite(basePrice) || basePrice <= 0 || !Number.isInteger(count) || count < 2) {
     return 0;
   }
-  const safeSurcharge =
-    Number.isFinite(surchargePercent) && surchargePercent > 0 ? surchargePercent : 10;
-  const targetTotal = basePrice * (1 + safeSurcharge / 100);
-
-  if (currency === "COP") {
-    const step = basePrice >= 10000 ? 1000 : 1;
-    let suggested = Math.ceil(targetTotal / count / step) * step;
-    if (suggested * count <= basePrice) {
-      suggested += step;
-    }
-    return suggested;
+  if (!Number.isFinite(surchargePercent) || surchargePercent <= 0) {
+    return 0;
   }
 
-  const useWholeDollars = basePrice >= count * 2;
-  let suggested = useWholeDollars
-    ? Math.ceil(targetTotal / count)
-    : Math.ceil((targetTotal / count) * 100) / 100;
-  if (roundInstallmentMoney(suggested * count, "USD") <= roundInstallmentMoney(basePrice, "USD")) {
-    suggested = roundInstallmentMoney(suggested + (useWholeDollars ? 1 : 0.01), "USD");
-  }
-  return suggested;
+  const scale = currency === "COP" ? 1 : 100;
+  const baseUnits = Math.round(basePrice * scale);
+  const targetUnitsPerInstallment = (baseUnits * (100 + surchargePercent)) / (100 * count);
+  const minimumUnitsPerInstallment = Math.floor(baseUnits / count) + 1;
+  return Math.max(Math.ceil(targetUnitsPerInstallment), minimumUnitsPerInstallment) / scale;
 }
 
 export function validateInstallmentConfigInput(raw: {
@@ -284,6 +273,9 @@ export function validateInstallmentConfigInput(raw: {
   const graceDays = normalizeGraceDays(Number.isFinite(rawGrace) ? rawGrace : DEFAULT_GRACE_DAYS);
 
   const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+  const hasCatalogPrices = raw.basePriceCOP !== undefined || raw.basePriceUSD !== undefined;
+  const baseCOP = roundInstallmentMoney(raw.basePriceCOP ?? 0, "COP");
+  const baseUSD = roundInstallmentMoney(raw.basePriceUSD ?? 0, "USD");
   const seenCounts = new Set<number>();
   const normalizedOptions: NormalizedInstallmentOptionInput[] = [];
 
@@ -303,8 +295,24 @@ export function validateInstallmentConfigInput(raw: {
     }
     seenCounts.add(count);
 
-    const parsedCOP = rec.amountCOP === "" || rec.amountCOP == null ? 0 : Number(rec.amountCOP);
-    const parsedUSD = rec.amountUSD === "" || rec.amountUSD == null ? 0 : Number(rec.amountUSD);
+    const surchargePercent = rec.surchargePercent;
+    if (
+      surchargePercent !== undefined &&
+      (typeof surchargePercent !== "number" ||
+        !Number.isFinite(surchargePercent) ||
+        surchargePercent <= 0)
+    ) {
+      throw new Error(`El recargo para ${count} cuotas debe ser un porcentaje mayor a 0.`);
+    }
+
+    const parsedCOP =
+      surchargePercent === undefined
+        ? Number(rec.amountCOP ?? 0)
+        : suggestInstallmentAmount(baseCOP, count, "COP", surchargePercent);
+    const parsedUSD =
+      surchargePercent === undefined
+        ? Number(rec.amountUSD ?? 0)
+        : suggestInstallmentAmount(baseUSD, count, "USD", surchargePercent);
 
     if (!Number.isFinite(parsedCOP) || parsedCOP < 0) {
       throw new Error(`Importe COP inválido para la opción de ${count} cuotas.`);
@@ -316,22 +324,13 @@ export function validateInstallmentConfigInput(raw: {
     const amountCOP = roundInstallmentMoney(parsedCOP, "COP");
     const amountUSD = roundInstallmentMoney(parsedUSD, "USD");
 
-    if (amountCOP <= 0 && amountUSD <= 0) {
+    if (amountCOP <= 0 && amountUSD <= 0 && (surchargePercent === undefined || hasCatalogPrices)) {
       throw new Error(
         `Define al menos un importe mayor a 0 (COP o USD) para la opción de ${count} cuotas.`
       );
     }
 
     if (enabled) {
-      const baseCOP =
-        typeof raw.basePriceCOP === "number" && Number.isFinite(raw.basePriceCOP)
-          ? roundInstallmentMoney(raw.basePriceCOP, "COP")
-          : 0;
-      const baseUSD =
-        typeof raw.basePriceUSD === "number" && Number.isFinite(raw.basePriceUSD)
-          ? roundInstallmentMoney(raw.basePriceUSD, "USD")
-          : 0;
-
       if (baseCOP > 0 && amountCOP > 0) {
         const totalCOP = roundInstallmentMoney(amountCOP * count, "COP");
         if (totalCOP <= baseCOP) {
@@ -360,6 +359,7 @@ export function validateInstallmentConfigInput(raw: {
       count,
       amountCOP,
       amountUSD,
+      ...(surchargePercent !== undefined ? { surchargePercent } : {}),
       ...(rawLabel ? { label: rawLabel } : {}),
     });
   }

@@ -7,7 +7,6 @@ import {
   Plus,
   Search,
   Settings2,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,6 +27,7 @@ type TypeFilter = "ALL" | "course" | "sessions" | "event" | "product";
 interface EditableOptionRow {
   localId: string;
   count: string;
+  surchargePercent: string;
   amountCOP: string;
   amountUSD: string;
   label: string;
@@ -119,6 +119,7 @@ export function InstallmentConfigManager({
       item.config.options.map((opt, idx) => ({
         localId: `${opt.count}-${idx}`,
         count: String(opt.count),
+        surchargePercent: opt.surchargePercent?.toString() ?? "",
         amountCOP: opt.amountCOP > 0 ? String(opt.amountCOP) : "",
         amountUSD: opt.amountUSD > 0 ? String(opt.amountUSD) : "",
         label: opt.label || "",
@@ -140,15 +141,14 @@ export function InstallmentConfigManager({
       return;
     }
     const count = nextDefaultCount(rows);
-    const suggestedCOP = suggestInstallmentAmount(editingItem.priceCOP, count, "COP");
-    const suggestedUSD = suggestInstallmentAmount(editingItem.priceUSD, count, "USD");
     setRows((current) => [
       ...current,
       {
         localId: `new-${Date.now()}-${Math.random()}`,
         count: String(count),
-        amountCOP: suggestedCOP > 0 ? String(suggestedCOP) : "",
-        amountUSD: suggestedUSD > 0 ? String(suggestedUSD) : "",
+        surchargePercent: "10",
+        amountCOP: "",
+        amountUSD: "",
         label: "",
       },
     ]);
@@ -158,24 +158,6 @@ export function InstallmentConfigManager({
     setRows((current) =>
       current.map((row) => (row.localId === localId ? { ...row, ...patch } : row))
     );
-  }
-
-  function suggestRowAmounts(localId: string, countStr: string) {
-    if (!editingItem) {
-      return;
-    }
-    const count = Number(countStr);
-    if (!Number.isInteger(count) || count < 2 || count > 24) {
-      setModalError("Indica primero un número de cuotas válido (entre 2 y 24).");
-      return;
-    }
-    setModalError(null);
-    const suggestedCOP = suggestInstallmentAmount(editingItem.priceCOP, count, "COP");
-    const suggestedUSD = suggestInstallmentAmount(editingItem.priceUSD, count, "USD");
-    updateRow(localId, {
-      amountCOP: suggestedCOP > 0 ? String(suggestedCOP) : "",
-      amountUSD: suggestedUSD > 0 ? String(suggestedUSD) : "",
-    });
   }
 
   function removeRow(localId: string) {
@@ -195,8 +177,9 @@ export function InstallmentConfigManager({
     try {
       const payloadOptions = rows.map((row) => ({
         count: Number(row.count),
-        amountCOP: row.amountCOP.trim() === "" ? 0 : Number(row.amountCOP),
-        amountUSD: row.amountUSD.trim() === "" ? 0 : Number(row.amountUSD),
+        ...(row.surchargePercent === ""
+          ? { amountCOP: Number(row.amountCOP), amountUSD: Number(row.amountUSD) }
+          : { surchargePercent: Number(row.surchargePercent) }),
         label: row.label.trim() || undefined,
       }));
 
@@ -516,8 +499,9 @@ export function InstallmentConfigManager({
                   </div>
 
                   <p className="text-xs text-gray-600 font-dm-sans">
-                    Pagar en cuotas debe ser siempre más caro que el precio al contado. El botón{" "}
-                    <strong>Sugerir</strong> propone un +10 % orientativo que puedes ajustar.
+                    Define un recargo sobre el precio al contado para cada opción. Los importes
+                    calculados se redondean hacia arriba. Deja el porcentaje vacío para introducir
+                    los importes manualmente.
                   </p>
 
                   {rows.length === 0 ? (
@@ -529,8 +513,24 @@ export function InstallmentConfigManager({
                     <div className="space-y-3">
                       {rows.map((row) => {
                         const countNum = Number(row.count);
-                        const copNum = Number(row.amountCOP || 0);
-                        const usdNum = Number(row.amountUSD || 0);
+                        const hasSurcharge = row.surchargePercent !== "";
+                        const surcharge = Number(row.surchargePercent);
+                        const copNum = hasSurcharge
+                          ? suggestInstallmentAmount(
+                              editingItem.priceCOP,
+                              countNum,
+                              "COP",
+                              surcharge
+                            )
+                          : Number(row.amountCOP);
+                        const usdNum = hasSurcharge
+                          ? suggestInstallmentAmount(
+                              editingItem.priceUSD,
+                              countNum,
+                              "USD",
+                              surcharge
+                            )
+                          : Number(row.amountUSD);
                         const totalCOP =
                           Number.isInteger(countNum) && countNum >= 2 && copNum > 0
                             ? roundInstallmentMoney(countNum * copNum, "COP")
@@ -567,16 +567,6 @@ export function InstallmentConfigManager({
 
                               <button
                                 type="button"
-                                onClick={() => suggestRowAmounts(row.localId, row.count)}
-                                title="Dividir precio contado automáticamente"
-                                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-purple-200 bg-purple-50 text-[#654177] hover:bg-purple-100 text-xs font-medium font-dm-sans shrink-0"
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                                Sugerir
-                              </button>
-
-                              <button
-                                type="button"
                                 onClick={() => removeRow(row.localId)}
                                 aria-label="Eliminar opción de cuotas"
                                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-gray-200 text-red-600 hover:bg-red-50 shrink-0"
@@ -584,6 +574,27 @@ export function InstallmentConfigManager({
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
+
+                            <label className="block text-xs font-medium text-gray-700 font-dm-sans">
+                              Recargo sobre el contado (%)
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={row.surchargePercent}
+                                onChange={(e) => {
+                                  const surchargePercent = e.target.value;
+                                  updateRow(row.localId, {
+                                    surchargePercent,
+                                    ...(surchargePercent === "" && {
+                                      amountCOP: copNum > 0 ? String(copNum) : "",
+                                      amountUSD: usdNum > 0 ? String(usdNum) : "",
+                                    }),
+                                  });
+                                }}
+                                className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                              />
+                            </label>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
@@ -594,7 +605,8 @@ export function InstallmentConfigManager({
                                   type="number"
                                   min={0}
                                   step={1}
-                                  value={row.amountCOP}
+                                  value={hasSurcharge ? copNum || "" : row.amountCOP}
+                                  readOnly={hasSurcharge}
                                   onChange={(e) =>
                                     updateRow(row.localId, { amountCOP: e.target.value })
                                   }
@@ -610,7 +622,8 @@ export function InstallmentConfigManager({
                                   type="number"
                                   min={0}
                                   step="0.01"
-                                  value={row.amountUSD}
+                                  value={hasSurcharge ? usdNum || "" : row.amountUSD}
+                                  readOnly={hasSurcharge}
                                   onChange={(e) =>
                                     updateRow(row.localId, { amountUSD: e.target.value })
                                   }

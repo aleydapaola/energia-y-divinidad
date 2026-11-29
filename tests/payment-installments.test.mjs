@@ -436,6 +436,37 @@ test("installment offer config validation, suggestions and strict higher-than-ca
   );
 });
 
+test("installment options apply a different surcharge per count using catalog prices", () => {
+  const input = {
+    itemType: "course",
+    itemKey: "course-123",
+    enabled: true,
+    options: [
+      { count: 2, surchargePercent: 7.5, amountCOP: 1, amountUSD: 1 },
+      { count: 3, surchargePercent: 15 },
+      { count: 4, amountCOP: 31000, amountUSD: 31 },
+    ],
+  };
+  assert.equal(calc.validateInstallmentConfigInput(input).options[1].surchargePercent, 15);
+  assert.deepEqual(
+    calc.validateInstallmentConfigInput({ ...input, basePriceCOP: 100000, basePriceUSD: 100 })
+      .options,
+    [
+      { count: 2, amountCOP: 53750, amountUSD: 53.75, surchargePercent: 7.5 },
+      { count: 3, amountCOP: 38334, amountUSD: 38.34, surchargePercent: 15 },
+      { count: 4, amountCOP: 31000, amountUSD: 31 },
+    ]
+  );
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        ...input,
+        options: [{ count: 2, surchargePercent: 0 }],
+      }),
+    /porcentaje mayor a 0/
+  );
+});
+
 test("admin installment config service saves offer config, records audit log and serves effective config", async () => {
   const configs = new Map();
   const auditLogs = [];
