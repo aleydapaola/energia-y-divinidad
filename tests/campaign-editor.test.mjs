@@ -221,6 +221,7 @@ test("retrying an immediate submission reuses the campaign and targets its queue
     "@/lib/campaign-audience-input": load("lib/campaign-audience-input.ts"),
     "@/lib/campaign-schedule": load("lib/campaign-schedule.ts"),
     "@/lib/campaign-content": content,
+    "@/lib/services/campaign-history": { listCampaignHistory: async () => [] },
     "@/lib/prisma": {},
     "@/lib/services/email-campaigns": {
       CampaignAudienceChanged: class extends Error {},

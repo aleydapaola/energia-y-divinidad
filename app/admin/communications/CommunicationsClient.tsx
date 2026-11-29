@@ -10,12 +10,17 @@ import {
 } from "@/lib/campaign-schedule";
 
 import { CampaignAttachments } from "./CampaignAttachments";
+import { CampaignDetailPanel } from "./CampaignDetailPanel";
 import { CampaignScheduleActions } from "./CampaignScheduleActions";
 import { CampaignScheduleFields } from "./CampaignScheduleFields";
 
-
 import type { CampaignAttachmentView } from "@/lib/campaign-attachment";
 import type { CampaignBlock, CampaignKind } from "@/lib/campaign-content";
+import type {
+  CampaignDetailView,
+  CampaignStatusFilter,
+  CampaignSummaryItem,
+} from "@/lib/campaign-history";
 import type { CommunicationAudienceOptions, EmailRecipientCandidate } from "@/lib/email-audiences";
 
 type AudienceType =
@@ -36,26 +41,7 @@ interface SelectableUser {
   activeMembership: string | null;
 }
 
-interface CampaignRow {
-  id: string;
-  title: string;
-  subject: string;
-  status: string;
-  audienceName: string | null;
-  createdByEmail: string;
-  createdAt: string;
-  queuedAt: string | null;
-  scheduledAt: string | null;
-  scheduleTimeZone: string | null;
-  scheduleRevision: number;
-  sentAt: string | null;
-  failedAt: string | null;
-  totalRecipients: number;
-  sent: number;
-  failed: number;
-  queued: number;
-  review: number;
-}
+type CampaignRow = CampaignSummaryItem;
 
 interface PreviewState {
   fingerprint: string;
@@ -67,6 +53,14 @@ interface CommunicationsClientProps {
   options: CommunicationAudienceOptions;
   initialCampaigns: CampaignRow[];
 }
+
+const historyFilterOptions: ReadonlyArray<{ value: CampaignStatusFilter; label: string }> = [
+  { value: "ALL", label: "Todas" },
+  { value: "SCHEDULED", label: "Programadas" },
+  { value: "SENT", label: "Enviadas" },
+  { value: "CANCELLED", label: "Canceladas" },
+  { value: "DRAFT", label: "Borradores" },
+];
 
 const audienceLabels: Record<AudienceType, string> = {
   COMBINED: "Grupos y usuarios",
@@ -113,6 +107,9 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<CampaignStatusFilter>("ALL");
+  const [selectedDetail, setSelectedDetail] = useState<CampaignDetailView | null>(null);
+  const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
 
   const audienceOptions = useMemo(() => {
     if (audienceType === "COURSE") {
@@ -158,12 +155,35 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
     groups: isCombined ? groups.map(({ type, id }) => ({ type, id })) : undefined,
   };
 
-  async function refreshCampaigns() {
-    const res = await fetch("/api/admin/communications/campaigns");
+  async function refreshCampaigns(filterOverride?: CampaignStatusFilter) {
+    const activeFilter = filterOverride ?? historyFilter;
+    const query = activeFilter === "ALL" ? "" : `?status=${encodeURIComponent(activeFilter)}`;
+    const res = await fetch(`/api/admin/communications/campaigns${query}`);
     if (!res.ok) {
       return;
     }
     setCampaigns(await res.json());
+  }
+
+  async function changeHistoryFilter(nextFilter: CampaignStatusFilter) {
+    setHistoryFilter(nextFilter);
+    await refreshCampaigns(nextFilter);
+  }
+
+  async function openCampaignDetail(id: string) {
+    setLoadingDetailId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/communications/campaigns/${id}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "No se pudo cargar el detalle de la campaña");
+        return;
+      }
+      setSelectedDetail(data);
+    } finally {
+      setLoadingDetailId(null);
+    }
   }
 
   async function saveDraft() {
@@ -1037,17 +1057,40 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         </div>
       </div>
 
+      {selectedDetail && (
+        <CampaignDetailPanel detail={selectedDetail} onClose={() => setSelectedDetail(null)} />
+      )}
+
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="font-gazeta text-xl text-[#654177]">Campañas recientes</h2>
-          <button
-            type="button"
-            onClick={refreshCampaigns}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Actualizar
-          </button>
+        <div className="space-y-3 border-b border-gray-200 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-gazeta text-xl text-[#654177]">Campañas recientes</h2>
+            <button
+              type="button"
+              onClick={() => void refreshCampaigns()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Actualizar
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar campañas">
+            {historyFilterOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={historyFilter === option.value}
+                onClick={() => void changeHistoryFilter(option.value)}
+                className={`min-h-11 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  historyFilter === option.value
+                    ? "border-[#654177] bg-[#654177] text-white"
+                    : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -1077,6 +1120,19 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
                       <p className="font-medium text-gray-900">{campaign.title}</p>
                     )}
                     <p className="text-sm text-gray-500">{campaign.subject}</p>
+                    <button
+                      type="button"
+                      disabled={loadingDetailId === campaign.id}
+                      onClick={() => void openCampaignDetail(campaign.id)}
+                      className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-300 px-3 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] disabled:opacity-50"
+                    >
+                      {loadingDetailId === campaign.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                      Ver detalle
+                    </button>
                   </td>
                   <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-700">
                     {campaign.audienceName}
@@ -1098,7 +1154,10 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
                   </td>
                   <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-700">
                     {campaign.sent}/{campaign.totalRecipients} aceptados
+                    {campaign.delivered > 0 ? ` · ${campaign.delivered} entregados` : ""}
+                    {campaign.bounced > 0 ? ` · ${campaign.bounced} rebotados` : ""}
                     {campaign.failed > 0 ? ` · ${campaign.failed} fallidos` : ""}
+                    {campaign.skipped > 0 ? ` · ${campaign.skipped} omitidos` : ""}
                     {campaign.review > 0 ? ` · ${campaign.review} por revisar` : ""}
                   </td>
                   <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-500">
@@ -1115,7 +1174,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
                             scheduledAt: campaign.scheduledAt,
                             scheduleTimeZone: campaign.scheduleTimeZone,
                           }}
-                          refresh={refreshCampaigns}
+                          refresh={() => refreshCampaigns()}
                         />
                       </>
                     ) : (
@@ -1141,7 +1200,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               {campaigns.length === 0 && (
                 <tr>
                   <td className="px-4 py-8 text-center text-sm text-gray-500" colSpan={5}>
-                    Sin campañas todavía
+                    Sin campañas en esta vista
                   </td>
                 </tr>
               )}

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdminSession } from "@/lib/admin-auth";
 import { CampaignAlarmUnavailable } from "@/lib/campaign-alarm";
 import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
+import { getCampaignDetail } from "@/lib/services/campaign-history";
 import { CampaignScheduleConflict, changeCampaignSchedule } from "@/lib/services/campaign-schedule";
 
 const revision = z.number().int().nonnegative();
@@ -15,6 +16,21 @@ const commandSchema = z.discriminatedUnion("action", [
     schedule: z.object({ localDateTime: z.string().max(16), timeZone: z.string().max(100) }),
   }),
 ]);
+
+export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!(await requireAdminSession())) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+  const { id } = await context.params;
+  if (!id || id.length > 100) {
+    return NextResponse.json({ error: "Campaña no encontrada" }, { status: 404 });
+  }
+  const detail = await getCampaignDetail(id);
+  if (!detail) {
+    return NextResponse.json({ error: "Campaña no encontrada" }, { status: 404 });
+  }
+  return NextResponse.json(detail);
+}
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   if (!(await requireAdminSession())) {

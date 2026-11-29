@@ -1255,6 +1255,13 @@ enum EmailRecipientStatus {
   REVIEW_REQUIRED
 }
 
+enum EmailDeliveryStatus {
+  DELIVERED
+  BOUNCED
+  COMPLAINED
+  DELAYED
+}
+
 model EmailCampaign {
   id           String                    @id @default(cuid())
   createdById  String
@@ -1336,9 +1343,14 @@ model EmailCampaignRecipient {
   dispatchToken    String?
   dispatchSnapshot Json?
   firstAttemptAt   DateTime?
-  attemptCount     Int                  @default(0)
-  errorMessage     String?              @db.Text
-  sentAt           DateTime?
+  attemptCount      Int                  @default(0)
+  errorMessage      String?              @db.Text
+  sentAt            DateTime?
+  deliveryStatus    EmailDeliveryStatus?
+  deliveredAt       DateTime?
+  bouncedAt         DateTime?
+  deliveryEventAt   DateTime?
+  deliveryDetail    String?              @db.Text
 
   campaign         EmailCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   user             User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -1349,9 +1361,24 @@ model EmailCampaignRecipient {
   @@unique([campaignId, email])
   @@index([campaignId, status])
   @@index([campaignId, status, nextAttemptAt])
+  @@index([providerMessageId])
   @@index([email])
   @@index([userId])
   @@map("email_campaign_recipients")
+}
+
+model ResendWebhookEvent {
+  id                String    @id @default(cuid())
+  svixId            String    @unique
+  eventType         String
+  providerMessageId String?
+  eventCreatedAt    DateTime
+  detail            String?   @db.Text
+  reconciledAt      DateTime?
+  receivedAt        DateTime  @default(now())
+
+  @@index([providerMessageId, reconciledAt])
+  @@map("resend_webhook_events")
 }
 
 model UserEmailPreferences {

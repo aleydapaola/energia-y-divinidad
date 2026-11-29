@@ -6,7 +6,7 @@ import { CampaignAlarmUnavailable } from "@/lib/campaign-alarm";
 import { campaignAudienceInput } from "@/lib/campaign-audience-input";
 import { campaignMessage } from "@/lib/campaign-content";
 import { resolveCampaignSchedule } from "@/lib/campaign-schedule";
-import { prisma } from "@/lib/prisma";
+import { listCampaignHistory } from "@/lib/services/campaign-history";
 import {
   CampaignAudienceChanged,
   createEmailCampaign,
@@ -21,57 +21,14 @@ const scheduleInput = z.object({
   timeZone: z.string().max(100),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const session = await requireAdminSession();
   if (!session) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
-  const campaigns = await prisma.emailCampaign.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 30,
-    include: {
-      _count: { select: { recipients: true } },
-      recipients: {
-        select: { status: true },
-      },
-    },
-  });
-
-  return NextResponse.json(
-    campaigns.map((campaign) => {
-      const sent = campaign.recipients.filter((recipient) => recipient.status === "SENT").length;
-      const failed = campaign.recipients.filter(
-        (recipient) => recipient.status === "FAILED"
-      ).length;
-      const queued = campaign.recipients.filter(
-        (recipient) => recipient.status === "QUEUED"
-      ).length;
-
-      return {
-        id: campaign.id,
-        title: campaign.title,
-        subject: campaign.subject,
-        status: campaign.status,
-        audienceType: campaign.audienceType,
-        audienceName: campaign.audienceName,
-        createdByEmail: campaign.createdByEmail,
-        createdAt: campaign.createdAt.toISOString(),
-        queuedAt: campaign.queuedAt?.toISOString() ?? null,
-        scheduledAt: campaign.scheduledAt?.toISOString() ?? null,
-        scheduleTimeZone: campaign.scheduleTimeZone,
-        scheduleRevision: campaign.scheduleRevision,
-        sentAt: campaign.sentAt?.toISOString() ?? null,
-        failedAt: campaign.failedAt?.toISOString() ?? null,
-        totalRecipients: campaign._count.recipients,
-        sent,
-        failed,
-        queued,
-        review: campaign.recipients.filter((recipient) => recipient.status === "REVIEW_REQUIRED")
-          .length,
-      };
-    })
-  );
+  const status = request.nextUrl?.searchParams.get("status");
+  return NextResponse.json(await listCampaignHistory(status));
 }
 
 function startFirstBatch(campaignId: string) {
