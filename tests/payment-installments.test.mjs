@@ -6,6 +6,75 @@ import { loadMembership as load } from "./helpers/membership-loader.mjs";
 
 const calc = load("lib/checkout/installments.ts");
 
+test("course fulfillment resumes an existing entitlement and links its database ID to the plan", async () => {
+  const order = {
+    id: "order_1",
+    userId: "buyer_1",
+    user: { email: "buyer@example.test", name: "Test buyer" },
+    orderType: "COURSE",
+    itemId: "sanity-course-id",
+    paymentMethod: "BREB_MANUAL",
+    paymentStatus: "PROCESSING",
+    metadata: {
+      courseIds: ["sanity-course-id"],
+      items: [{ id: "sanity-course-id", name: "Test course" }],
+      installmentPlan: { totalInstallments: 3 },
+    },
+  };
+  let planCreated = false;
+  let planWrites = 0;
+  const tx = {
+    installment: { findUnique: async () => (planCreated ? { id: "installment_1" } : null) },
+    entitlement: { findFirst: async () => ({ id: "entitlement_1" }) },
+  };
+  const prisma = {
+    order: { findUnique: async () => order },
+    $transaction: async (callback) => callback({ ...tx, $executeRaw: async () => {} }),
+  };
+  const course = load("lib/course-access.ts", {
+    "@/lib/prisma": { prisma },
+    "@/sanity/lib/client": {},
+    "@/sanity/lib/queries": {},
+  });
+  const deps = Object.fromEntries(
+    [
+      "checkout/hold-store",
+      "discount-codes",
+      "email",
+      "events/capacity",
+      "google-calendar",
+      "sanity/queries/events",
+      "sanity/queries/sessionConfig",
+      "session-duration",
+      "session-scheduling",
+    ].map((name) => [`@/lib/${name}`, {}])
+  );
+  const { processApprovedPayment } = load("lib/payment-processor.ts", {
+    ...deps,
+    "@/lib/email": { sendAdminNotificationEmail: async () => {} },
+    "@/lib/prisma": { prisma },
+    "@/lib/course-access": course,
+    "@/lib/services/installments": {
+      createInstallmentPlanFromFirstOrder: async ({ entitlementId }, transaction) => {
+        assert.equal(entitlementId, "entitlement_1");
+        assert.equal(transaction.entitlement, tx.entitlement);
+        planWrites++;
+        planCreated = true;
+        return { id: "plan_1" };
+      },
+    },
+  });
+  const verifiedOrder = { ...order, paymentStatus: "COMPLETED" };
+  const result = await processApprovedPayment(verifiedOrder, { skipEmail: true });
+  assert.equal(result.success, true, result.error);
+  assert.deepEqual(result.createdResources, [
+    { type: "entitlement", id: "entitlement_1" },
+    { type: "installment_plan", id: "plan_1" },
+  ]);
+  assert.equal((await processApprovedPayment(verifiedOrder, { skipEmail: true })).success, true);
+  assert.equal(planWrites, 1);
+});
+
 test("configurable installment counts and amounts calculate totals, surcharges and reject disabled plans", () => {
   const config = {
     enabled: true,

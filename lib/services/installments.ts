@@ -12,6 +12,8 @@ import { createPayPalOrder, isPayPalConfigured } from "@/lib/paypal";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/utils";
 
+import type { Prisma } from "@prisma/client";
+
 export class InstallmentError extends Error {
   status: number;
   code: string;
@@ -89,31 +91,35 @@ export function extractInstallmentPaymentMetadata(
   };
 }
 
-export async function createInstallmentPlanFromFirstOrder(params: {
-  order: {
-    id: string;
-    orderType: "PRODUCT" | "SESSION" | "EVENT" | "MEMBERSHIP" | "PREMIUM_CONTENT" | "COURSE";
-    itemId: string;
-    itemName: string;
-    currency: string;
-    metadata: unknown;
-  };
-  userId: string;
-  entitlementId?: string | null;
-  bookingId?: string | null;
-  startedAt?: Date;
-}) {
+export async function createInstallmentPlanFromFirstOrder(
+  params: {
+    order: {
+      id: string;
+      orderType: "PRODUCT" | "SESSION" | "EVENT" | "MEMBERSHIP" | "PREMIUM_CONTENT" | "COURSE";
+      itemId: string;
+      itemName: string;
+      currency: string;
+      metadata: unknown;
+    };
+    userId: string;
+    entitlementId?: string | null;
+    bookingId?: string | null;
+    startedAt?: Date;
+  },
+  transaction?: Prisma.TransactionClient
+) {
   const planMeta = extractInstallmentPlanMetadata(params.order.metadata);
   if (!planMeta) {
     return null;
   }
 
-  const existingInstallment = await prisma.installment.findUnique({
+  const db = transaction ?? prisma;
+  const existingInstallment = await db.installment.findUnique({
     where: { orderId: params.order.id },
     select: { planId: true },
   });
   if (existingInstallment) {
-    return prisma.installmentPlan.findUnique({
+    return db.installmentPlan.findUnique({
       where: { id: existingInstallment.planId },
       include: { installments: { orderBy: { installmentNumber: "asc" } } },
     });
@@ -134,7 +140,7 @@ export async function createInstallmentPlanFromFirstOrder(params: {
     intervalDays: planMeta.intervalDays,
   });
 
-  const plan = await prisma.$transaction(async (tx) => {
+  const createPlan = async (tx: Prisma.TransactionClient) => {
     const created = await tx.installmentPlan.create({
       data: {
         userId: params.userId,
@@ -180,9 +186,9 @@ export async function createInstallmentPlanFromFirstOrder(params: {
     }
 
     return created;
-  });
+  };
 
-  return plan;
+  return transaction ? createPlan(transaction) : prisma.$transaction(createPlan);
 }
 
 export async function recordPaidInstallmentOrder(order: { id: string; metadata: unknown }) {

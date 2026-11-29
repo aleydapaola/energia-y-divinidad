@@ -57,14 +57,12 @@ export async function POST(request: NextRequest) {
     const body: CheckoutBody = await request.json();
     const { items, currency, paymentMethod, discountCode, installmentCount } = body;
     const hasInstallments = Boolean(installmentCount && installmentCount > 1);
+    const breb = paymentMethod === "breb_manual" ? getBrebConfiguration() : null;
 
     if (!["breb_manual", "paypal_direct", "paypal_card", "FREE"].includes(paymentMethod)) {
       return NextResponse.json({ error: "Selecciona PayPal o Bre-B." }, { status: 400 });
     }
-    if (
-      paymentMethod === "breb_manual" &&
-      (!getBrebConfiguration().enabled || currency !== "COP")
-    ) {
+    if (breb && (!breb.enabled || currency !== "COP")) {
       return NextResponse.json(
         { error: "Bre-B requiere COP y una cuenta receptora verificada." },
         { status: 400 }
@@ -340,6 +338,7 @@ export async function POST(request: NextRequest) {
         metadata: {
           courseIds,
           items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
+          ...(breb ? { brebSimulation: breb.simulation } : {}),
           ...(installmentPlanMeta ? { installmentPlan: installmentPlanMeta } : {}),
         },
       },

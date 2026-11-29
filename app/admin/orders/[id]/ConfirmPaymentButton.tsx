@@ -99,7 +99,7 @@ export function ConfirmPaymentButton({
       {/* Modal de confirmación */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl">
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-full overflow-y-auto shadow-xl">
             <div className="p-6 border-b border-gray-100">
               <div className="flex items-center gap-3 mb-2">
                 <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center">
@@ -117,9 +117,11 @@ export function ConfirmPaymentButton({
             <div className="p-6 space-y-4">
               <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                 <p className="text-sm text-yellow-800 font-dm-sans">
-                  {driveDelivery ? "Confirma solo el ingreso verificado (simulado en Preview). El servidor intentará entregar acceso de lector en Drive al correo verificado del titular. Si falla, el pago se conserva y solo se reintenta la entrega." : simulation
-                    ? "PRUEBA — NO REAL. Esta confirmación simula el ingreso, activa el acceso de prueba y envía el correo de Preview. No se recibe ni se mueve dinero."
-                    : "Confirma solo si has verificado que el pago fue recibido correctamente. Esta acción activará el acceso del cliente y enviará el email de confirmación."}
+                  {driveDelivery
+                    ? "Confirma solo el ingreso verificado (simulado en Preview). El servidor intentará entregar acceso de lector en Drive al correo verificado del titular. Si falla, el pago se conserva y solo se reintenta la entrega."
+                    : simulation
+                      ? "PRUEBA — NO REAL. Esta confirmación simula el ingreso, activa el acceso de prueba y envía el correo de Preview. No se recibe ni se mueve dinero."
+                      : "Confirma solo si has verificado que el pago fue recibido correctamente. Esta acción activará el acceso del cliente y enviará el email de confirmación."}
                 </p>
               </div>
 

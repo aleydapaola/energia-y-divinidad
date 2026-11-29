@@ -248,7 +248,10 @@ async function processApprovedPaymentUnlocked(
     }
 
     // 2. Verificar duplicados antes de crear recursos
-    const isDuplicate = await checkForDuplicateProcessing(order, userId);
+    const courseWithInstallments =
+      order.orderType === "COURSE" && Boolean(metadata?.installmentPlan);
+    const isDuplicate =
+      !courseWithInstallments && (await checkForDuplicateProcessing(order, userId));
     if (isDuplicate) {
       console.log(`[PAYMENT-PROCESSOR] Orden ${order.id} ya fue procesada, saltando...`);
       return { success: true, userId, createdResources: [] };
@@ -275,6 +278,45 @@ async function processApprovedPaymentUnlocked(
       }
 
       case "COURSE": {
+        if (courseWithInstallments) {
+          const { createInstallmentPlanFromFirstOrder } =
+            await import("@/lib/services/installments");
+          const buyerId = userId;
+          const fulfillment = await prisma.$transaction(async (tx) => {
+            const firstPayment = await tx.installment.findUnique({
+              where: { orderId: order.id },
+              select: { id: true },
+            });
+            if (firstPayment) {
+              return null;
+            }
+
+            const [entitlementId] = await createCourseEntitlementsFromOrder(
+              order,
+              metadata,
+              buyerId,
+              tx
+            );
+            if (!entitlementId) {
+              throw new Error("No se pudo asignar el acceso al curso de la orden en cuotas.");
+            }
+            const plan = await createInstallmentPlanFromFirstOrder(
+              { order, userId: buyerId, entitlementId },
+              tx
+            );
+            if (!plan) {
+              throw new Error("No se pudo crear el plan de cuotas del curso.");
+            }
+            return { entitlementId, planId: plan.id };
+          });
+          if (!fulfillment) {
+            return { success: true, userId, createdResources: [] };
+          }
+          createdResources.push({ type: "entitlement", id: fulfillment.entitlementId });
+          createdResources.push({ type: "installment_plan", id: fulfillment.planId });
+          break;
+        }
+
         const entitlements = await createCourseEntitlementsFromOrder(order, metadata, userId);
         entitlements.forEach((id) => createdResources.push({ type: "entitlement", id }));
         break;
@@ -299,7 +341,7 @@ async function processApprovedPaymentUnlocked(
     }
 
     // 3.5. Si esta orden corresponde a la cuota 1 de un plan en cuotas, crear el plan y cronograma
-    if (metadata?.installmentPlan) {
+    if (metadata?.installmentPlan && !courseWithInstallments) {
       const { createInstallmentPlanFromFirstOrder } = await import("@/lib/services/installments");
       const firstEntitlement = createdResources.find((r) => r.type === "entitlement");
       const firstBooking = createdResources.find((r) => r.type === "booking");
@@ -579,7 +621,8 @@ async function createEventBookingFromOrder(
 async function createCourseEntitlementsFromOrder(
   order: OrderWithUser,
   metadata: any,
-  userId: string
+  userId: string,
+  db?: Prisma.TransactionClient
 ): Promise<string[]> {
   const courseIds = metadata.courseIds as string[];
   const items = metadata.items as { id: string; name: string; price: number }[];
@@ -595,13 +638,16 @@ async function createCourseEntitlementsFromOrder(
 
   // Crear entitlement para cada curso
   for (const item of items) {
-    await createCourseEntitlement({
-      userId,
-      courseId: item.id,
-      courseName: item.name,
-      orderId: order.id,
-    });
-    createdIds.push(item.id);
+    const entitlementId = await createCourseEntitlement(
+      {
+        userId,
+        courseId: item.id,
+        courseName: item.name,
+        orderId: order.id,
+      },
+      db
+    );
+    createdIds.push(entitlementId);
   }
 
   console.log(`[PAYMENT-PROCESSOR] Cursos asignados: ${items.map((i) => i.name).join(", ")}`);

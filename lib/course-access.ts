@@ -3,7 +3,7 @@
  * Handles access control and entitlements for academy courses
  */
 
-import { EntitlementType } from "@prisma/client";
+import { EntitlementType, type Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { client } from "@/sanity/lib/client";
@@ -206,16 +206,14 @@ export async function getUserCourses(userId: string): Promise<CourseWithProgress
 /**
  * Create entitlement for a purchased course
  */
-export async function createCourseEntitlement(params: {
-  userId: string;
-  courseId: string;
-  courseName: string;
-  orderId: string;
-}): Promise<void> {
+export async function createCourseEntitlement(
+  params: { userId: string; courseId: string; courseName: string; orderId: string },
+  db: Prisma.TransactionClient = prisma
+): Promise<string> {
   const { userId, courseId, courseName, orderId } = params;
 
   // Check if entitlement already exists (idempotency)
-  const existing = await prisma.entitlement.findFirst({
+  const existing = await db.entitlement.findFirst({
     where: {
       userId,
       type: EntitlementType.COURSE,
@@ -226,10 +224,10 @@ export async function createCourseEntitlement(params: {
 
   if (existing) {
     console.log(`Course entitlement already exists for user ${userId}, course ${courseId}`);
-    return;
+    return existing.id;
   }
 
-  await prisma.entitlement.create({
+  const entitlement = await db.entitlement.create({
     data: {
       userId,
       type: EntitlementType.COURSE,
@@ -241,7 +239,7 @@ export async function createCourseEntitlement(params: {
   });
 
   // Initialize course progress
-  await prisma.courseProgress.upsert({
+  await db.courseProgress.upsert({
     where: {
       userId_courseId: { userId, courseId },
     },
@@ -256,6 +254,7 @@ export async function createCourseEntitlement(params: {
   });
 
   console.log(`Created course entitlement for user ${userId}, course ${courseId}`);
+  return entitlement.id;
 }
 
 /**
