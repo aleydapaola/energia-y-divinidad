@@ -324,6 +324,33 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
   return items;
 }
 
+async function resolveAuthoritativeBasePrices(
+  itemType: InstallmentItemType,
+  itemKey: string
+): Promise<{ priceCOP: number; priceUSD: number } | null> {
+  if (itemType === "pack") {
+    return { priceCOP: SESSION_PACK_PRICES.COP, priceUSD: SESSION_PACK_PRICES.USD };
+  }
+
+  const liveSanity = sanityClient.withConfig({ useCdn: false });
+
+  if (itemType === "session") {
+    const doc = await liveSanity.fetch<{ price?: number; priceUSD?: number } | null>(
+      `*[_type == "sessionConfig" && published == true && !(_id in path("drafts.**"))][0]{ price, priceUSD }`
+    );
+    return doc ? { priceCOP: Number(doc.price || 0), priceUSD: Number(doc.priceUSD || 0) } : null;
+  }
+
+  const doc = await liveSanity.fetch<{ price?: number; priceUSD?: number } | null>(
+    `*[_type == $type && _id == $id && !(_id in path("drafts.**"))][0]{
+      "price": coalesce(pricing.price, price, 0),
+      "priceUSD": coalesce(pricing.priceUSD, priceUSD, 0)
+    }`,
+    { type: itemType, id: itemKey }
+  );
+  return doc ? { priceCOP: Number(doc.price || 0), priceUSD: Number(doc.priceUSD || 0) } : null;
+}
+
 export async function saveInstallmentOfferConfig(params: {
   itemType: unknown;
   itemKey: unknown;
@@ -335,7 +362,27 @@ export async function saveInstallmentOfferConfig(params: {
   actorEmail: string;
   itemTitle?: string;
 }) {
-  const validated = validateInstallmentConfigInput(params);
+  const preValidated = validateInstallmentConfigInput(params);
+  let basePriceCOP = 0;
+  let basePriceUSD = 0;
+
+  if (preValidated.enabled) {
+    const authoritativePrices = await resolveAuthoritativeBasePrices(
+      preValidated.itemType,
+      preValidated.itemKey
+    );
+    if (!authoritativePrices) {
+      throw new Error("No se encontró el producto o servicio en el catálogo.");
+    }
+    basePriceCOP = authoritativePrices.priceCOP;
+    basePriceUSD = authoritativePrices.priceUSD;
+  }
+
+  const validated = validateInstallmentConfigInput({
+    ...params,
+    basePriceCOP,
+    basePriceUSD,
+  });
 
   const existing = await prisma.installmentOfferConfig.findUnique({
     where: {

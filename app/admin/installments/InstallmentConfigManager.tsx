@@ -69,15 +69,12 @@ function describeDelta(total: number, base: number, currency: "COP" | "USD") {
     return null;
   }
   const diff = roundInstallmentMoney(total - base, currency);
-  if (diff === 0) {
-    return { text: "Igual al contado", tone: "neutral" as const };
+  if (diff <= 0) {
+    return { text: "Debe superar el precio al contado", tone: "warning" as const };
   }
-  const pct = Math.round((Math.abs(diff) / base) * 1000) / 10;
-  const formatted = currency === "COP" ? formatCOP(Math.abs(diff)) : formatUSD(Math.abs(diff));
-  if (diff > 0) {
-    return { text: `+${formatted} (+${pct}%)`, tone: "surcharge" as const };
-  }
-  return { text: `-${formatted} (menor al contado)`, tone: "warning" as const };
+  const pct = Math.round((diff / base) * 1000) / 10;
+  const formatted = currency === "COP" ? formatCOP(diff) : formatUSD(diff);
+  return { text: `+${formatted} (+${pct}%)`, tone: "surcharge" as const };
 }
 
 export function InstallmentConfigManager({
@@ -517,6 +514,11 @@ export function InstallmentConfigManager({
                       Añadir opción
                     </button>
                   </div>
+
+                  <p className="text-xs text-gray-600 font-dm-sans">
+                    Pagar en cuotas debe ser siempre más caro que el precio al contado. El botón{" "}
+                    <strong>Sugerir</strong> propone un +10 % orientativo que puedes ajustar.
+                  </p>
 
                   {rows.length === 0 ? (
                     <p className="text-xs text-gray-500 font-dm-sans border border-dashed border-gray-300 rounded-lg p-4 text-center">

@@ -312,9 +312,30 @@ test("paying final installment marks plan COMPLETED and makes entitlement perman
   assert.equal(entitlement.revoked, false);
 });
 
-test("installment offer config validation, suggestions and price mismatch warnings", () => {
-  assert.equal(calc.suggestInstallmentAmount(100000, 3, "COP"), 33334);
-  assert.equal(calc.suggestInstallmentAmount(100, 3, "USD"), 33.34);
+test("installment offer config validation, suggestions and strict higher-than-cash rule", () => {
+  // Default suggestion (+10% rounded cleanly) must always exceed cash price
+  const suggestedCOP = calc.suggestInstallmentAmount(100000, 3, "COP");
+  assert.ok(suggestedCOP * 3 > 100000, "Suggested COP total must exceed cash price");
+  const suggestedUSD = calc.suggestInstallmentAmount(100, 3, "USD");
+  assert.ok(suggestedUSD * 3 > 100, "Suggested USD total must exceed cash price");
+
+  // Options whose total <= cash price are filtered out at checkout
+  const filteredAtCheckout = calc.getAvailableInstallmentOptions(
+    {
+      enabled: true,
+      options: [
+        { count: 2, amountCOP: 200000, amountUSD: 50 }, // equal to cash -> must be excluded
+        { count: 3, amountCOP: 120000, amountUSD: 30 }, // cheaper than cash -> must be excluded
+        { count: 4, amountCOP: 110000, amountUSD: 28 }, // more expensive than cash -> allowed
+      ],
+    },
+    "COP",
+    400000
+  );
+  assert.deepEqual(
+    filteredAtCheckout.map((o) => o.count),
+    [4]
+  );
 
   const normalized = calc.validateInstallmentConfigInput({
     itemType: "course",
@@ -322,6 +343,8 @@ test("installment offer config validation, suggestions and price mismatch warnin
     enabled: true,
     intervalDays: 30,
     graceDays: 7,
+    basePriceCOP: 400000,
+    basePriceUSD: 100,
     options: [
       { count: 3, amountCOP: 160000, amountUSD: 45 },
       { count: 2, amountCOP: 220000, amountUSD: 60, label: "2 pagos" },
@@ -330,6 +353,36 @@ test("installment offer config validation, suggestions and price mismatch warnin
   assert.deepEqual(
     normalized.options.map((o) => o.count),
     [2, 3]
+  );
+
+  // Rejects installment total equal to or cheaper than cash price when enabled
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "course",
+        itemKey: "course-123",
+        enabled: true,
+        intervalDays: 30,
+        graceDays: 5,
+        basePriceCOP: 400000,
+        basePriceUSD: 100,
+        options: [{ count: 2, amountCOP: 200000, amountUSD: 55 }],
+      }),
+    /debe ser mayor que el precio al contado/
+  );
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "course",
+        itemKey: "course-123",
+        enabled: true,
+        intervalDays: 30,
+        graceDays: 5,
+        basePriceCOP: 400000,
+        basePriceUSD: 100,
+        options: [{ count: 2, amountCOP: 220000, amountUSD: 50 }],
+      }),
+    /debe ser mayor que el precio al contado/
   );
 
   // Rejects enabling with zero options
@@ -363,19 +416,19 @@ test("installment offer config validation, suggestions and price mismatch warnin
     /duplicadas/
   );
 
-  // Flags warning when installment total drops below cash price
+  // Flags warning when installment total does not exceed cash price (equal OR cheaper)
   assert.match(
     calc.computeInstallmentPriceWarning(
-      { enabled: true, options: [{ count: 2, amountCOP: 180000, amountUSD: 50 }] },
+      { enabled: true, options: [{ count: 2, amountCOP: 200000, amountUSD: 55 }] },
       400000,
       100
     ) || "",
-    /menos que el precio contado/
+    /no supera el precio contado/
   );
 
   assert.equal(
     calc.computeInstallmentPriceWarning(
-      { enabled: true, options: [{ count: 2, amountCOP: 200000, amountUSD: 50 }] },
+      { enabled: true, options: [{ count: 2, amountCOP: 220000, amountUSD: 55 }] },
       400000,
       100
     ),

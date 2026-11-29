@@ -101,7 +101,11 @@ export function getAvailableInstallmentOptions(
     }
 
     const totalAmount = roundInstallmentMoney(installmentAmount * count, currency);
-    const surchargeAmount = roundInstallmentMoney(Math.max(0, totalAmount - baseAmount), currency);
+    if (totalAmount <= baseAmount) {
+      // Regla comercial: pagar en cuotas siempre debe ser más caro que pagar al contado.
+      continue;
+    }
+    const surchargeAmount = roundInstallmentMoney(totalAmount - baseAmount, currency);
     const surchargePercent =
       baseAmount > 0 ? Math.round((surchargeAmount / baseAmount) * 1000) / 10 : 0;
 
@@ -215,15 +219,33 @@ export interface NormalizedInstallmentConfigInput {
 export function suggestInstallmentAmount(
   basePrice: number,
   count: number,
-  currency: "COP" | "USD"
+  currency: "COP" | "USD",
+  surchargePercent = 10
 ): number {
   if (!Number.isFinite(basePrice) || basePrice <= 0 || !Number.isInteger(count) || count < 2) {
     return 0;
   }
+  const safeSurcharge =
+    Number.isFinite(surchargePercent) && surchargePercent > 0 ? surchargePercent : 10;
+  const targetTotal = basePrice * (1 + safeSurcharge / 100);
+
   if (currency === "COP") {
-    return Math.ceil(basePrice / count);
+    const step = basePrice >= 10000 ? 1000 : 1;
+    let suggested = Math.ceil(targetTotal / count / step) * step;
+    if (suggested * count <= basePrice) {
+      suggested += step;
+    }
+    return suggested;
   }
-  return Math.ceil((basePrice / count) * 100) / 100;
+
+  const useWholeDollars = basePrice >= count * 2;
+  let suggested = useWholeDollars
+    ? Math.ceil(targetTotal / count)
+    : Math.ceil((targetTotal / count) * 100) / 100;
+  if (roundInstallmentMoney(suggested * count, "USD") <= roundInstallmentMoney(basePrice, "USD")) {
+    suggested = roundInstallmentMoney(suggested + (useWholeDollars ? 1 : 0.01), "USD");
+  }
+  return suggested;
 }
 
 export function validateInstallmentConfigInput(raw: {
@@ -233,6 +255,8 @@ export function validateInstallmentConfigInput(raw: {
   intervalDays?: unknown;
   graceDays?: unknown;
   options?: unknown;
+  basePriceCOP?: number | null;
+  basePriceUSD?: number | null;
 }): NormalizedInstallmentConfigInput {
   const itemType = typeof raw.itemType === "string" ? raw.itemType.trim() : "";
   if (!INSTALLMENT_ITEM_TYPES.includes(itemType as InstallmentItemType)) {
@@ -298,6 +322,35 @@ export function validateInstallmentConfigInput(raw: {
       );
     }
 
+    if (enabled) {
+      const baseCOP =
+        typeof raw.basePriceCOP === "number" && Number.isFinite(raw.basePriceCOP)
+          ? roundInstallmentMoney(raw.basePriceCOP, "COP")
+          : 0;
+      const baseUSD =
+        typeof raw.basePriceUSD === "number" && Number.isFinite(raw.basePriceUSD)
+          ? roundInstallmentMoney(raw.basePriceUSD, "USD")
+          : 0;
+
+      if (baseCOP > 0 && amountCOP > 0) {
+        const totalCOP = roundInstallmentMoney(amountCOP * count, "COP");
+        if (totalCOP <= baseCOP) {
+          throw new Error(
+            `El total en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) debe ser mayor que el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
+          );
+        }
+      }
+
+      if (baseUSD > 0 && amountUSD > 0) {
+        const totalUSD = roundInstallmentMoney(amountUSD * count, "USD");
+        if (totalUSD <= baseUSD) {
+          throw new Error(
+            `El total en ${count} cuotas ($${totalUSD.toFixed(2)} USD) debe ser mayor que el precio al contado ($${baseUSD.toFixed(2)} USD).`
+          );
+        }
+      }
+    }
+
     const rawLabel = typeof rec.label === "string" ? rec.label.trim() : "";
     if (rawLabel.length > 60) {
       throw new Error("La etiqueta de cuota no puede superar los 60 caracteres.");
@@ -347,16 +400,16 @@ export function computeInstallmentPriceWarning(
     if (
       priceCOP > 0 &&
       amountCOP > 0 &&
-      roundInstallmentMoney(amountCOP * count, "COP") < priceCOP
+      roundInstallmentMoney(amountCOP * count, "COP") <= roundInstallmentMoney(priceCOP, "COP")
     ) {
-      return "Alguna opción suma menos que el precio contado actual en COP. Revisa los importes.";
+      return "Alguna opción no supera el precio contado actual en COP y quedará oculta en checkout hasta actualizar el importe.";
     }
     if (
       priceUSD > 0 &&
       amountUSD > 0 &&
-      roundInstallmentMoney(amountUSD * count, "USD") < priceUSD
+      roundInstallmentMoney(amountUSD * count, "USD") <= roundInstallmentMoney(priceUSD, "USD")
     ) {
-      return "Alguna opción suma menos que el precio contado actual en USD. Revisa los importes.";
+      return "Alguna opción no supera el precio contado actual en USD y quedará oculta en checkout hasta actualizar el importe.";
     }
   }
 
