@@ -1,3 +1,30 @@
+# Plan Aleyda: Nombres de usuarios, baja segura y cuotas configurables · 29/11/2026
+
+- **Objetivo:** ejecutar ordenadamente y sin mezclar tareas el plan derivado de la lista con Aleyda sobre una base limpia de `origin/preview` (`6235414b06c470b46f75bfa62cda9f21d403290a`, con `origin/main` en `9b37f87125d2bdc25ce2b5858414342b603f6e1e`). El checkout original en `/Users/xmonfort/Projects/energia-y-divinidad` no se ha modificado.
+- **Branca y worktree:** `feat/fase1-nombres-usuarios` en `/Users/xmonfort/.t3/worktrees/energia-y-divinidad/feat-fase1-nombres-usua-30d90d90061b2660`. Ningún push a `preview` ni a `main`, ni migración remota ni despliegue ejecutados todavía.
+- **Punto 2 verificado como ya implementado:** en `origin/preview` (`6235414b`) y `origin/main` (`9b37f871`) ya existe el detalle completo de campañas enviadas y sus resultados por destinatario con webhooks de Resend (`app/admin/communications/CampaignDetailPanel.tsx`, `GET /api/admin/communications/campaigns/[id]`), por lo que no se duplicó.
+- **Fase 1 — Punto 3 (Nombres de usuarios) · Commit `9349a064`:**
+  - `lib/user-names.ts`, `PATCH /api/admin/users/[id]` con `AuditLog` (`profile_update`), soporte `missingName=true` y optimización sin N+1 en `GET /api/admin/users`.
+  - `/admin/users` (diseño mobile-first con tarjetas en móvil y tabla en escritorio, modal de edición rápida, filtro «Sin nombre», búsqueda contra servidor para >100 usuarios) y `/admin/users/[id]` (`UserNameEditor`).
+  - Prevención en origen: edición rápida inline de nombre y enlace al perfil en `/admin/courses/[courseId]` (`CourseAccessManager.tsx`), y solicitud obligatoria de Nombre/Apellidos en `/auth/set-password` (`POST /api/auth/set-password`) cuando `user.name` está vacío.
+  - Pruebas nuevas: `tests/admin-user-names.test.mjs` (4/4 PASS).
+- **Fase 3 — Punto 4 (Baja segura de usuarios conservando historial y períodos pagados) · Commit `4a0ed486`:**
+  - Migración aditiva `prisma/migrations/20261129203000_user_soft_delete/migration.sql` (`deletedAt`, `deletedBy`, `deletionReason` + índice en `users`).
+  - `lib/services/user-deletion.ts` y `DELETE /api/admin/users/[id]`: impide autoborrado y borrado del último admin, exige confirmación del email + motivo, protege períodos de membresía pagados (`ACTIVE` o `CANCELLED`/`TRIAL` con `currentPeriodEnd > now`), reservas futuras pagadas confirmadas y formaciones pagadas vigentes (requiere confirmación explícita si el usuario pidió cerrar su cuenta). Conserva intactos `Order`, `Booking`, `Subscription`, `Certificate` y `AuditLog`; desactiva login (`lib/auth.ts`), sesiones, tokens, reset de contraseña (`forgot-password`/`set-password`) y campañas de correo (`lib/email-audiences.ts`).
+  - UI en `/admin/users/[id]` (`DeleteUserPanel.tsx`), filtro `Activos / Eliminados / Todos` en `/admin/users` y etiqueta `(Eliminado)` en `/admin/orders`, `/admin/bookings` y `/admin/subscriptions`.
+  - Pruebas nuevas: `tests/admin-user-deletion.test.mjs` (4/4 PASS).
+- **Fase 4 — Punto 6 (Cuotas en los pagos con número e importe configurables) · Commit `b9d5c4c9`:**
+  - Esquema Sanity reutilizable `installmentConfig` en `pricing` (cursos, productos, eventos) y `sessionConfig` (sesiones individuales y pack de 8 sesiones), proyectado en `sanity/lib/projections.ts`, permitiendo configurar el número de cuotas y el importe exacto por cuota en COP y USD.
+  - Migración aditiva `prisma/migrations/20261129210000_payment_installments/migration.sql` (`InstallmentPlan`, `Installment` y enums).
+  - Motor de cálculo (`lib/checkout/installments.ts`) y servicio (`lib/services/installments.ts`) integrados con `catalog-quote.ts`, `one-time-checkout.ts`, `digital-products.ts`, `app/api/checkout/cart/route.ts` y `lib/payment-processor.ts` (PayPal y Bre-B).
+  - Regla de baja garantizada: `cancelInstallmentPlan` cancela únicamente cuotas futuras (`PENDING`/`OVERDUE`) y fija `Entitlement.expiresAt = paidThroughAt` (`revoked: false`), permitiendo continuar en el servicio o formación exactamente hasta donde ya se pagó. Al pagar la última cuota, `status = COMPLETED` y el acceso queda permanente (`expiresAt = null`).
+  - UI mobile-first: `InstallmentSelector.tsx` en checkouts de Academia, Productos digitales, Eventos y Sesiones/Pack; `/mi-cuenta/cuotas` (pago de cuota pendiente + baja conservando lo pagado) y `/admin/installments` (seguimiento, confirmación manual de cuota y baja).
+  - Pruebas nuevas: `tests/payment-installments.test.mjs` (3/3 PASS) y adaptación de mocks en `tests/cart-discount.test.mjs`, `tests/digital-products.test.mjs` y `tests/event-checkout-capacity.test.mjs`.
+- **Verificación local completada:** `npm run test:preview` **384/384 PASS**, `npm run typecheck` **PASS**, `eslint` **0 errores** (y **0 avisos** en todos los archivos nuevos) y `lint-staged` + Prettier en verde en los tres commits. **Pendiente de verificación en Preview y navegador real (375 px y escritorio):** push exclusivo a `preview`, aplicar las 2 migraciones aditivas solo en Neon Preview (`20261129203000_user_soft_delete` y `20261129210000_payment_installments`), desplegar esquema Sanity en Studio Preview y validar QA móvil 375 px + escritorio con PayPal Sandbox y Bre-B simulado.
+- **Punto seguro de represa:** rama `feat/fase1-nombres-usuarios` en `b9d5c4c9` (más este registro documental). No tocar `main` ni Production sin aprobación explícita de Xavier tras validar en Preview.
+
+---
+
 # Comunicacions · 28/11/2026
 
 - Branca `feat/comunicaciones-preview`, worktree `/private/tmp/eyd-comunicaciones-preview-20261128`. `origin/preview` confirmat amb `git ls-remote` a `aa3639278a7adc86b6233cf98927c061b32d9944`. L’àlies `preview.energiaydivinidad.com` apunta al desplegament Preview Ready `dpl_7hRkMrBSE29AY8GCxpwTHQUNkSQg`. D1 `cf51c27c` i D2 `dcbe4e35` continuen a la branca local. El checkout original conserva els seus canvis.
