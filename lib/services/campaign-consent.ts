@@ -52,13 +52,16 @@ export async function campaignRecipientEligibility(
       `${newsletter.listUrl}/members/${hash}?fields=id,list_id,email_address,status`,
       {
         cache: "no-store",
-        redirect: "error",
+        redirect: "manual",
         headers: {
           Authorization: `Basic ${Buffer.from(`eyd:${newsletter.apiKey}`).toString("base64")}`,
         },
         signal: AbortSignal.timeout(3500),
       }
     );
+    if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+      throw new Error("Mailchimp devolvió una redirección inesperada");
+    }
     if (response.status === 404) {
       return { action: "skip", reason: "Sin suscripción activa al newsletter" };
     }

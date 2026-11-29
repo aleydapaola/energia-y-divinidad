@@ -31,10 +31,14 @@ test("dispatch checks the current newsletter subscription and operational opt-ou
   t.mock.method(globalThis, "fetch", async (url, options) => {
     calls++;
     assert.equal(options.method, undefined);
+    assert.equal(options.redirect, "manual");
     const id = createHash("md5").update(recipient.email).digest("hex");
     assert.ok(url.startsWith(`${config.listUrl}/members/${id}?`));
     if (state === "timeout") {
       throw new Error("Simulated timeout");
+    }
+    if (state === "redirect") {
+      return new Response(null, { status: 302, headers: { location: "https://other.example" } });
     }
     if (state === "absent") {
       return Response.json({}, { status: 404 });
@@ -53,7 +57,7 @@ test("dispatch checks the current newsletter subscription and operational opt-ou
     state = status;
     assert.equal((await consent.campaignRecipientEligibility(recipient, config)).action, "skip");
   }
-  for (const status of ["timeout", "wrong-list"]) {
+  for (const status of ["timeout", "wrong-list", "redirect"]) {
     state = status;
     assert.equal((await consent.campaignRecipientEligibility(recipient, config)).action, "defer");
   }

@@ -1,4 +1,3 @@
-
 import { CAMPAIGN_PDF_LIMIT } from "@/lib/campaign-attachment";
 import {
   assertPrivateFolder,
@@ -63,10 +62,13 @@ async function fileInfo(drive: Drive, id: string) {
     {
       headers: { Authorization: `Bearer ${drive.accessToken}` },
       cache: "no-store",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(5000),
     }
   );
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    throw new Error("Google Drive devolvió una redirección inesperada.");
+  }
   if (response.status === 404) {
     return null;
   }
@@ -281,7 +283,7 @@ export async function startCampaignAttachment(
         {
           method: "POST",
           cache: "no-store",
-          redirect: "error",
+          redirect: "manual",
           headers: {
             Authorization: `Bearer ${drive.accessToken}`,
             "Content-Type": "application/json",
