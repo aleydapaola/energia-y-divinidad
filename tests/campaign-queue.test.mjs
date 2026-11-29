@@ -227,6 +227,25 @@ test("monthly quota uses the verified reset and frequency limits honor Retry-Aft
   assert.equal(+rate.nextAttemptAt, now + 5000);
 });
 
+test("automatic daily quota reserves 30 transactional slots without manual input", async (t) => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  let calls = 0;
+  const { add, dispatch, tx } = queueFixture(t, async () => ({
+    data: { id: `auto-${++calls}` },
+  }));
+  // No manual campaignResendUsage row for today; 69 transactional emails already logged today.
+  tx.campaignResendUsage.findUnique = async () => null;
+  tx.emailLog.count = async () => 69;
+
+  const first = add("auto-first");
+  const second = add("auto-second");
+  assert.equal(await dispatch(first), "SENT");
+  assert.equal(await dispatch(second), "QUEUED");
+  assert.equal(second.errorMessage, "Cupo diario reservado para avisos de la web.");
+  assert.equal(calls, 1);
+});
+
 test("a scheduled campaign tracks 70 distinct acceptances without duplicate calls", async (t) => {
   const calls = [];
   const { add, dispatch, logs, campaign, queue } = queueFixture(t, async (payload, options) => {

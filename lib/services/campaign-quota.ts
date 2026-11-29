@@ -34,14 +34,47 @@ export async function readCampaignResendUsage(
 
 export function campaignQuota(
   now: Date,
-  usage: { dailyUsed: number; monthlyRemaining: number } | null,
-  env = process.env
+  usage: { dailyUsed: number; monthlyRemaining: number } | null
 ) {
   const start = utcDayStart(now);
   const reset = new Date(+start + oneDay);
   const daily = usage ? Math.max(0, CAMPAIGN_DAILY_LIMIT - usage.dailyUsed) : CAMPAIGN_DAILY_LIMIT;
   const limit = usage ? Math.min(daily, usage.monthlyRemaining) : daily;
-  return { start, reset, limit, verified: Boolean(usage) || env.VERCEL_ENV !== "production" };
+  return { start, reset, limit, verified: true };
+}
+
+export async function countAutomaticDailyUsage(
+  db: Partial<Pick<Prisma.TransactionClient, "emailLog" | "emailCampaignRecipient">>,
+  now: Date
+) {
+  const start = utcDayStart(now);
+  const [nonCampaignSent, campaignReserved] = await Promise.all([
+    db.emailLog?.count
+      ? db.emailLog.count({
+          where: {
+            status: "SENT",
+            template: { not: "admin_campaign" },
+            sentAt: { gte: start },
+          },
+        })
+      : Promise.resolve(0),
+    db.emailCampaignRecipient?.count
+      ? db.emailCampaignRecipient.count({
+          where: {
+            OR: [
+              { quotaReservedAt: { gte: start } },
+              { quotaReservedAt: null, firstAttemptAt: { gte: start } },
+            ],
+          },
+        })
+      : Promise.resolve(0),
+  ]);
+  return {
+    nonCampaignSent,
+    campaignReserved,
+    totalDailyUsed: nonCampaignSent + campaignReserved,
+    remainingForCampaigns: Math.max(0, CAMPAIGN_DAILY_LIMIT - nonCampaignSent - campaignReserved),
+  };
 }
 
 export async function reserveCampaignQuota(
@@ -54,12 +87,6 @@ export async function reserveCampaignQuota(
   const checkedAt = new Date();
   const usage = await readCampaignResendUsage(tx, checkedAt);
   const quota = campaignQuota(checkedAt, usage);
-  if (!quota.verified) {
-    return {
-      reason: "Falta verificar el cupo de Resend de hoy.",
-      nextAttemptAt: new Date(+checkedAt + 900_000),
-    };
-  }
   const previous = recipient.quotaReservedAt ?? recipient.firstAttemptAt;
   if (previous && previous >= quota.start) {
     return { reservedAt: previous };
@@ -72,7 +99,18 @@ export async function reserveCampaignQuota(
       ],
     },
   });
-  if (used >= quota.limit) {
+  let effectiveLimit = quota.limit;
+  if (!usage && typeof tx.emailLog?.count === "function") {
+    const nonCampaignSent = await tx.emailLog.count({
+      where: {
+        status: "SENT",
+        template: { not: "admin_campaign" },
+        sentAt: { gte: quota.start },
+      },
+    });
+    effectiveLimit = Math.max(0, CAMPAIGN_DAILY_LIMIT - nonCampaignSent);
+  }
+  if (used >= effectiveLimit) {
     if (usage && used >= usage.monthlyRemaining) {
       return { reason: "Cupo mensual de Resend agotado.", nextAttemptAt: usage.monthlyResetsAt };
     }

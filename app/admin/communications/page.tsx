@@ -3,16 +3,18 @@ import { RegistrationNewsletterAdmin } from "@/components/newsletter/Registratio
 import { getCommunicationAudienceOptions } from "@/lib/email-audiences";
 import { prisma } from "@/lib/prisma";
 import { listCampaignHistory } from "@/lib/services/campaign-history";
-import { readCampaignResendUsage } from "@/lib/services/campaign-quota";
+import { countAutomaticDailyUsage, readCampaignResendUsage } from "@/lib/services/campaign-quota";
 
 import { CampaignQuotaPanel } from "./CampaignQuotaPanel";
 import { CommunicationsClient } from "./CommunicationsClient";
 
 export default async function AdminCommunicationsPage() {
-  const [options, campaigns, usage] = await Promise.all([
+  const now = new Date();
+  const [options, campaigns, usage, autoQuota] = await Promise.all([
     getCommunicationAudienceOptions(),
     listCampaignHistory(),
-    readCampaignResendUsage(prisma, new Date()),
+    readCampaignResendUsage(prisma, now),
+    countAutomaticDailyUsage(prisma, now),
   ]);
 
   return (
@@ -21,6 +23,7 @@ export default async function AdminCommunicationsPage() {
       <NewsletterCaptureAdmin />
       <CampaignQuotaPanel
         initialUsage={usage && { ...usage, monthlyResetsAt: usage.monthlyResetsAt.toISOString() }}
+        autoDailyUsed={autoQuota.totalDailyUsed}
       />
       <CommunicationsClient options={options} initialCampaigns={campaigns} />
     </>

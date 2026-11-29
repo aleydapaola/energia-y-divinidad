@@ -11,7 +11,13 @@ type Usage = {
 
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-gray-300 px-3";
 
-export function CampaignQuotaPanel({ initialUsage }: { initialUsage: Usage | null }) {
+export function CampaignQuotaPanel({
+  initialUsage,
+  autoDailyUsed = 0,
+}: {
+  initialUsage: Usage | null;
+  autoDailyUsed?: number;
+}) {
   const [usage, setUsage] = useState(initialUsage);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -48,10 +54,12 @@ export function CampaignQuotaPanel({ initialUsage }: { initialUsage: Usage | nul
   return (
     <details className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm text-gray-700">
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[#654177]">
-        Cupo de Resend
+        Cupo de Resend (automático · ajuste manual opcional)
       </summary>
       <p className="mb-3">
-        Consulta{" "}
+        El sistema cuenta automáticamente los envíos del día (hoy: <strong>{autoDailyUsed}</strong>)
+        y reserva 30 correos diarios para avisos de la web. Solo necesitas rellenar este formulario
+        si quieres ajustar las cifras manualmente tras consultar{" "}
         <a
           className="underline"
           href="https://resend.com/settings/usage"
@@ -59,8 +67,8 @@ export function CampaignQuotaPanel({ initialUsage }: { initialUsage: Usage | nul
           rel="noreferrer"
         >
           el uso del equipo en Resend
-        </a>{" "}
-        y registra las cifras del día. Se reservan 30 correos diarios para los avisos de la web.
+        </a>
+        .
       </p>
       {usage && <p className="mb-3">Cupo verificado para el {usage.utcDay} (UTC).</p>}
       <form onSubmit={save} className="space-y-3 pb-3">

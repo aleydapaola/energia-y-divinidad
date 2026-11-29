@@ -100,6 +100,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
   const [sendingTest, setSendingTest] = useState(false);
   const [creating, setCreating] = useState(false);
   const [sendTiming, setSendTiming] = useState<"now" | "scheduled">("now");
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const [schedule, setSchedule] = useState<CampaignLocalSchedule>({
     localDateTime: "",
     timeZone: "America/Bogota",
@@ -245,6 +246,8 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
       setManualEmails("");
       setMessagePreview(null);
       setPreview(null);
+      setMessage(`Borrador «${data.title || data.subject || "Sin título"}» cargado en el editor.`);
+      editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
       setError(error instanceof Error ? error.message : "No se pudo abrir el borrador");
     } finally {
@@ -533,7 +536,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div ref={editorRef} className="grid gap-6 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2 bg-white rounded-xl border border-gray-200 p-6">
           <h2 className="font-gazeta text-xl text-[#654177] flex items-center gap-2 mb-5">
             <Send className="h-5 w-5" />
@@ -954,17 +957,43 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
           )}
 
           <div className="mt-5 space-y-3">
-            <label className="block text-sm text-gray-700">
-              Cuándo enviar
-              <select
-                value={sendTiming}
-                onChange={(event) => setSendTiming(event.target.value as typeof sendTiming)}
-                className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3"
+            <fieldset>
+              <legend className="text-sm font-medium text-gray-700">Cuándo enviar</legend>
+              <div
+                className="mt-2 grid grid-cols-2 gap-2"
+                role="radiogroup"
+                aria-label="Cuándo enviar"
               >
-                <option value="now">Enviar ahora</option>
-                <option value="scheduled">Programar envío</option>
-              </select>
-            </label>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={sendTiming === "now"}
+                  disabled={creating}
+                  onClick={() => setSendTiming("now")}
+                  className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                    sendTiming === "now"
+                      ? "border-[#654177] bg-[#654177] text-white"
+                      : "border-gray-300 bg-white text-[#654177] hover:bg-[#f8f0f5]"
+                  }`}
+                >
+                  Enviar ahora
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={sendTiming === "scheduled"}
+                  disabled={creating}
+                  onClick={() => setSendTiming("scheduled")}
+                  className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                    sendTiming === "scheduled"
+                      ? "border-[#654177] bg-[#654177] text-white"
+                      : "border-gray-300 bg-white text-[#654177] hover:bg-[#f8f0f5]"
+                  }`}
+                >
+                  Programar para después
+                </button>
+              </div>
+            </fieldset>
             {sendTiming === "scheduled" && (
               <CampaignScheduleFields value={schedule} onChange={setSchedule} disabled={creating} />
             )}
@@ -974,7 +1003,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               type="button"
               onClick={handlePreview}
               disabled={!canPreview || loadingPreview}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#8A4BAF] px-4 py-2 text-sm font-semibold text-[#654177] transition-colors hover:bg-[#f8f0f5] disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#8A4BAF] px-4 py-2 text-sm font-semibold text-[#654177] transition-colors hover:bg-[#f8f0f5] disabled:opacity-50"
             >
               {loadingPreview ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -987,7 +1016,7 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               type="button"
               onClick={handleCreateCampaign}
               disabled={!canCreate || creating || draftBusy || attachmentBusy}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#654177] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#563666] disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#654177] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#563666] disabled:opacity-50"
             >
               {creating ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -997,6 +1026,19 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               {sendTiming === "scheduled" ? "Programar envío" : "Enviar ahora"}
             </button>
           </div>
+          {(message || error) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`mt-4 rounded-lg border px-4 py-3 text-sm font-medium font-dm-sans ${
+                error
+                  ? "border-red-200 bg-red-50 text-red-700"
+                  : "border-green-200 bg-green-50 text-green-800"
+              }`}
+            >
+              {error || message}
+            </div>
+          )}
         </div>
 
         <div className="min-w-0 space-y-6">
@@ -1107,32 +1149,35 @@ export function CommunicationsClient({ options, initialCampaigns }: Communicatio
               {campaigns.map((campaign) => (
                 <tr key={campaign.id} className="block sm:table-row">
                   <td className="block px-4 py-2 sm:table-cell sm:py-4">
-                    {campaign.status === "DRAFT" ? (
+                    <p className="font-medium text-gray-900">
+                      {campaign.title || campaign.subject || "Sin título"}
+                    </p>
+                    <p className="text-sm text-gray-500">{campaign.subject}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {campaign.status === "DRAFT" && (
+                        <button
+                          type="button"
+                          disabled={draftBusy || creating || attachmentBusy}
+                          onClick={() => openDraft(campaign.id)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#8A4BAF] bg-[#f8f0f5] px-3 text-xs font-semibold text-[#654177] hover:bg-[#efe0f0] disabled:opacity-50"
+                        >
+                          Abrir borrador
+                        </button>
+                      )}
                       <button
                         type="button"
-                        disabled={draftBusy || creating || attachmentBusy}
-                        className="min-h-11 text-left font-semibold text-[#654177]"
-                        onClick={() => openDraft(campaign.id)}
+                        disabled={loadingDetailId === campaign.id}
+                        onClick={() => void openCampaignDetail(campaign.id)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-300 px-3 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] disabled:opacity-50"
                       >
-                        Abrir borrador · {campaign.title || campaign.subject || "Sin título"}
+                        {loadingDetailId === campaign.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                        Ver detalle
                       </button>
-                    ) : (
-                      <p className="font-medium text-gray-900">{campaign.title}</p>
-                    )}
-                    <p className="text-sm text-gray-500">{campaign.subject}</p>
-                    <button
-                      type="button"
-                      disabled={loadingDetailId === campaign.id}
-                      onClick={() => void openCampaignDetail(campaign.id)}
-                      className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-300 px-3 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] disabled:opacity-50"
-                    >
-                      {loadingDetailId === campaign.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                      Ver detalle
-                    </button>
+                    </div>
                   </td>
                   <td className="block px-4 py-2 sm:table-cell sm:py-4 text-sm text-gray-700">
                     {campaign.audienceName}
