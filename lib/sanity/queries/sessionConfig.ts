@@ -1,8 +1,6 @@
 import { sanityFetch } from '@/sanity/lib/fetch'
 import { mainImageProjection, seoProjection } from '@/sanity/lib/projections'
 
-import type { SanityInstallmentsConfig } from '@/lib/checkout/installments'
-
 // ==========================================
 // INTERFACES
 // ==========================================
@@ -62,8 +60,6 @@ export interface SessionConfig {
   price: number
   priceUSD?: number
   priceEUR?: number
-  installments?: SanityInstallmentsConfig | null
-  packInstallments?: SanityInstallmentsConfig | null
   meetingLink?: string
   memberDiscount?: number
   preparationInstructions?: any[]
@@ -111,28 +107,6 @@ const sessionConfigFields = `
   price,
   priceUSD,
   priceEUR,
-  installments {
-    "enabled": coalesce(enabled, false),
-    "intervalDays": coalesce(intervalDays, 30),
-    "graceDays": coalesce(graceDays, 5),
-    options[] {
-      count,
-      amountCOP,
-      amountUSD,
-      label
-    }
-  },
-  packInstallments {
-    "enabled": coalesce(enabled, false),
-    "intervalDays": coalesce(intervalDays, 30),
-    "graceDays": coalesce(graceDays, 5),
-    options[] {
-      count,
-      amountCOP,
-      amountUSD,
-      label
-    }
-  },
   meetingLink,
   memberDiscount,
   preparationInstructions,

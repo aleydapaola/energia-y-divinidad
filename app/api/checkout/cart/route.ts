@@ -36,17 +36,6 @@ interface CheckoutCourse {
   price?: number | null;
   priceUSD?: number | null;
   isFree?: boolean;
-  installments?: {
-    enabled?: boolean;
-    intervalDays?: number;
-    graceDays?: number;
-    options?: Array<{
-      count?: number;
-      amountCOP?: number;
-      amountUSD?: number;
-      label?: string;
-    }>;
-  };
   status: string;
   published: boolean;
   visibility?: "public" | "private";
@@ -188,10 +177,15 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
+      const [{ resolveSelectedInstallmentOption }, { getInstallmentOfferConfig }] =
+        await Promise.all([
+          import("@/lib/checkout/installments"),
+          import("@/lib/services/installment-config"),
+        ]);
+      const courseInstallmentConfig = await getInstallmentOfferConfig("course", courses[0]._id);
       try {
         const selected = resolveSelectedInstallmentOption(
-          courses[0].installments,
+          courseInstallmentConfig,
           currency,
           subtotal,
           installmentCount

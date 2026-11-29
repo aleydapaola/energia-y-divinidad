@@ -91,7 +91,10 @@ const base = {
   priceUSD: 20,
 };
 function catalog(doc = base) {
-  const query = { fetch: async (_query, { id }) => Array.isArray(doc) ? doc.find((product) => product._id === id) : doc };
+  const query = {
+    fetch: async (_query, { id }) =>
+      Array.isArray(doc) ? doc.find((product) => product._id === id) : doc,
+  };
   return load("lib/checkout/catalog-quote.ts", {
     "@/sanity/lib/client": { client: { withConfig: () => query } },
     "@/sanity/lib/projections": load("sanity/lib/projections.ts"),
@@ -276,18 +279,30 @@ function checkoutHarness(scheduling = {}, { owns = false, products } = {}) {
     $executeRaw: async () => 1,
     $transaction: async (run) => run(db),
     user: { findUnique: async () => ({ email: "preview@example.com", emailVerified: new Date() }) },
-    entitlement: { findFirst: async () => owns ? { id: "owned" } : null },
+    entitlement: { findFirst: async () => (owns ? { id: "owned" } : null) },
     order: {
-      findFirst: async ({ where }) => orders.find((order) =>
-        order.digitalProducts?.some((line) => where.digitalProducts.some.productId.in.includes(line.productId))) ?? null,
+      findFirst: async ({ where }) =>
+        orders.find((order) =>
+          order.digitalProducts?.some((line) =>
+            where.digitalProducts.some.productId.in.includes(line.productId)
+          )
+        ) ?? null,
       create: async ({ data }) => {
-        const order = { paymentStatus: "PENDING", ...data, id: "order-1", createdAt: new Date(),
-          ...(data.digitalProducts ? { digitalProducts: data.digitalProducts.create } : {}) };
+        const order = {
+          paymentStatus: "PENDING",
+          ...data,
+          id: "order-1",
+          createdAt: new Date(),
+          ...(data.digitalProducts ? { digitalProducts: data.digitalProducts.create } : {}),
+        };
         orders.push(order);
         return order;
       },
       update: async () => {},
-      updateMany: async ({ data }) => { Object.assign(orders[0], data); return { count: 1 }; },
+      updateMany: async ({ data }) => {
+        Object.assign(orders[0], data);
+        return { count: 1 };
+      },
     },
   };
   const checkout = load("lib/checkout/one-time-checkout.ts", {
@@ -311,7 +326,11 @@ function checkoutHarness(scheduling = {}, { owns = false, products } = {}) {
       isPayPalConfigured: () => true,
       createPayPalOrder: async (_data, requestId) => {
         providerKeys.push(requestId);
-        return { success: true, orderId: "pp-order", approvalUrl: "https://sandbox.paypal.com/test" };
+        return {
+          success: true,
+          orderId: "pp-order",
+          approvalUrl: "https://sandbox.paypal.com/test",
+        };
       },
     },
     "@/lib/prisma": { prisma: db },
@@ -347,7 +366,10 @@ test("PayPal uses authoritative USD price and remains pending until provider con
 const cartSelection = {
   productType: "product",
   checkoutKey: "6d057cba-265f-485c-a20b-2ae4020cdad2",
-  products: [{ id: base._id, amount: 20 }, { id: "digital-2", amount: 12.25 }],
+  products: [
+    { id: base._id, amount: 20 },
+    { id: "digital-2", amount: 12.25 },
+  ],
 };
 const twoDigitalProducts = [
   base,
@@ -356,27 +378,48 @@ const twoDigitalProducts = [
 test("both payment methods create one priced order with a snapshot per digital product", async () => {
   for (const method of ["paypal", "breb"]) {
     const h = checkoutHarness({}, { products: twoDigitalProducts });
-    const cart = method === "paypal" ? cartSelection : {
-      ...cartSelection,
-      products: [{ id: base._id, amount: 80_000 }, { id: "digital-2", amount: 40_000 }],
-    };
+    const cart =
+      method === "paypal"
+        ? cartSelection
+        : {
+            ...cartSelection,
+            products: [
+              { id: base._id, amount: 80_000 },
+              { id: "digital-2", amount: 40_000 },
+            ],
+          };
     assert.equal((await h.oneTimeCheckout(req(cart), method)).status, 200);
     assert.equal((await h.oneTimeCheckout(req(cart), method)).status, 200);
     assert.equal(h.orders.length, 1);
     assert.equal(h.delivered(), 0);
     assert.equal(h.orders[0].amount, method === "paypal" ? 32.25 : 120_000);
-    assert.deepEqual(h.orders[0].digitalProducts.map(({ productId, currency }) => ({ productId, currency })),
-      cart.products.map(({ id }) => ({ productId: id, currency: method === "paypal" ? "USD" : "COP" })));
+    assert.deepEqual(
+      h.orders[0].digitalProducts.map(({ productId, currency }) => ({ productId, currency })),
+      cart.products.map(({ id }) => ({
+        productId: id,
+        currency: method === "paypal" ? "USD" : "COP",
+      }))
+    );
     assert.deepEqual(h.providerKeys, method === "paypal" ? ["order-1"] : []);
-    assert.equal((await h.oneTimeCheckout(req(cart), method === "paypal" ? "breb" : "paypal")).status, 400);
+    assert.equal(
+      (await h.oneTimeCheckout(req(cart), method === "paypal" ? "breb" : "paypal")).status,
+      400
+    );
   }
 });
 
 test("a digital cart cannot charge with tampered totals, bad line prices, duplicates, ownership or removed products", async () => {
   for (const { body = cartSelection, products = twoDigitalProducts, owns = false } of [
     { body: { ...cartSelection, amount: 1 } },
-    { body: { ...cartSelection, products: [cartSelection.products[0], { id: "digital-2", amount: 1 }] } },
-    { body: { ...cartSelection, products: [cartSelection.products[0], cartSelection.products[0]] } },
+    {
+      body: {
+        ...cartSelection,
+        products: [cartSelection.products[0], { id: "digital-2", amount: 1 }],
+      },
+    },
+    {
+      body: { ...cartSelection, products: [cartSelection.products[0], cartSelection.products[0]] },
+    },
     { owns: true },
     { products: [base] },
     { products: [base, { ...twoDigitalProducts[1], status: "discontinued" }] },
@@ -746,6 +789,7 @@ test("digital product pages display the same nested or legacy CMS price that che
       "@/components/products/DigitalCartButton": { DigitalCartButton: () => null },
       "@/lib/digital-products/drive-delivery": {},
       "@/lib/prisma": { prisma: {} },
+      "@/lib/services/installment-config": { getInstallmentOfferConfig: async () => null },
     };
     const quote = await load("lib/checkout/catalog-quote.ts", deps).quoteCatalogItem({
       productType: "product",
@@ -755,7 +799,8 @@ test("digital product pages display the same nested or legacy CMS price that che
     const detail = await load("app/productos/[slug]/page.tsx", deps).default({
       params: Promise.resolve({ slug: doc.slug.current }),
     });
-    const form = detail.props.children.props.children.flatMap((node) => node?.props?.children || [])
+    const form = detail.props.children.props.children
+      .flatMap((node) => node?.props?.children || [])
       .find((node) => node?.props?.products);
     assert.equal(form.props.products[0].priceUSD, quote.amount);
     assert.equal(form.props.products[0].price, nested ? 120000 : 80000);

@@ -311,3 +311,136 @@ test("paying final installment marks plan COMPLETED and makes entitlement perman
   assert.equal(entitlement.expiresAt, null);
   assert.equal(entitlement.revoked, false);
 });
+
+test("installment offer config validation, suggestions and price mismatch warnings", () => {
+  assert.equal(calc.suggestInstallmentAmount(100000, 3, "COP"), 33334);
+  assert.equal(calc.suggestInstallmentAmount(100, 3, "USD"), 33.34);
+
+  const normalized = calc.validateInstallmentConfigInput({
+    itemType: "course",
+    itemKey: "course-123",
+    enabled: true,
+    intervalDays: 30,
+    graceDays: 7,
+    options: [
+      { count: 3, amountCOP: 160000, amountUSD: 45 },
+      { count: 2, amountCOP: 220000, amountUSD: 60, label: "2 pagos" },
+    ],
+  });
+  assert.deepEqual(
+    normalized.options.map((o) => o.count),
+    [2, 3]
+  );
+
+  // Rejects enabling with zero options
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "pack",
+        itemKey: "pack",
+        enabled: true,
+        intervalDays: 30,
+        graceDays: 5,
+        options: [],
+      }),
+    /al menos una opción/
+  );
+
+  // Rejects duplicate counts
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "session",
+        itemKey: "single",
+        enabled: true,
+        intervalDays: 30,
+        graceDays: 5,
+        options: [
+          { count: 2, amountCOP: 100000, amountUSD: 25 },
+          { count: 2, amountCOP: 110000, amountUSD: 30 },
+        ],
+      }),
+    /duplicadas/
+  );
+
+  // Flags warning when installment total drops below cash price
+  assert.match(
+    calc.computeInstallmentPriceWarning(
+      { enabled: true, options: [{ count: 2, amountCOP: 180000, amountUSD: 50 }] },
+      400000,
+      100
+    ) || "",
+    /menos que el precio contado/
+  );
+
+  assert.equal(
+    calc.computeInstallmentPriceWarning(
+      { enabled: true, options: [{ count: 2, amountCOP: 200000, amountUSD: 50 }] },
+      400000,
+      100
+    ),
+    null
+  );
+});
+
+test("admin installment config service saves offer config, records audit log and serves effective config", async () => {
+  const configs = new Map();
+  const auditLogs = [];
+
+  const prisma = {
+    installmentOfferConfig: {
+      findUnique: async ({ where }) =>
+        configs.get(`${where.itemType_itemKey.itemType}:${where.itemType_itemKey.itemKey}`) ?? null,
+      findMany: async ({ where } = {}) =>
+        Array.from(configs.values()).filter((row) =>
+          where?.itemType ? row.itemType === where.itemType : true
+        ),
+      upsert: async ({ where, create, update }) => {
+        const key = `${where.itemType_itemKey.itemType}:${where.itemType_itemKey.itemKey}`;
+        const existing = configs.get(key);
+        const now = new Date("2026-11-29T21:15:00.000Z");
+        const next = existing
+          ? { ...existing, ...update, updatedAt: now }
+          : { id: `cfg_${configs.size + 1}`, ...create, createdAt: now, updatedAt: now };
+        configs.set(key, next);
+        return next;
+      },
+    },
+    auditLog: {
+      create: async ({ data }) => {
+        auditLogs.push(data);
+        return data;
+      },
+    },
+  };
+
+  const configService = load("lib/services/installment-config.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "@/lib/checkout/installments": calc,
+    "@/lib/prisma": { prisma },
+    "@/sanity/lib/client": { client: { withConfig: () => ({ fetch: async () => null }) } },
+  });
+
+  const saved = await configService.saveInstallmentOfferConfig({
+    itemType: "pack",
+    itemKey: "pack",
+    enabled: true,
+    intervalDays: 30,
+    graceDays: 5,
+    options: [{ count: 3, amountCOP: 650000, amountUSD: 160, label: "3 cuotas mensuales" }],
+    actorId: "admin_1",
+    actorEmail: "admin@test.com",
+    itemTitle: "Pack de 8 Sesiones",
+  });
+
+  assert.equal(saved.config.enabled, true);
+  assert.equal(auditLogs.length, 1);
+  assert.equal(auditLogs[0].action, "installment_config_update");
+  assert.equal(auditLogs[0].entityId, "pack:pack");
+
+  const effective = await configService.getInstallmentOfferConfig("pack", "pack");
+  assert.equal(effective.enabled, true);
+  assert.equal(effective.options.length, 1);
+  assert.equal(effective.options[0].amountCOP, 650000);
+  assert.equal(effective.options[0].amountUSD, 160);
+});

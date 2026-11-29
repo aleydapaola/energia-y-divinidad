@@ -24,28 +24,6 @@ export async function quoteCatalogItem(input: {
     isFree?: boolean;
     price?: number;
     priceUSD?: number;
-    installments?: {
-      enabled?: boolean;
-      intervalDays?: number;
-      graceDays?: number;
-      options?: Array<{
-        count?: number;
-        amountCOP?: number;
-        amountUSD?: number;
-        label?: string;
-      }>;
-    };
-    packInstallments?: {
-      enabled?: boolean;
-      intervalDays?: number;
-      graceDays?: number;
-      options?: Array<{
-        count?: number;
-        amountCOP?: number;
-        amountUSD?: number;
-        label?: string;
-      }>;
-    };
     productType?: string;
     digitalDeliveryVersion?: number;
     privateDigitalFiles?: {
@@ -68,7 +46,7 @@ export async function quoteCatalogItem(input: {
     maxPerBooking?: number;
     capacity?: number;
     visibility?: string;
-  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},packInstallments{"enabled":coalesce(enabled,false),"intervalDays":coalesce(intervalDays,30),"graceDays":coalesce(graceDays,5),options[]{count,amountCOP,amountUSD,label}},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
+  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
   if (!doc || doc.visibility === "private") {
     throw new Error("Producto no disponible.");
   }
@@ -143,8 +121,16 @@ export async function quoteCatalogItem(input: {
     if (isFreeEvent) {
       throw new Error("Las cuotas no aplican a eventos gratuitos.");
     }
-    const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
-    const installmentConfig = productType === "pack" ? doc.packInstallments : doc.installments;
+    const [{ resolveSelectedInstallmentOption }, { getInstallmentOfferConfig }] = await Promise.all(
+      [import("@/lib/checkout/installments"), import("@/lib/services/installment-config")]
+    );
+    let itemKey = doc._id;
+    if (productType === "session") {
+      itemKey = "single";
+    } else if (productType === "pack") {
+      itemKey = "pack";
+    }
+    const installmentConfig = await getInstallmentOfferConfig(productType as PurchaseKind, itemKey);
     const selected = resolveSelectedInstallmentOption(
       installmentConfig,
       currency,

@@ -192,3 +192,173 @@ export function computePaidThroughDate(params: {
   const safePaid = Math.max(0, paidCount);
   return addDaysUtc(startedAt, safePaid * intervalDays);
 }
+
+export const INSTALLMENT_ITEM_TYPES = ["course", "session", "pack", "event", "product"] as const;
+export type InstallmentItemType = (typeof INSTALLMENT_ITEM_TYPES)[number];
+
+export interface NormalizedInstallmentOptionInput {
+  count: number;
+  amountCOP: number;
+  amountUSD: number;
+  label?: string;
+}
+
+export interface NormalizedInstallmentConfigInput {
+  itemType: InstallmentItemType;
+  itemKey: string;
+  enabled: boolean;
+  intervalDays: number;
+  graceDays: number;
+  options: NormalizedInstallmentOptionInput[];
+}
+
+export function suggestInstallmentAmount(
+  basePrice: number,
+  count: number,
+  currency: "COP" | "USD"
+): number {
+  if (!Number.isFinite(basePrice) || basePrice <= 0 || !Number.isInteger(count) || count < 2) {
+    return 0;
+  }
+  if (currency === "COP") {
+    return Math.ceil(basePrice / count);
+  }
+  return Math.ceil((basePrice / count) * 100) / 100;
+}
+
+export function validateInstallmentConfigInput(raw: {
+  itemType?: unknown;
+  itemKey?: unknown;
+  enabled?: unknown;
+  intervalDays?: unknown;
+  graceDays?: unknown;
+  options?: unknown;
+}): NormalizedInstallmentConfigInput {
+  const itemType = typeof raw.itemType === "string" ? raw.itemType.trim() : "";
+  if (!INSTALLMENT_ITEM_TYPES.includes(itemType as InstallmentItemType)) {
+    throw new Error("Tipo de producto/servicio inválido.");
+  }
+
+  const itemKey = typeof raw.itemKey === "string" ? raw.itemKey.trim() : "";
+  if (!itemKey || itemKey.length > 160) {
+    throw new Error("Identificador del producto/servicio inválido.");
+  }
+  if (itemType === "session" && itemKey !== "single") {
+    throw new Error("La clave para sesión individual debe ser 'single'.");
+  }
+  if (itemType === "pack" && itemKey !== "pack") {
+    throw new Error("La clave para pack de sesiones debe ser 'pack'.");
+  }
+
+  const enabled = Boolean(raw.enabled);
+  const rawInterval =
+    typeof raw.intervalDays === "number" ? raw.intervalDays : Number(raw.intervalDays);
+  const rawGrace = typeof raw.graceDays === "number" ? raw.graceDays : Number(raw.graceDays);
+  const intervalDays = normalizeIntervalDays(
+    Number.isFinite(rawInterval) ? rawInterval : DEFAULT_INTERVAL_DAYS
+  );
+  const graceDays = normalizeGraceDays(Number.isFinite(rawGrace) ? rawGrace : DEFAULT_GRACE_DAYS);
+
+  const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+  const seenCounts = new Set<number>();
+  const normalizedOptions: NormalizedInstallmentOptionInput[] = [];
+
+  for (const item of rawOptions) {
+    if (!item || typeof item !== "object") {
+      throw new Error("Formato de opción de cuotas inválido.");
+    }
+    const rec = item as Record<string, unknown>;
+    const count = typeof rec.count === "number" ? rec.count : Number(rec.count);
+    if (!Number.isInteger(count) || count < MIN_INSTALLMENTS || count > MAX_INSTALLMENTS) {
+      throw new Error(
+        `El número de cuotas debe ser un entero entre ${MIN_INSTALLMENTS} y ${MAX_INSTALLMENTS}.`
+      );
+    }
+    if (seenCounts.has(count)) {
+      throw new Error(`No puede haber opciones duplicadas con ${count} cuotas.`);
+    }
+    seenCounts.add(count);
+
+    const parsedCOP = rec.amountCOP === "" || rec.amountCOP == null ? 0 : Number(rec.amountCOP);
+    const parsedUSD = rec.amountUSD === "" || rec.amountUSD == null ? 0 : Number(rec.amountUSD);
+
+    if (!Number.isFinite(parsedCOP) || parsedCOP < 0) {
+      throw new Error(`Importe COP inválido para la opción de ${count} cuotas.`);
+    }
+    if (!Number.isFinite(parsedUSD) || parsedUSD < 0) {
+      throw new Error(`Importe USD inválido para la opción de ${count} cuotas.`);
+    }
+
+    const amountCOP = roundInstallmentMoney(parsedCOP, "COP");
+    const amountUSD = roundInstallmentMoney(parsedUSD, "USD");
+
+    if (amountCOP <= 0 && amountUSD <= 0) {
+      throw new Error(
+        `Define al menos un importe mayor a 0 (COP o USD) para la opción de ${count} cuotas.`
+      );
+    }
+
+    const rawLabel = typeof rec.label === "string" ? rec.label.trim() : "";
+    if (rawLabel.length > 60) {
+      throw new Error("La etiqueta de cuota no puede superar los 60 caracteres.");
+    }
+
+    normalizedOptions.push({
+      count,
+      amountCOP,
+      amountUSD,
+      ...(rawLabel ? { label: rawLabel } : {}),
+    });
+  }
+
+  if (enabled && normalizedOptions.length === 0) {
+    throw new Error("Añade al menos una opción de cuotas antes de activar el pago en cuotas.");
+  }
+
+  normalizedOptions.sort((a, b) => a.count - b.count);
+
+  return {
+    itemType: itemType as InstallmentItemType,
+    itemKey,
+    enabled,
+    intervalDays,
+    graceDays,
+    options: normalizedOptions,
+  };
+}
+
+export function computeInstallmentPriceWarning(
+  config: SanityInstallmentsConfig | null | undefined,
+  priceCOP: number,
+  priceUSD: number
+): string | null {
+  if (!config?.enabled || !Array.isArray(config.options) || config.options.length === 0) {
+    return null;
+  }
+
+  for (const option of config.options) {
+    const count = option?.count;
+    if (typeof count !== "number" || count < 2) {
+      continue;
+    }
+    const amountCOP = typeof option.amountCOP === "number" ? option.amountCOP : 0;
+    const amountUSD = typeof option.amountUSD === "number" ? option.amountUSD : 0;
+
+    if (
+      priceCOP > 0 &&
+      amountCOP > 0 &&
+      roundInstallmentMoney(amountCOP * count, "COP") < priceCOP
+    ) {
+      return "Alguna opción suma menos que el precio contado actual en COP. Revisa los importes.";
+    }
+    if (
+      priceUSD > 0 &&
+      amountUSD > 0 &&
+      roundInstallmentMoney(amountUSD * count, "USD") < priceUSD
+    ) {
+      return "Alguna opción suma menos que el precio contado actual en USD. Revisa los importes.";
+    }
+  }
+
+  return null;
+}

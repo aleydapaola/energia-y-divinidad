@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { auth } from "@/lib/auth";
+import { getInstallmentOfferConfig } from "@/lib/services/installment-config";
 import { sanityFetch } from "@/sanity/lib/fetch";
 import { COURSE_BY_SLUG_QUERY, COURSES_QUERY } from "@/sanity/lib/queries";
 
@@ -79,6 +80,8 @@ export default async function CoursePage({ params }: CoursePageProps) {
     notFound();
   }
 
+  const installments = await getInstallmentOfferConfig("course", course._id);
+
   // Calculate lesson count
   let lessonCount = 0;
   if (course.courseType === "simple" && course.simpleLesson) {
@@ -91,7 +94,7 @@ export default async function CoursePage({ params }: CoursePageProps) {
     <>
       <Header session={session} />
       <main className="min-h-screen bg-white">
-        <CourseDetailClient course={{ ...course, lessonCount }} />
+        <CourseDetailClient course={{ ...course, installments, lessonCount }} />
       </main>
       <Footer />
     </>

@@ -460,6 +460,25 @@ model Installment {
   @@map("installments")
 }
 
+// Configuración de cuotas por producto, formación, evento o sesión (gestionada desde /admin/installments)
+model InstallmentOfferConfig {
+  id           String   @id @default(cuid())
+  itemType     String   // "course" | "session" | "pack" | "event" | "product"
+  itemKey      String   // Sanity _id (para course/event/product) o "single" / "pack" para sesiones
+  enabled      Boolean  @default(false)
+  intervalDays Int      @default(30)
+  graceDays    Int      @default(5)
+  optionsJson  Json     @default("[]") // [{ count, amountCOP, amountUSD, label? }]
+  updatedBy    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([itemType, itemKey])
+  @@index([itemType, enabled])
+  @@map("installment_offer_configs")
+}
+
 // Pagos manuales (Nequi, Daviplata, Bancolombia)
 model ManualPayment {
   id      String @id @default(cuid())

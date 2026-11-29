@@ -1,16 +1,20 @@
 import { prisma } from "@/lib/prisma";
+import { listConfigurableCatalogItems } from "@/lib/services/installment-config";
 
-import { AdminInstallmentsClient } from "./AdminInstallmentsClient";
+import { AdminInstallmentsTabs } from "./AdminInstallmentsTabs";
 
 export default async function AdminInstallmentsPage() {
-  const plans = await prisma.installmentPlan.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: {
-      user: { select: { id: true, name: true, email: true, deletedAt: true } },
-      installments: { orderBy: { installmentNumber: "asc" } },
-    },
-  });
+  const [plans, catalogItems] = await Promise.all([
+    prisma.installmentPlan.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        user: { select: { id: true, name: true, email: true, deletedAt: true } },
+        installments: { orderBy: { installmentNumber: "asc" } },
+      },
+    }),
+    listConfigurableCatalogItems(),
+  ]);
 
   const serialized = plans.map((plan) => ({
     id: plan.id,
@@ -56,31 +60,16 @@ export default async function AdminInstallmentsPage() {
       <div>
         <h1 className="font-gazeta text-2xl sm:text-3xl text-[#654177]">Gestión de Cuotas</h1>
         <p className="text-sm sm:text-base text-gray-600 font-dm-sans mt-1">
-          Seguimiento de planes de pago en cuotas, confirmaciones manuales y bajas respetando el
-          período ya pagado
+          Configura cuotas por producto o formación y gestiona planes activos, confirmaciones y
+          bajas respetando el período pagado
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs sm:text-sm text-gray-500 font-dm-sans">Activos</p>
-          <p className="text-2xl font-semibold text-blue-600">{stats.active}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs sm:text-sm text-gray-500 font-dm-sans">Con Mora</p>
-          <p className="text-2xl font-semibold text-amber-600">{stats.pastDue}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs sm:text-sm text-gray-500 font-dm-sans">Completados</p>
-          <p className="text-2xl font-semibold text-green-600">{stats.completed}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs sm:text-sm text-gray-500 font-dm-sans">Dados de Baja</p>
-          <p className="text-2xl font-semibold text-gray-600">{stats.cancelled}</p>
-        </div>
-      </div>
-
-      <AdminInstallmentsClient initialPlans={serialized} />
+      <AdminInstallmentsTabs
+        initialPlans={serialized}
+        initialCatalogItems={catalogItems}
+        stats={stats}
+      />
     </div>
   );
 }

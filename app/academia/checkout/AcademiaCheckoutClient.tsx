@@ -21,7 +21,10 @@ import { DiscountCodeInput } from "@/components/cart";
 import { CheckoutHeader } from "@/components/checkout/CheckoutHeader";
 import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { PurchasePolicy } from "@/components/checkout/PurchasePolicy";
-import { getAvailableInstallmentOptions } from "@/lib/checkout/installments";
+import {
+  getAvailableInstallmentOptions,
+  type SanityInstallmentsConfig,
+} from "@/lib/checkout/installments";
 import { purchaseMethods } from "@/lib/purchase-methods";
 import { useCartStore, useCartSummary, formatPrice } from "@/lib/stores/cart-store";
 import { urlFor } from "@/sanity/lib/image";
@@ -37,7 +40,13 @@ interface PaymentOption {
   icon: React.ReactNode;
 }
 
-export function AcademiaCheckoutClient() {
+interface AcademiaCheckoutClientProps {
+  courseInstallmentConfigs?: Record<string, SanityInstallmentsConfig>;
+}
+
+export function AcademiaCheckoutClient({
+  courseInstallmentConfigs,
+}: AcademiaCheckoutClientProps = {}) {
   const { data: session, status } = useSession();
   const router = useRouter();
 
@@ -55,7 +64,14 @@ export function AcademiaCheckoutClient() {
   const [mounted, setMounted] = useState(false);
 
   const singleCourse = items.length === 1 ? items[0] : null;
-  const singleCourseInstallments = singleCourse?.installments ?? null;
+  let singleCourseInstallments: SanityInstallmentsConfig | null = null;
+  if (singleCourse) {
+    if (courseInstallmentConfigs && singleCourse.id in courseInstallmentConfigs) {
+      singleCourseInstallments = courseInstallmentConfigs[singleCourse.id];
+    } else {
+      singleCourseInstallments = singleCourse.installments ?? null;
+    }
+  }
   const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
   let singleBasePrice = 0;
   if (singleCourse) {

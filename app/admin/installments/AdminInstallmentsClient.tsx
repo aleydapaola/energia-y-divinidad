@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-interface AdminInstallmentItem {
+export interface AdminInstallmentItem {
   id: string;
   installmentNumber: number;
   amount: number;
@@ -16,7 +16,7 @@ interface AdminInstallmentItem {
   orderId: string | null;
 }
 
-interface AdminInstallmentPlan {
+export interface AdminInstallmentPlan {
   id: string;
   userId: string;
   userName: string | null;

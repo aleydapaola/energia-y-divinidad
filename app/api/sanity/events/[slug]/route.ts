@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withEventAvailability } from '@/lib/events/capacity'
 import { prisma } from '@/lib/prisma'
 import { getEventBySlug } from '@/lib/sanity/queries/events'
+import { getInstallmentOfferConfig } from '@/lib/services/installment-config'
 
 export async function GET(
   request: NextRequest,
@@ -19,8 +20,14 @@ export async function GET(
       )
     }
 
-    const [current] = await withEventAvailability(prisma, [event])
-    return NextResponse.json(current, { headers: { 'Cache-Control': 'no-store' } })
+    const [[current], installments] = await Promise.all([
+      withEventAvailability(prisma, [event]),
+      getInstallmentOfferConfig('event', event._id),
+    ])
+    return NextResponse.json(
+      { ...current, installments },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('Error fetching event:', error)
     return NextResponse.json(

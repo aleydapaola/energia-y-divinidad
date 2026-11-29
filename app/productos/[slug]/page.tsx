@@ -9,6 +9,7 @@ import { auth } from "@/lib/auth";
 import { activeProductEntitlement } from "@/lib/digital-products/drive-delivery";
 import { freeProductFiles } from "@/lib/digital-products/free-product";
 import { prisma } from "@/lib/prisma";
+import { getInstallmentOfferConfig } from "@/lib/services/installment-config";
 import { client } from "@/sanity/lib/client";
 import { pricingProjection } from "@/sanity/lib/projections";
 
@@ -23,7 +24,10 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
   if (!product) {
     notFound();
   }
-  const session = !product.isFree ? await auth() : null;
+  const [session, installments] = await Promise.all([
+    !product.isFree ? auth() : Promise.resolve(null),
+    !product.isFree ? getInstallmentOfferConfig("product", product._id) : Promise.resolve(null),
+  ]);
   const owned =
     session?.user?.id &&
     (await prisma.entitlement.findFirst({
@@ -36,7 +40,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
     slug,
     price: product.price,
     priceUSD: product.priceUSD,
-    installments: product.installments ?? null,
+    installments,
     driveDelivery: product.digitalDeliveryVersion === 2,
   };
   return (

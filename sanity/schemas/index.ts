@@ -1,7 +1,6 @@
 // Objetos reutilizables
 import privateProductFile from './objects/privateProductFile'
 import seo from './objects/seo'
-import installmentConfig from './objects/installmentConfig'
 import pricing from './objects/pricing'
 import membershipAccess from './objects/membershipAccess'
 import coverImage from './objects/coverImage'
@@ -32,7 +31,6 @@ export const schemaTypes = [
   // Objetos reutilizables (deben ir primero)
   privateProductFile,
   seo,
-  installmentConfig,
   pricing,
   membershipAccess,
   coverImage,
