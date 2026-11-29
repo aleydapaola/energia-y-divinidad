@@ -6,13 +6,8 @@ import { parseCampaignAlarm } from "../lib/campaign-alarm";
 
 const alarmKey = "alarm";
 
-function previewConfigured(env) {
-  if (
-    env.VERCEL_ENV !== "preview" ||
-    env.EMAIL_DELIVERY_MODE !== "preview" ||
-    !env.PREVIEW_EMAIL_RECIPIENT ||
-    !env.RESEND_API_KEY
-  ) {
+function previewDatabaseConfigured(env) {
+  if (env.VERCEL_ENV !== "preview" || env.EMAIL_DELIVERY_MODE !== "preview") {
     return false;
   }
   try {
@@ -23,23 +18,44 @@ function previewConfigured(env) {
   }
 }
 
+function previewConfigured(env) {
+  return Boolean(
+    env.PREVIEW_EMAIL_RECIPIENT && env.RESEND_API_KEY && previewDatabaseConfigured(env)
+  );
+}
+
+function authorized(request, token) {
+  if (typeof token !== "string" || token.length < 32) {
+    return false;
+  }
+  const provided = Buffer.from(request.headers.get("authorization") ?? "");
+  const expected = Buffer.from(`Bearer ${token}`);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
 const worker = {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== "/alarms") {
+    const path = new URL(request.url).pathname;
+    if (path === "/ready/database") {
+      if (request.method !== "GET") {
+        return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      }
+      if (!authorized(request, env.CAMPAIGN_DB_PROBE_TOKEN)) {
+        return new Response(null, { status: 401 });
+      }
+      if (!previewDatabaseConfigured(env)) {
+        return new Response(null, { status: 503 });
+      }
+      const id = env.CAMPAIGN_ALARM.idFromName("preview-db-readiness");
+      return env.CAMPAIGN_ALARM.get(id).fetch(new Request("https://internal/ready/database"));
+    }
+    if (path !== "/alarms") {
       return new Response(null, { status: 404 });
     }
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
-    const token = env.CAMPAIGN_SCHEDULER_TOKEN;
-    const provided = Buffer.from(request.headers.get("authorization") ?? "");
-    const expected = Buffer.from(`Bearer ${token}`);
-    if (
-      typeof token !== "string" ||
-      token.length < 32 ||
-      provided.length !== expected.length ||
-      !timingSafeEqual(provided, expected)
-    ) {
+    if (!authorized(request, env.CAMPAIGN_SCHEDULER_TOKEN)) {
       return new Response(null, { status: 401 });
     }
     if (!previewConfigured(env)) {
@@ -65,6 +81,40 @@ export class CampaignAlarmClock {
   }
 
   async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/ready/database" && request.method === "GET") {
+      if (!previewDatabaseConfigured(this.env)) {
+        return new Response(null, { status: 503 });
+      }
+      try {
+        const { prisma, withCampaignPrisma } = await import("./campaign-scheduler-prisma.mjs");
+        const ready = await withCampaignPrisma(this.env, () =>
+          prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+            const [result] = await tx.$queryRaw`
+              SELECT current_database() = 'neondb'
+                AND current_user = 'eyd_preview_campaign_worker'
+                AND current_setting('transaction_read_only') = 'on' AS ready
+            `;
+            return result?.ready === true;
+          })
+        );
+        return Response.json(
+          { ready },
+          {
+            status: ready ? 200 : 503,
+            headers: { "Cache-Control": "no-store" },
+          }
+        );
+      } catch (error) {
+        const code = /^P[0-9]{4}$/.test(error?.code) ? error.code : "UNKNOWN";
+        console.warn("No se pudo comprobar Neon Preview", code);
+        return new Response(null, { status: 503 });
+      }
+    }
+    if (path !== "/arm" || request.method !== "POST") {
+      return new Response(null, { status: 404 });
+    }
     const alarm = parseCampaignAlarm(await request.json());
     if (!alarm) {
       return new Response(null, { status: 400 });

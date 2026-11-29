@@ -1,7 +1,9 @@
 /* eslint-disable require-await -- Isolated campaign and alarm adapters. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 
+import { checkPreviewCampaignScheduler } from "../scripts/check-preview-campaign-scheduler.mjs";
 import { loadMembership as load } from "./helpers/membership-loader.mjs";
 
 test("only the configured Preview Worker can acknowledge campaign scheduling", async (t) => {
@@ -139,4 +141,119 @@ test("an alarm ignores stale revisions and rearms unfinished work at its next el
     ["cancelled", "campaign"],
     ["finish", "campaign", 2],
   ]);
+});
+
+test("build-time Preview scheduler probe verifies auth with {} and never blocks builds", async () => {
+  const workerUrl = "https://eyd-communications-preview-scheduler.contacto-a85.workers.dev";
+  const token = "synthetic-preview-probe-token-at-least-32-chars";
+  const previewEnv = {
+    VERCEL: "1",
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "preview",
+    CAMPAIGN_SCHEDULER_URL: workerUrl,
+    CAMPAIGN_SCHEDULER_TOKEN: token,
+  };
+  const logs = [];
+  const warnings = [];
+  let fetchCalls = 0;
+
+  assert.equal(
+    await checkPreviewCampaignScheduler(
+      { ...previewEnv, VERCEL_ENV: "production" },
+      {
+        fetchImpl: async () => {
+          fetchCalls++;
+          return new Response(null, { status: 400 });
+        },
+        log: (msg) => logs.push(msg),
+        warn: (msg) => warnings.push(msg),
+      }
+    ),
+    "skipped"
+  );
+  assert.equal(
+    await checkPreviewCampaignScheduler(
+      { ...previewEnv, CAMPAIGN_SCHEDULER_URL: "https://other.example.test" },
+      {
+        fetchImpl: async () => {
+          fetchCalls++;
+          return new Response(null, { status: 400 });
+        },
+        log: (msg) => logs.push(msg),
+        warn: (msg) => warnings.push(msg),
+      }
+    ),
+    "misconfigured"
+  );
+  assert.equal(fetchCalls, 0);
+
+  let nextResult = () => new Response(null, { status: 400 });
+  const fakeFetch = async (url, options) => {
+    fetchCalls++;
+    assert.equal(url.href, `${workerUrl}/alarms`);
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    assert.equal(options.headers["Content-Type"], "application/json");
+    assert.equal(options.body, "{}");
+    assert.equal(options.redirect, "error");
+    return nextResult();
+  };
+
+  assert.equal(
+    await checkPreviewCampaignScheduler(previewEnv, {
+      fetchImpl: fakeFetch,
+      log: (msg) => logs.push(msg),
+      warn: (msg) => warnings.push(msg),
+    }),
+    "verified"
+  );
+  nextResult = () => new Response(null, { status: 401 });
+  assert.equal(
+    await checkPreviewCampaignScheduler(previewEnv, {
+      fetchImpl: fakeFetch,
+      log: (msg) => logs.push(msg),
+      warn: (msg) => warnings.push(msg),
+    }),
+    "unexpected-status"
+  );
+  nextResult = () => {
+    throw new Error("timeout");
+  };
+  assert.equal(
+    await checkPreviewCampaignScheduler(previewEnv, {
+      fetchImpl: fakeFetch,
+      log: (msg) => logs.push(msg),
+      warn: (msg) => warnings.push(msg),
+    }),
+    "unreachable"
+  );
+
+  assert.equal(fetchCalls, 3);
+  assert.deepEqual(logs, [
+    "Preview scheduler probe: authentication verified. No alarm was registered.",
+  ]);
+  assert.deepEqual(warnings, [
+    "Preview scheduler probe: missing or unexpected configuration.",
+    "Preview scheduler probe: unexpected HTTP 401.",
+    "Preview scheduler probe: Worker could not be reached.",
+  ]);
+
+  const cliStderr = execFileSync(
+    process.execPath,
+    ["scripts/check-preview-campaign-scheduler.mjs"],
+    {
+      cwd: process.cwd(),
+      env: {
+        PATH: process.env.PATH,
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "preview",
+        CAMPAIGN_SCHEDULER_URL: "https://other.example.test",
+        CAMPAIGN_SCHEDULER_TOKEN: "short",
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
+  assert.equal(cliStderr, "");
 });
