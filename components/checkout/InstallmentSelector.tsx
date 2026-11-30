@@ -116,7 +116,7 @@ export function InstallmentSelector({
               Total financiado: {formatMoney(option.totalAmount, currency)} {currency}
               {option.surchargeAmount > 0
                 ? ` (+${formatMoney(option.surchargeAmount, currency)} / +${option.surchargePercent}%)`
-                : ""}
+                : " · Sin recargo"}
               · Cada {option.intervalDays} días.
             </p>
           </div>
