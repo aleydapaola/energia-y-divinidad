@@ -151,3 +151,54 @@ test("changed status cannot be overwritten by a stale move, and a pack parent ca
     /sesiones individuales/
   );
 });
+
+test("weekly schedule accepts single-digit hours like 8:00 from Sanity and normalizes slot times to HH:mm", () => {
+  const singleDigitConfig = {
+    ...config,
+    weeklySchedule: {
+      monday: [{ start: "8:00", end: "20:00" }],
+      tuesday: [{ start: " 8:00 ", end: " 20:00 " }],
+      wednesday: [{ start: "9:30", end: "11:00" }],
+    },
+  };
+
+  // 2099-10-26 is Monday, 2099-10-27 is Tuesday, 2099-10-28 is Wednesday
+  const monday = buildSessionSlots("2099-10-26", singleDigitConfig, [], { now });
+  assert.equal(monday.available, true);
+  assert.deepEqual(
+    monday.slots.map((s) => s.time),
+    ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]
+  );
+  assert.equal(monday.slots[0].label, "08:00 - 09:30");
+
+  const tuesday = buildSessionSlots("2099-10-27", singleDigitConfig, [], { now });
+  assert.equal(tuesday.available, true);
+  assert.equal(tuesday.slots[0].time, "08:00");
+
+  const wednesday = buildSessionSlots("2099-10-28", singleDigitConfig, [], { now });
+  assert.equal(wednesday.available, true);
+  assert.deepEqual(
+    wednesday.slots.map((s) => s.label),
+    ["09:30 - 11:00"]
+  );
+
+  for (const invalidRange of [
+    { start: "25:00", end: "20:00" },
+    { start: "8:60", end: "20:00" },
+    { start: "8:5", end: "20:00" },
+    { start: "008:00", end: "20:00" },
+    { start: "", end: "20:00" },
+    { start: "20:00", end: "8:00" },
+  ]) {
+    assert.throws(
+      () =>
+        buildSessionSlots(
+          "2099-10-26",
+          { ...config, weeklySchedule: { monday: [invalidRange] } },
+          [],
+          { now }
+        ),
+      /Franja de agenda inválida/
+    );
+  }
+});
