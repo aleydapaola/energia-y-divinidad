@@ -1,72 +1,89 @@
-import { createClient } from "@sanity/client";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { validCourseFilePath } from "@/lib/course-files";
-import { validProductId } from "@/lib/digital-products/files";
-import { productStorageConfig } from "@/lib/digital-products/storage";
+import {
+  authorizeCourseDriveEditor,
+  checkCourseDriveUpload,
+  courseDriveUploadStatus,
+  startCourseDriveUpload,
+  verifyCourseDriveUpload,
+} from "@/lib/course-drive";
+import { driveNoStore } from "@/lib/digital-products/drive-admin";
+import { connectedDrive } from "@/lib/digital-products/drive-api";
+import { driveConfig, DRIVE_MAX_BYTES } from "@/lib/digital-products/drive-config";
+import { prisma } from "@/lib/prisma";
 import { applyRateLimit } from "@/lib/rate-limit";
 
-const headers = { "Cache-Control": "private, no-store" };
+const input = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("start"),
+    documentId: z.string().min(1).max(150),
+    fileKey: z.string().min(1).max(100),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    filename: z.string().min(1).max(250),
+    contentType: z.string().min(1).max(150),
+    size: z.number().int().positive().max(DRIVE_MAX_BYTES),
+  }),
+  z.object({
+    action: z.enum(["status", "finalize", "check"]),
+    documentId: z.string().min(1).max(150),
+    id: z.string().uuid(),
+  }),
+]);
+
 export async function POST(request: Request) {
-  const limited = applyRateLimit(request, { maxRequests: 30, windowMs: 60000 });
+  const limited = applyRateLimit(request, { maxRequests: 90, windowMs: 60_000 });
   if (limited) {
     return limited;
   }
   try {
-    const config = productStorageConfig();
-    const result = await handleUpload({
-      token: config.token,
+    const body = input.parse(await request.json());
+    const { documentId, origin } = await authorizeCourseDriveEditor(
       request,
-      body: (await request.json()) as HandleUploadBody,
-      onBeforeGenerateToken: async (pathname, payload) => {
-        const authorization = request.headers.get("authorization") || "";
-        const { documentId } = JSON.parse(payload || "{}");
-        if (!authorization.startsWith("Bearer ") || !validProductId(documentId)) {
-          throw new Error("Sesión de edición requerida");
-        }
-        const id = documentId.replace(/^drafts\./, "");
-        if (!validCourseFilePath(pathname, config.dataset, id) || pathname.length > 500) {
-          throw new Error("Ruta no válida");
-        }
-        const editor = createClient({
-          projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
-          dataset: config.dataset,
-          apiVersion: "2024-01-01",
-          useCdn: false,
-          token: authorization.slice(7),
-          perspective: "raw",
-        });
-        const draftId = `drafts.${id}`;
-        const draft = await editor.getDocument<{ _id: string; _type: string }>(draftId);
-        if (!draft || !["course", "courseLesson"].includes(draft._type)) {
-          throw new Error("Guarda primero el borrador de la formación o lección");
-        }
-        // Sanity enforces write permission, a read-only token cannot authorize uploads.
-        await editor.patch(draftId).setIfMissing({ privateFilesVersion: 1 }).commit();
-        return {
-          maximumSizeInBytes: config.maximumSizeInBytes,
-          validUntil: Date.now() + 7200000,
-          addRandomSuffix: true,
-          allowOverwrite: false,
-        };
-      },
-    });
-    return NextResponse.json(result, { headers });
+      body.documentId,
+      body.action === "check"
+    );
+    let result;
+    if (body.action === "start") {
+      result = await startCourseDriveUpload(documentId, origin, body);
+    } else if (body.action === "status") {
+      result = await courseDriveUploadStatus(body.id, documentId);
+    } else if (body.action === "check") {
+      result = await checkCourseDriveUpload(body.id, documentId, await connectedDrive());
+    } else {
+      result = await verifyCourseDriveUpload(body.id, documentId, await connectedDrive());
+    }
+    return NextResponse.json(result, { headers: driveNoStore });
   } catch {
     return NextResponse.json(
-      { error: "No se pudo autorizar la carga privada." },
-      { status: 403, headers }
+      {
+        error:
+          "No se pudo completar la carga privada en Google Drive. Revisa la conexión Drive, tu permiso de edición y vuelve a intentarlo.",
+      },
+      { status: 403, headers: driveNoStore }
     );
   }
 }
-export function GET() {
+
+export async function GET() {
   try {
+    const config = driveConfig();
+    const connection = await prisma.productDriveConnection.findUnique({
+      where: { environment: config.environment },
+      select: { ownerEmail: true },
+    });
     return NextResponse.json(
-      { ready: true, maximumSizeInBytes: productStorageConfig().maximumSizeInBytes },
-      { headers }
+      {
+        ready: connection?.ownerEmail === config.ownerEmail,
+        maximumSizeInBytes: DRIVE_MAX_BYTES,
+        storage: "google-drive",
+      },
+      { headers: driveNoStore }
     );
   } catch {
-    return NextResponse.json({ ready: false }, { status: 503, headers });
+    return NextResponse.json(
+      { ready: false, maximumSizeInBytes: DRIVE_MAX_BYTES, storage: "google-drive" },
+      { status: 503, headers: driveNoStore }
+    );
   }
 }

@@ -6,8 +6,14 @@ export const DRIVE_MAX_BYTES = 50_000_000;
 export function driveEnvironment(): "preview" | "production" {
   const production = process.env.VERCEL_ENV === "production";
   const dataset = process.env.NEXT_PUBLIC_SANITY_DATASET;
-  if (process.env.NEXT_PUBLIC_SANITY_PROJECT_ID !== "81jpalr2" ||
-      (production ? dataset !== "production" : dataset !== "preview" || process.env.PREVIEW_SANITY_DATASET !== "preview")) {
+  const projectId = process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || "";
+  if (
+    production
+      ? projectId !== "81jpalr2" || dataset !== "production"
+      : !["81jpalr2", "cuokjftc"].includes(projectId) ||
+        dataset !== "preview" ||
+        process.env.PREVIEW_SANITY_DATASET !== "preview"
+  ) {
     throw new Error("Drive requiere el entorno Sanity aislado de Energía y Divinidad.");
   }
   return production ? "production" : "preview";

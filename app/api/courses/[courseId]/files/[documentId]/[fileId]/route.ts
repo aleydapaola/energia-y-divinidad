@@ -1,10 +1,9 @@
-import { get } from "@vercel/blob";
-
 import { auth } from "@/lib/auth";
-import { canAccessLesson } from "@/lib/course-access";
-import { findCourseFile, validCourseFilePath } from "@/lib/course-files";
-import { attachmentHeader, validProductId } from "@/lib/digital-products/files";
-import { productStorageConfig } from "@/lib/digital-products/storage";
+import { canAccessLesson, type CourseWithDrip, type LessonWithDrip } from "@/lib/course-access";
+import { streamCourseDriveFile } from "@/lib/course-drive";
+import { findCourseFile, resolveCourseDriveRef } from "@/lib/course-files";
+import { driveEnvironment } from "@/lib/digital-products/drive-config";
+import { validProductId } from "@/lib/digital-products/files";
 import { prisma } from "@/lib/prisma";
 import { canViewPrivateCourse } from "@/lib/services/course-invitations";
 import { client } from "@/sanity/lib/client";
@@ -16,11 +15,12 @@ const headers = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Resource-Policy": "same-origin",
   "Content-Security-Policy": "sandbox",
 };
 const unavailable = () => new Response("Archivo no disponible", { status: 404, headers });
 
-export async function GET(
+async function handle(
   request: Request,
   context: { params: Promise<{ courseId: string; documentId: string; fileId: string }> }
 ) {
@@ -56,15 +56,27 @@ export async function GET(
       if (!user) {
         return unavailable();
       }
-      const course = await source.fetch<any>(
+      const course = await source.fetch<
+        (CourseWithDrip & {
+          courseType?: string;
+          simpleLesson?: LessonWithDrip & { published?: boolean };
+          modules?: Array<{
+            unlockDate?: string | null;
+            lessons?: Array<LessonWithDrip & { published?: boolean }>;
+          }>;
+        }) | null
+      >(
         COURSE_BY_SLUG_QUERY,
         { slug: head.slug },
         { cache: "no-store" }
       );
+      if (!course) {
+        return unavailable();
+      }
       const modules =
-        course?.courseType === "simple"
-          ? [{ lessons: [course.simpleLesson] }]
-          : course?.modules || [];
+        course.courseType === "simple"
+          ? [{ unlockDate: undefined, lessons: course.simpleLesson ? [course.simpleLesson] : [] }]
+          : course.modules || [];
       let found = false;
       let index = 0;
       for (const courseModule of modules) {
@@ -94,43 +106,31 @@ export async function GET(
       { cache: "no-store" }
     );
     const file = findCourseFile(document, fileId);
-    const config = productStorageConfig();
-    if (!file || !validCourseFilePath(file.pathname, config.dataset, documentId)) {
+    const dataset = driveEnvironment();
+    const internalFileRef = file ? resolveCourseDriveRef(file, dataset, documentId) : null;
+    if (!file || !internalFileRef) {
       return unavailable();
     }
-    const range = request.headers.get("range");
-    if (range && !/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range)) {
-      return new Response("Rango no válido", { status: 416, headers });
-    }
-    const blob = await get(file.pathname, {
-      access: "private",
-      token: config.token,
-      useCache: false,
-      ...(range ? { headers: { Range: range } } : {}),
-    });
-    if (!blob || blob.statusCode !== 200) {
-      return unavailable();
-    }
-    const type = blob.blob.contentType.split(";")[0];
-    const inline =
-      /^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|mp4|ogg|wav|x-wav)|video\/(mp4|webm|ogg)|application\/pdf)$/.test(
-        type
-      );
-    const contentRange = blob.headers.get("content-range");
-    return new Response(blob.stream, {
-      status: contentRange ? 206 : 200,
-      headers: {
-        ...headers,
-        ...(contentRange ? { "Content-Range": contentRange } : {}),
-        "Accept-Ranges": "bytes",
-        "Content-Type": inline ? type : "application/octet-stream",
-        "Content-Disposition": inline
-          ? "inline"
-          : attachmentHeader(file.originalFilename || "archivo"),
-        "Content-Length": String(blob.blob.size),
-      },
+    return await streamCourseDriveFile(request, {
+      documentId,
+      internalFileRef,
+      originalFilename: file.originalFilename,
     });
   } catch {
     return new Response("Archivo temporalmente no disponible", { status: 503, headers });
   }
+}
+
+export function GET(
+  request: Request,
+  context: { params: Promise<{ courseId: string; documentId: string; fileId: string }> }
+) {
+  return handle(request, context);
+}
+
+export function HEAD(
+  request: Request,
+  context: { params: Promise<{ courseId: string; documentId: string; fileId: string }> }
+) {
+  return handle(request, context);
 }

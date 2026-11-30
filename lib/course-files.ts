@@ -2,24 +2,54 @@
 export type CoursePrivateFile = {
   _type: "coursePrivateFile";
   fileId: string;
+  internalFileRef?: string;
   pathname: string;
   originalFilename?: string;
   contentType?: string;
+  size?: number;
 };
-export function courseFilePrefix(dataset: string, documentId: string) {
-  return `academy/${dataset}/${documentId.replace(/^drafts\./, "")}/`;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function courseDriveKey(documentId: string) {
+  return `course:${documentId.replace(/^drafts\./, "")}`;
 }
+
+export function courseFilePrefix(dataset: string, documentId: string) {
+  return `drive:${dataset}/${documentId.replace(/^drafts\./, "")}/`;
+}
+
+export function courseDrivePath(dataset: string, documentId: string, internalFileRef: string) {
+  return `${courseFilePrefix(dataset, documentId)}${internalFileRef}`;
+}
+
 export function validCourseFilePath(pathname: string, dataset: string, documentId: string) {
   try {
     const decoded = decodeURIComponent(pathname);
-    return (
-      decoded.startsWith(courseFilePrefix(dataset, documentId)) &&
-      !decoded.includes("..") &&
-      !/[\\\u0000-\u001f\u007f]/.test(decoded)
-    );
+    const prefix = courseFilePrefix(dataset, documentId);
+    if (
+      !decoded.startsWith(prefix) ||
+      decoded.includes("..") ||
+      /[\\\u0000-\u001f\u007f]/.test(decoded)
+    ) {
+      return false;
+    }
+    const suffix = decoded.slice(prefix.length);
+    return UUID_RE.test(suffix);
   } catch {
     return false;
   }
+}
+
+export function resolveCourseDriveRef(file: CoursePrivateFile, dataset: string, documentId: string): string | null {
+  if (!validCourseFilePath(file.pathname, dataset, documentId)) {
+    return null;
+  }
+  const refFromPath = file.pathname.slice(courseFilePrefix(dataset, documentId).length);
+  if (file.internalFileRef && file.internalFileRef !== refFromPath) {
+    return null;
+  }
+  return UUID_RE.test(refFromPath) ? refFromPath : null;
 }
 export function courseFileUrl(courseId: string, documentId: string, fileId: string) {
   return `/api/courses/${encodeURIComponent(courseId)}/files/${encodeURIComponent(documentId)}/${encodeURIComponent(fileId)}`;
