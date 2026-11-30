@@ -216,3 +216,5 @@ Resultado final de pruebas del checkpoint: 417/417 pruebas correctas, lint dirig
 Revisión adicional de F0.2.3/F2.1: la verificación pública de certificados revelaba el título de la formación y el alumno. Ahora verifica visibilidad actual sin caché; para formación privada solo devuelve datos a titular activo o administrador. La verificación pública de certificados de formaciones públicas se mantiene. Dos pruebas de regresión correctas; API sin caché compartida y página no indexable. No se modifican certificados emitidos ni progreso.
 
 Build local de medios finalizado con salida 0. La protección posterior de certificados tiene dos tests y typecheck correctos; su build definitivo se comprobará en el candidato Preview. Pendientes configuración Sanity, cargas reales, QA autenticada y sandbox. No se ha recibido credencial y no se cambia el dataset público.
+
+Código de medios guardado en 3b9740d9. Lint final sin errores tras corregir dos símbolos ya sin uso en los archivos de certificados y la separación de imports del nuevo test. Base y cambios permanecen en la rama de trabajo, sin tocar main. Esta comprobación sustituye el estado «lint en curso» anterior.

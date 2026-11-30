@@ -95,7 +95,7 @@ const COURSE_FOR_CERTIFICATE_QUERY = `*[_type == "course" && _id == $id][0] {
   requiresFinalQuizToComplete
 }`
 
-const CERTIFICATE_TEMPLATE_QUERY = `*[_type == "certificate" && _id == $id][0] {
+const _CERTIFICATE_TEMPLATE_QUERY = `*[_type == "certificate" && _id == $id][0] {
   _id,
   title,
   certificateTitle,

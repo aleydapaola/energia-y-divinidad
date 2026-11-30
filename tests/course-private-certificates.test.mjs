@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { loadMembership as load } from "./helpers/membership-loader.mjs";
 function fixture(visibility) {
   const { verifyCertificate } = load("lib/certificates.ts", {
