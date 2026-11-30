@@ -33,10 +33,7 @@ interface SessionDetails {
   duration: number;
   deliveryMethod: string;
   availableDays: string;
-  price: number;
-  priceUSD: number;
-  priceEUR: number;
-  formattedPrice: string;
+  prices: string;
 }
 
 interface SesionesPageClientProps {
@@ -78,15 +75,15 @@ export function SesionesPageClient({
     <>
       <div className="min-h-screen bg-gradient-to-b from-[#f8f0f5] to-white">
         {/* Hero Section */}
-        <section className="py-16 sm:py-20">
+        <section className="py-9 sm:py-14">
           <div className="container mx-auto px-4">
             <div className="max-w-3xl mx-auto text-center">
               <h1 className="font-gazeta text-4xl sm:text-5xl lg:text-6xl text-[#4b316c] mb-6">
                 Sesiones Individuales
               </h1>
               <p className="font-dm-sans text-[#654177]/80 text-lg leading-relaxed max-w-2xl mx-auto">
-                Un espacio sagrado de acompanamiento personalizado donde juntas exploramos lo que
-                necesitas en este momento de tu camino. Cada sesion es unica y se adapta a ti.
+                Un espacio sagrado de acompañamiento personalizado donde juntas exploramos lo que
+                necesitas en este momento de tu camino. Cada sesión es única y se adapta a ti.
               </p>
             </div>
           </div>
@@ -95,106 +92,32 @@ export function SesionesPageClient({
         {/* Main Content - Calendar and Info */}
         <section className="pb-16 sm:pb-20">
           <div className="container mx-auto px-4">
+            <div className="mx-auto mb-6 max-w-6xl rounded-2xl border border-[#8A4BAF]/15 bg-white p-5">
+              <h2 className="font-gazeta text-xl text-[#654177]">Detalles de la sesión</h2>
+              <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-700">
+                <li className="flex items-center gap-2">
+                  <Clock aria-hidden="true" className="h-4 w-4 text-[#654177]" />
+                  {sessionDetails.duration} minutos
+                </li>
+                <li className="flex items-center gap-2">
+                  <Video aria-hidden="true" className="h-4 w-4 text-[#654177]" />
+                  {sessionDetails.deliveryMethod}
+                </li>
+                <li className="flex items-center gap-2">
+                  <Calendar aria-hidden="true" className="h-4 w-4 text-[#654177]" />
+                  {sessionDetails.availableDays}
+                </li>
+              </ul>
+              <p className="mt-3 font-semibold text-[#654177]">
+                {sessionDetails.prices || "Precio disponible en el siguiente paso"}
+              </p>
+            </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12 max-w-6xl mx-auto">
-              {/* Left Column - Session Info */}
-              <div className="space-y-6 sm:space-y-8">
-                {/* What to Expect */}
-                <div className="bg-white rounded-2xl p-6 md:p-8 shadow-lg border border-[#8A4BAF]/10">
-                  <h2 className="font-gazeta text-2xl text-[#8A4BAF] mb-6">Que puedes esperar?</h2>
-
-                  <div className="space-y-4">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
-                        <Heart className="w-5 h-5 text-[#8A4BAF]" />
-                      </div>
-                      <div>
-                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
-                          Escucha Profunda
-                        </h3>
-                        <p className="font-dm-sans text-sm text-gray-600">
-                          Un espacio seguro donde ser escuchada sin juicios, con presencia amorosa.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
-                        <Sparkles className="w-5 h-5 text-[#8A4BAF]" />
-                      </div>
-                      <div>
-                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
-                          Sanacion Energetica
-                        </h3>
-                        <p className="font-dm-sans text-sm text-gray-600">
-                          Trabajo con tu campo energetico para liberar bloqueos y restaurar el flujo
-                          vital.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
-                        <MessageCircle className="w-5 h-5 text-[#8A4BAF]" />
-                      </div>
-                      <div>
-                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
-                          Mensajes Canalizados
-                        </h3>
-                        <p className="font-dm-sans text-sm text-gray-600">
-                          Recibe guia y claridad a traves de mensajes de tus guias espirituales.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Session Details - DINAMICO DESDE SANITY */}
-                <div className="bg-white rounded-2xl p-6 md:p-8 shadow-lg border border-[#8A4BAF]/10">
-                  <h2 className="font-gazeta text-2xl text-[#8A4BAF] mb-6 italic">
-                    Detalles de la Sesion
-                  </h2>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <Clock className="w-5 h-5 text-[#8A4BAF]" />
-                      <span className="font-dm-sans text-gray-700">
-                        Duracion: {sessionDetails.duration} minutos
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <Video className="w-5 h-5 text-[#8A4BAF]" />
-                      <span className="font-dm-sans text-gray-700">
-                        Modalidad: {sessionDetails.deliveryMethod}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <Calendar className="w-5 h-5 text-[#8A4BAF]" />
-                      <span className="font-dm-sans text-gray-700">
-                        {sessionDetails.availableDays}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 pt-6 border-t border-gray-100">
-                    <div className="flex items-baseline gap-2 mb-2">
-                      <span className="font-gazeta text-3xl text-[#8A4BAF]">
-                        ${sessionDetails.formattedPrice} COP
-                      </span>
-                    </div>
-                    <p className="font-dm-sans text-sm text-gray-500">
-                      ${sessionDetails.priceUSD} USD | {sessionDetails.priceEUR} EUR
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column - Calendar */}
-              <div className="lg:sticky lg:top-8 lg:self-start order-first lg:order-last">
+              {/* Booking calendar */}
+              <div className="lg:self-start">
                 <div className="mb-4 sm:mb-6">
                   <h2 className="font-gazeta text-2xl sm:text-3xl md:text-4xl lg:text-5xl text-[#8A4BAF] mb-2 sm:mb-3">
-                    Agenda tu Sesion
+                    Agenda tu sesión
                   </h2>
                   <p className="font-dm-sans text-gray-600">
                     Selecciona la fecha y hora que mejor te funcione
@@ -202,7 +125,7 @@ export function SesionesPageClient({
                 </div>
 
                 <BookingCalendar
-                  session={session as any}
+                  session={session}
                   selectedDate={selectedDate}
                   selectedTime={selectedTime}
                   onDateChange={setSelectedDate}
@@ -221,13 +144,65 @@ export function SesionesPageClient({
                       onClick={() => handlePaymentClick("single")}
                       className="w-full bg-[#4944a4] text-white py-4 rounded-xl font-dm-sans font-semibold text-lg hover:bg-[#3d3a8a] transition-colors shadow-lg"
                     >
-                      Continuar con el Pago
+                      Continuar al pago
                     </button>
                     <p className="text-center text-sm text-gray-500 mt-3 font-dm-sans">
-                      Recibiras confirmacion por email
+                      Elige el método de pago en el siguiente paso para ver el importe y la moneda.
                     </p>
                   </div>
                 )}
+              </div>
+              {/* What to expect */}
+              <div className="space-y-6 sm:space-y-8">
+                {/* What to Expect */}
+                <div className="bg-white rounded-2xl p-6 md:p-8 shadow-lg border border-[#8A4BAF]/10">
+                  <h2 className="font-gazeta text-2xl text-[#8A4BAF] mb-6">¿Qué puedes esperar?</h2>
+
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-4">
+                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
+                        <Heart className="w-5 h-5 text-[#8A4BAF]" />
+                      </div>
+                      <div>
+                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
+                          Escucha profunda
+                        </h3>
+                        <p className="font-dm-sans text-sm text-gray-600">
+                          Un espacio seguro donde ser escuchada sin juicios, con presencia amorosa.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-4">
+                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
+                        <Sparkles className="w-5 h-5 text-[#8A4BAF]" />
+                      </div>
+                      <div>
+                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
+                          Sanación energética
+                        </h3>
+                        <p className="font-dm-sans text-sm text-gray-600">
+                          Trabajo con tu campo energetico para liberar bloqueos y restaurar el flujo
+                          vital.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-4">
+                      <div className="w-10 h-10 bg-[#8A4BAF]/10 rounded-full flex items-center justify-center flex-shrink-0">
+                        <MessageCircle className="w-5 h-5 text-[#8A4BAF]" />
+                      </div>
+                      <div>
+                        <h3 className="font-gazeta text-lg text-[#654177] mb-1">
+                          Mensajes canalizados
+                        </h3>
+                        <p className="font-dm-sans text-sm text-gray-600">
+                          Recibe guía y claridad a través de mensajes de tus guías espirituales.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -238,7 +213,7 @@ export function SesionesPageClient({
           <div className="container mx-auto px-4">
             <div className="max-w-4xl mx-auto">
               <h2 className="font-gazeta text-3xl sm:text-4xl md:text-5xl text-[#8A4BAF] mb-12 text-center">
-                Como Funciona
+                Cómo funciona
               </h2>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -246,7 +221,7 @@ export function SesionesPageClient({
                   <div className="w-16 h-16 bg-[#8A4BAF] text-white rounded-full flex items-center justify-center text-2xl font-gazeta mx-auto mb-4">
                     1
                   </div>
-                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Elige tu Horario</h3>
+                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Elige tu horario</h3>
                   <p className="font-dm-sans text-gray-600 leading-relaxed">
                     Usa el calendario para seleccionar la fecha y hora que mejor te funcione.
                   </p>
@@ -256,9 +231,10 @@ export function SesionesPageClient({
                   <div className="w-16 h-16 bg-[#8A4BAF] text-white rounded-full flex items-center justify-center text-2xl font-gazeta mx-auto mb-4">
                     2
                   </div>
-                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Realiza el Pago</h3>
+                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Realiza el pago</h3>
                   <p className="font-dm-sans text-gray-600 leading-relaxed">
-                    Completa tu reserva de forma segura. Recibiras confirmacion inmediata.
+                    Si pagas por PayPal, la reserva se confirma al completarse el pago. Con Bre-B o
+                    Global66, primero verificamos la transferencia.
                   </p>
                 </div>
 
@@ -266,9 +242,10 @@ export function SesionesPageClient({
                   <div className="w-16 h-16 bg-[#8A4BAF] text-white rounded-full flex items-center justify-center text-2xl font-gazeta mx-auto mb-4">
                     3
                   </div>
-                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Conectate y Recibe</h3>
+                  <h3 className="font-gazeta text-xl text-[#654177] mb-3">Conéctate y recibe</h3>
                   <p className="font-dm-sans text-gray-600 leading-relaxed">
-                    Recibiras el enlace de Zoom y una guia de preparacion por email.
+                    Cuando tu reserva esté confirmada, recibirás por correo el enlace de Zoom y las
+                    indicaciones para prepararte.
                   </p>
                 </div>
               </div>
@@ -287,7 +264,7 @@ export function SesionesPageClient({
               <div className="space-y-4">
                 <details className="bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
-                    <span>Como son las sesiones online?</span>
+                    <span>¿Cómo son las sesiones en línea?</span>
                     <svg
                       className="w-5 h-5 text-[#8A4BAF] transition-transform group-open:rotate-180"
                       fill="none"
@@ -303,15 +280,15 @@ export function SesionesPageClient({
                     </svg>
                   </summary>
                   <p className="mt-4 font-dm-sans text-gray-600 leading-relaxed">
-                    Las sesiones online se realizan a traves de videollamada (Zoom). Recibiras el
-                    enlace por email antes de la sesion. Solo necesitas una conexion a internet
+                    Las sesiones online se realizan a través de videollamada (Zoom). Recibiras el
+                    enlace por email antes de la sesión. Solo necesitas una conexión a internet
                     estable y un espacio tranquilo donde puedas relajarte.
                   </p>
                 </details>
 
                 <details className="bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
-                    <span>Puedo cancelar o reprogramar mi sesion?</span>
+                    <span>¿Puedo cancelar o reprogramar mi sesión?</span>
                     <svg
                       className="w-5 h-5 text-[#8A4BAF] transition-transform group-open:rotate-180"
                       fill="none"
@@ -333,7 +310,7 @@ export function SesionesPageClient({
 
                 <details className="bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
-                    <span>Como me preparo para la sesion?</span>
+                    <span>¿Cómo me preparo para la sesión?</span>
                     <svg
                       className="w-5 h-5 text-[#8A4BAF] transition-transform group-open:rotate-180"
                       fill="none"
@@ -349,14 +326,14 @@ export function SesionesPageClient({
                     </svg>
                   </summary>
                   <p className="mt-4 font-dm-sans text-gray-600 leading-relaxed">
-                    Ven con mente abierta y corazon receptivo. Busca un espacio comodo y tranquilo.
-                    Te enviare instrucciones mas especificas por email despues de tu reserva.
+                    Ven con mente abierta y corazón receptivo. Busca un espacio cómodo y tranquilo.
+                    Te enviaré instrucciones más específicas por email después de tu reserva.
                   </p>
                 </details>
 
                 <details className="bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
-                    <span>Las sesiones quedan grabadas?</span>
+                    <span>¿Las sesiones quedan grabadas?</span>
                     <svg
                       className="w-5 h-5 text-[#8A4BAF] transition-transform group-open:rotate-180"
                       fill="none"
@@ -372,14 +349,14 @@ export function SesionesPageClient({
                     </svg>
                   </summary>
                   <p className="mt-4 font-dm-sans text-gray-600 leading-relaxed">
-                    Si, con tu autorizacion puedo grabarte la sesion para que puedas revisarla
-                    despues. La grabacion es confidencial y solo tu tendras acceso a ella.
+                    Sí, con tu autorización puedo grabar la sesión para que puedas revisarla
+                    después. La grabación es confidencial y solo tú tendrás acceso a ella.
                   </p>
                 </details>
 
                 <details className="bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
-                    <span>Que incluye el pack de 8 sesiones?</span>
+                    <span>¿Qué incluye el pack de 8 sesiones?</span>
                     <svg
                       className="w-5 h-5 text-[#8A4BAF] transition-transform group-open:rotate-180"
                       fill="none"
@@ -396,8 +373,8 @@ export function SesionesPageClient({
                   </summary>
                   <p className="mt-4 font-dm-sans text-gray-600 leading-relaxed">
                     El pack incluye 8 sesiones individuales de {sessionDetails.duration} minutos
-                    (pagas 7, la octava es gratis). Al comprar recibiras un codigo unico que te
-                    permite reservar cada sesion cuando quieras. El codigo tiene validez de 1 ano
+                    (pagas 7, la octava es gratis). Al comprar recibirás un código único que te
+                    permite reservar cada sesión cuando quieras. El código tiene validez de 1 año
                     desde la compra.
                   </p>
                 </details>

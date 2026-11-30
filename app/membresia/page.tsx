@@ -14,7 +14,8 @@ import type { MembershipTier } from "@/types/membership";
 export default function MembresiaPage() {
   const { data: session, status } = useSession();
   const [tiers, setTiers] = useState<MembershipTier[]>([]);
-  const [loadingTiers, setLoadingTiers] = useState(true);
+  const [plansState, setPlansState] = useState<"loading" | "ready" | "error">("loading");
+  const [plansAttempt, setPlansAttempt] = useState(0);
 
   // Verificar si el usuario viene a cambiar de plan (desde configuración)
   const [currentSubscription, setCurrentSubscription] = useState<{
@@ -52,28 +53,44 @@ export default function MembresiaPage() {
   }, [session?.user?.id]);
 
   useEffect(() => {
-    // Cargar tiers desde Sanity
+    const controller = new AbortController();
+
     async function fetchTiers() {
       try {
-        const response = await fetch("/api/sanity/membership-tiers");
-        if (response.ok) {
-          const data = await response.json();
-          setTiers(data);
+        const response = await fetch("/api/sanity/membership-tiers", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error("No se pudieron cargar los planes");
         }
-      } catch (error) {
-        console.error("Error fetching tiers:", error);
-      } finally {
-        setLoadingTiers(false);
+        const data: MembershipTier[] = await response.json();
+        if (!Array.isArray(data)) {
+          throw new Error("Respuesta de planes inválida");
+        }
+        if (!controller.signal.aborted) {
+          setTiers(data);
+          setPlansState("ready");
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setPlansState("error");
+        }
       }
     }
 
-    fetchTiers();
-  }, []);
+    void fetchTiers();
+    return () => controller.abort();
+  }, [plansAttempt]);
 
   return (
     <>
-      <Header session={session} />
-      <div className="min-h-screen bg-[#f8f0f5] font-dm-sans">
+      <Header session={session} showSkipLink />
+      <main
+        id="contenido-principal"
+        tabIndex={-1}
+        className="min-h-screen bg-[#f8f0f5] font-dm-sans"
+      >
         {/* Banner informativo para usuarios no autenticados */}
         {status === "unauthenticated" && (
           <div className="bg-gradient-to-r from-[#8A4BAF] to-[#654177] text-white py-4 px-6">
@@ -192,31 +209,52 @@ export default function MembresiaPage() {
         </section>
 
         {/* Pricing Section */}
-        <section className="py-16 px-6 bg-[#eef1fa]">
+        <section id="planes" aria-labelledby="titulo-planes" className="py-16 px-6 bg-[#eef1fa]">
           <div className="max-w-6xl mx-auto">
-            <h2 className="font-gazeta text-3xl sm:text-4xl md:text-5xl text-[#8A4BAF] mb-4 text-center">
-              Membresías Disponibles
+            <h2
+              id="titulo-planes"
+              className="font-gazeta text-3xl sm:text-4xl md:text-5xl text-[#8A4BAF] mb-4 text-center"
+            >
+              Planes de membresía
             </h2>
-            <p className="text-center text-[#654177]/70 mb-12 max-w-2xl mx-auto">
-              Todos los planes incluyen acceso inmediato y puedes cancelar cuando quieras.
-            </p>
-
-            {loadingTiers ? (
-              <div className="flex justify-center py-12">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#8A4BAF]" />
+            {plansState === "loading" && (
+              <p role="status" className="py-8 text-center text-[#654177]">
+                Cargando planes…
+              </p>
+            )}
+            {plansState === "error" && (
+              <div className="py-8 text-center text-[#654177]">
+                <p role="alert">No pudimos cargar los planes en este momento.</p>
+                <button
+                  type="button"
+                  className="mt-3 min-h-11 rounded-lg bg-[#4944a4] px-5 text-white"
+                  onClick={() => {
+                    setPlansState("loading");
+                    setPlansAttempt((attempt) => attempt + 1);
+                  }}
+                >
+                  Volver a intentar
+                </button>
               </div>
-            ) : tiers.length > 0 ? (
+            )}
+            {plansState === "ready" && tiers.length > 0 && (
               <PricingSection
                 tiers={tiers}
                 isAuthenticated={status === "authenticated"}
                 currentTierId={currentSubscription?.tierId}
               />
-            ) : (
+            )}
+            {plansState === "ready" && tiers.length === 0 && (
               <div className="text-center py-12">
-                <p className="text-[#654177]/60">
+                <p className="text-[#654177]">
                   No hay planes de membresía disponibles en este momento.
                 </p>
-                <p className="text-sm text-[#654177]/50 mt-2">Por favor, vuelve más tarde.</p>
+                <Link
+                  href="/contacto"
+                  className="mt-2 inline-flex min-h-11 items-center text-[#4944a4] underline"
+                >
+                  Contactar con Aleyda
+                </Link>
               </div>
             )}
           </div>
@@ -311,14 +349,14 @@ export default function MembresiaPage() {
               Únete al Club del Despertar Espiritual y comienza tu proceso de evolución
             </p>
             <Link
-              href="/membresia/checkout"
+              href={plansState === "ready" && tiers.length === 0 ? "/contacto" : "#planes"}
               className="inline-block bg-[#4944a4] hover:bg-[#3d3a8a] text-white font-semibold text-lg px-10 py-4 rounded-lg transition-colors"
             >
-              Comenzar Ahora
+              {plansState === "ready" && tiers.length === 0 ? "Contactar con Aleyda" : "Ver planes"}
             </Link>
           </div>
         </section>
-      </div>
+      </main>
       <Footer />
     </>
   );

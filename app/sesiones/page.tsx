@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { auth } from "@/lib/auth";
-import { getBookingSettings } from "@/lib/sanity/queries/bookingSettings";
+import { getBookingSettings, type WeeklySchedule } from "@/lib/sanity/queries/bookingSettings";
+import { getActiveSession } from "@/lib/sanity/queries/sessionConfig";
 import {
   getFeaturedSessions,
   getSessionBySlug,
@@ -44,22 +45,22 @@ const DEFAULT_SESSION = {
 };
 
 // Helper para obtener texto de dias disponibles
-function getAvailableDaysText(session: typeof DEFAULT_SESSION): string {
-  if (!session.availabilitySchedule) {
-    return "Lunes a Viernes";
+function getAvailableDaysText(schedule?: WeeklySchedule): string {
+  if (!schedule) {
+    return "Consulta el calendario";
   }
 
   const dayNames: Record<string, string> = {
     monday: "Lunes",
     tuesday: "Martes",
-    wednesday: "Miercoles",
+    wednesday: "Miércoles",
     thursday: "Jueves",
     friday: "Viernes",
-    saturday: "Sabado",
+    saturday: "Sábado",
     sunday: "Domingo",
   };
 
-  const availableDays = Object.entries(session.availabilitySchedule)
+  const availableDays = Object.entries(schedule)
     .filter(([_, slots]) => Array.isArray(slots) && slots.length > 0)
     .map(([day]) => dayNames[day]);
 
@@ -68,7 +69,7 @@ function getAvailableDaysText(session: typeof DEFAULT_SESSION): string {
   }
 
   // Detectar rangos consecutivos
-  const allDays = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"];
+  const allDays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
   const withIndex = availableDays
     .map((d) => ({ day: d, index: allDays.indexOf(d) }))
     .sort((a, b) => a.index - b.index);
@@ -77,7 +78,7 @@ function getAvailableDaysText(session: typeof DEFAULT_SESSION): string {
 
   // Si son consecutivos de lunes a viernes
   if (indices.length === 5 && indices[0] === 0 && indices[4] === 4) {
-    return "Lunes a Viernes";
+    return "Lunes a viernes";
   }
 
   // Si son consecutivos
@@ -101,7 +102,7 @@ function formatPrice(price: number): string {
   return new Intl.NumberFormat("es-CO", {
     style: "decimal",
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(price);
 }
 
@@ -110,9 +111,10 @@ export default async function SesionesPage() {
   const userSession = await auth();
 
   // Cargar datos desde Sanity
-  const [sessions, bookingSettings] = await Promise.all([
+  const [sessions, bookingSettings, activeSession] = await Promise.all([
     getFeaturedSessions(1), // Obtener la sesion destacada principal
     getBookingSettings(),
+    getActiveSession(),
   ]);
 
   // Usar la primera sesion destacada, o intentar por slug, o usar default
@@ -135,18 +137,28 @@ export default async function SesionesPage() {
     priceUSD: sessionData.priceUSD || 100,
     priceEUR: sessionData.priceEUR || 100,
     maxAdvanceBooking: sessionData.maxAdvanceBooking || 30,
-    availabilitySchedule: sessionData.availabilitySchedule,
+    availabilitySchedule: activeSession?.weeklySchedule ?? sessionData.availabilitySchedule,
   };
 
   // Datos de la sesion para mostrar en la UI
   const sessionDetails = {
-    duration: sessionData.duration,
-    deliveryMethod: getDeliveryMethodLabel(sessionData.deliveryMethod),
-    availableDays: getAvailableDaysText(sessionData as typeof DEFAULT_SESSION),
-    price: sessionData.price,
-    priceUSD: sessionData.priceUSD || 100,
-    priceEUR: sessionData.priceEUR || 100,
-    formattedPrice: formatPrice(sessionData.price),
+    duration: activeSession?.duration ?? sessionData.duration,
+    deliveryMethod: getDeliveryMethodLabel(
+      activeSession?.deliveryMethod ?? sessionData.deliveryMethod
+    ),
+    availableDays: getAvailableDaysText(
+      activeSession?.weeklySchedule ?? sessionData.availabilitySchedule
+    ),
+    prices: activeSession
+      ? [
+          activeSession.price > 0 ? `${formatPrice(activeSession.price)} COP` : null,
+          activeSession.priceUSD && activeSession.priceUSD > 0
+            ? `${formatPrice(activeSession.priceUSD)} USD`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "",
   };
 
   // Datos de bookingSettings
@@ -154,21 +166,23 @@ export default async function SesionesPage() {
   const blockedDates = bookingSettings?.blockedDates || [];
   const timezones = bookingSettings?.availableTimezones || [];
   const timezoneNote =
-    bookingSettings?.timezoneNote || "La sesion sera en hora de Colombia (GMT-5)";
+    bookingSettings?.timezoneNote || "La sesión será en hora de Colombia (GMT-5)";
 
   return (
     <>
-      <Header session={userSession} />
-      <Suspense fallback={<SesionesPageSkeleton />}>
-        <SesionesPageClient
-          session={sessionForCalendar}
-          sessionDetails={sessionDetails}
-          holidays={holidays}
-          blockedDates={blockedDates}
-          timezones={timezones}
-          timezoneNote={timezoneNote}
-        />
-      </Suspense>
+      <Header session={userSession} showSkipLink />
+      <main id="contenido-principal" tabIndex={-1}>
+        <Suspense fallback={<SesionesPageSkeleton />}>
+          <SesionesPageClient
+            session={sessionForCalendar}
+            sessionDetails={sessionDetails}
+            holidays={holidays}
+            blockedDates={blockedDates}
+            timezones={timezones}
+            timezoneNote={timezoneNote}
+          />
+        </Suspense>
+      </main>
       <Footer />
     </>
   );

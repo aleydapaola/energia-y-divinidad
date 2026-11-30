@@ -8,7 +8,12 @@ import { es as esRdp } from "react-day-picker/locale";
 import { Calendar } from "@/components/ui/calendar";
 import { isPastDate } from "@/lib/availability/blocked-dates";
 import { TimeSlot } from "@/lib/availability/time-slots";
-import { bookingTimeLabel, calendarDateKey, BOOKING_TIME_ZONE } from "@/lib/booking-time";
+import {
+  bookingTimeLabel,
+  calendarDateKey,
+  colombiaBookingInstant,
+  BOOKING_TIME_ZONE,
+} from "@/lib/booking-time";
 import {
   type Holiday,
   type BlockedDateRange,
@@ -121,9 +126,17 @@ export function BookingCalendar({
   showTimezoneSelector = true,
   weeklySchedule,
 }: BookingCalendarProps) {
-  const [date, setDate] = useState<Date | undefined>(selectedDate || undefined);
-  const [availableSlots, setAvailableSlots] = useState<TimeSlot[]>([]);
-  const [isLoadingSlots, setIsLoadingSlots] = useState(false);
+  const date = selectedDate ?? undefined;
+  const dateKey = date ? calendarDateKey(date) : null;
+  const slug = session.slug.current;
+  const requestKey = dateKey ? `${slug}:${dateKey}` : null;
+  const [availability, setAvailability] = useState<{
+    key: string;
+    slots: TimeSlot[] | null;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const currentAvailability = availability?.key === requestKey ? availability : null;
+  const availableSlots = currentAvailability?.slots ?? [];
 
   // Estado para timezone
   const availableTimezones = timezones.length > 0 ? timezones : DEFAULT_TIMEZONES;
@@ -141,57 +154,53 @@ export function BookingCalendar({
     }
   }, [availableTimezones]);
 
-  // Cargar slots cuando cambia la fecha o al inicio
   useEffect(() => {
-    const fetchSlots = async () => {
-      setIsLoadingSlots(true);
-      try {
-        // Si no hay fecha seleccionada, usar la fecha de hoy para mostrar slots
-        const targetDate = date || new Date();
-        const dateStr = format(targetDate, "yyyy-MM-dd");
-        const response = await fetch(
-          `/api/bookings/availability?date=${dateStr}&slug=${session.slug.current}`
-        );
-        const data = await response.json();
-        setAvailableSlots(data.slots || []);
-      } catch (error) {
-        console.error("Error fetching slots:", error);
-        setAvailableSlots([]);
-      } finally {
-        setIsLoadingSlots(false);
-      }
-    };
+    if (!requestKey || !dateKey) {
+      return;
+    }
 
-    fetchSlots();
-  }, [date, session.slug.current]);
+    const controller = new AbortController();
+    const params = new URLSearchParams({ date: dateKey, slug });
+
+    async function fetchSlots(key: string) {
+      try {
+        const response = await fetch(`/api/bookings/availability?${params}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error("No se pudieron consultar los horarios");
+        }
+        const data = await response.json();
+        if (!Array.isArray(data.slots)) {
+          throw new Error("Respuesta de disponibilidad inválida");
+        }
+        if (!controller.signal.aborted) {
+          setAvailability({ key, slots: data.slots });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setAvailability({ key, slots: null });
+        }
+      }
+    }
+
+    void fetchSlots(requestKey);
+    return () => controller.abort();
+  }, [attempt, dateKey, requestKey, slug]);
 
   const handleDateSelect = (newDate: Date | undefined) => {
-    // Debug log para móvil
-    console.log("[BookingCalendar] handleDateSelect:", {
-      newDate: newDate?.toISOString(),
-      currentDate: date?.toISOString(),
-    });
-
-    // Actualizar el estado inmediatamente
-    setDate(newDate);
+    if (newDate && calendarDateKey(newDate) === dateKey) {
+      return;
+    }
+    setAvailability(null);
     onDateChange(newDate || null);
-    // Reset time when date changes
     onTimeChange(null);
   };
 
   const handleTimeSelect = (time: string) => {
-    // Solo permitir seleccionar hora si hay una fecha seleccionada
-    if (!date) {
-      return;
-    }
-    const slot = availableSlots.find((availableSlot) => availableSlot.time === time);
-    if (slot && !slot.available) {
-      return;
-    }
-    if (selectedTime === time) {
-      onTimeChange(null);
-    } else {
-      onTimeChange(time);
+    if (availableSlots.some((slot) => slot.time === time && slot.available)) {
+      onTimeChange(selectedTime === time ? null : time);
     }
   };
 
@@ -247,41 +256,20 @@ export function BookingCalendar({
     return false;
   };
 
-  // Slots por defecto si no hay datos de la API
-  const DEFAULT_SLOTS: TimeSlot[] = [
-    { time: "09:00", available: true, label: "09:00 - 10:30" },
-    { time: "11:00", available: true, label: "11:00 - 12:30" },
-    { time: "15:00", available: true, label: "15:00 - 16:30" },
-  ];
-
-  // Usar slots de la API o los por defecto
-  const slotsToConvert = availableSlots.length > 0 ? availableSlots : DEFAULT_SLOTS;
-
-  // Convertir slots a la zona horaria seleccionada
-  const convertedSlots: TimeSlot[] = slotsToConvert.map((slot) => {
-    if (selectedTimezone.value === BOOKING_TIME_ZONE) {
-      return slot; // No conversion needed for Colombia
+  const convertedSlots: TimeSlot[] = availableSlots.map((slot) => {
+    if (!dateKey || selectedTimezone.value === BOOKING_TIME_ZONE) {
+      return slot;
     }
 
-    const [startTime] = slot.label.split(" - ");
-    const endTime = slot.label.split(" - ")[1];
-    const convertedStart = bookingTimeLabel(
-      calendarDateKey(date || new Date()),
-      startTime,
-      selectedTimezone.value
-    );
-    const convertedEnd = bookingTimeLabel(
-      calendarDateKey(date || new Date()),
-      endTime,
-      selectedTimezone.value
-    );
+    const [startTime, endTime] = slot.label.split(" - ");
+    const convertedStart = bookingTimeLabel(dateKey, startTime, selectedTimezone.value);
+    const convertedEnd = bookingTimeLabel(dateKey, endTime, selectedTimezone.value);
 
-    return {
-      ...slot,
-      label: `${convertedStart} - ${convertedEnd}`,
-      // Mantenemos el time original para enviar al backend
-    };
+    return { ...slot, label: `${convertedStart} - ${convertedEnd}` };
   });
+
+  const selectedInstant =
+    dateKey && selectedTime ? colombiaBookingInstant(dateKey, selectedTime) : null;
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
@@ -528,22 +516,41 @@ export function BookingCalendar({
 
         {/* Horarios debajo del calendario */}
         <div className="p-4 pb-10">
-          {/* Título de la sección de horarios - siempre visible */}
-          <p className="text-sm font-semibold text-gray-700 mb-4 font-dm-sans">
-            {date
-              ? format(date, "EEEE, d 'de' MMMM", { locale: es })
-              : "Selecciona una fecha en el calendario"}
-          </p>
-
-          {/* TimeSlotPicker siempre visible */}
-          <TimeSlotPicker
-            slots={convertedSlots}
-            selectedTime={selectedTime}
-            onSelectTime={handleTimeSelect}
-            isLoading={isLoadingSlots}
-            hasDateSelected={!!date}
-            timezoneLabel={selectedTimezone.label}
-          />
+          {!date && (
+            <p className="text-sm font-semibold text-gray-700 font-dm-sans">
+              Selecciona una fecha para consultar sus horarios.
+            </p>
+          )}
+          {date && currentAvailability?.slots === null && (
+            <div className="text-sm text-gray-700">
+              <p role="alert">No pudimos consultar los horarios para esta fecha.</p>
+              <button
+                type="button"
+                className="mt-2 min-h-11 font-semibold text-[#4944a4] underline"
+                onClick={() => {
+                  setAvailability(null);
+                  onTimeChange(null);
+                  setAttempt((previous) => previous + 1);
+                }}
+              >
+                Volver a intentar
+              </button>
+            </div>
+          )}
+          {date && currentAvailability?.slots !== null && (
+            <TimeSlotPicker
+              slots={convertedSlots}
+              selectedTime={selectedTime}
+              onSelectTime={handleTimeSelect}
+              isLoading={!currentAvailability}
+              selectedDateLabel={format(date, "EEEE, d 'de' MMMM 'de' yyyy", { locale: es })}
+              selectedLocalDate={selectedInstant?.toLocaleDateString("es-CO", {
+                timeZone: selectedTimezone.value,
+                dateStyle: "full",
+              })}
+              timezoneLabel={selectedTimezone.label}
+            />
+          )}
         </div>
       </div>
     </div>

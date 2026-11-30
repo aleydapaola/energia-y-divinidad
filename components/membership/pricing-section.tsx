@@ -22,7 +22,8 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
   );
 
   const handleSelectTier = (tierId: string) => {
-    const checkoutUrl = `/membresia/checkout?tier=${tierId}&interval=${billingInterval}&currency=${currency}`;
+    const selection = new URLSearchParams({ tier: tierId, interval: billingInterval, currency });
+    const checkoutUrl = `/membresia/checkout?${selection}`;
 
     if (!isAuthenticated) {
       // Guardar selección y redirigir a login
@@ -66,6 +67,8 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
         {/* Toggle de intervalo de facturación */}
         <div className="inline-flex items-center bg-white rounded-lg p-1 sm:p-1.5 border border-gray-200">
           <button
+            type="button"
+            aria-pressed={billingInterval === "monthly"}
             onClick={() => setBillingInterval("monthly")}
             className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
               billingInterval === "monthly"
@@ -76,6 +79,8 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
             Mensual
           </button>
           <button
+            type="button"
+            aria-pressed={billingInterval === "yearly"}
             onClick={() => setBillingInterval("yearly")}
             className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all relative ${
               billingInterval === "yearly"
@@ -93,6 +98,8 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
         {/* Toggle de moneda */}
         <div className="inline-flex items-center bg-white rounded-lg p-1 sm:p-1.5 border border-gray-200">
           <button
+            type="button"
+            aria-pressed={currency === "USD"}
             onClick={() => setCurrency("USD")}
             className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
               currency === "USD"
@@ -104,6 +111,8 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
           </button>
           {hasEURPricing && (
             <button
+              type="button"
+              aria-pressed={currency === "EUR"}
               onClick={() => setCurrency("EUR")}
               className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
                 currency === "EUR"

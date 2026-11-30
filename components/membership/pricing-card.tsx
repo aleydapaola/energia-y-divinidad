@@ -42,16 +42,14 @@ export function PricingCard({
           ? tier.pricing.yearlyPriceEUR
           : tier.pricing.yearlyPriceUSD;
 
-  const monthlyPrice = billingInterval === "yearly" && price ? Math.round(price / 12) : price;
+  const canSelect =
+    typeof price === "number" && Number.isFinite(price) && Math.round(price * 100) > 0;
 
   const discount = billingInterval === "yearly" ? tier.pricing.yearlyDiscount : null;
 
   const formatPrice = (amount: number | undefined) => {
-    if (amount === undefined || amount === null) {
+    if (amount === undefined) {
       return "No disponible";
-    }
-    if (amount === 0) {
-      return "Gratis";
     }
 
     if (currency === "COP") {
@@ -119,20 +117,18 @@ export function PricingCard({
       <div className="mb-6">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl sm:text-4xl font-bold text-[#654177] font-dm-sans">
-            {formatPrice(monthlyPrice)}
+            {canSelect ? formatPrice(price) : "No disponible"}
           </span>
-          <span className="text-[#654177]/60 font-dm-sans">/mes</span>
+          {canSelect && (
+            <span className="text-[#654177] font-dm-sans">
+              {currency} / {billingInterval === "yearly" ? "año" : "mes"}
+            </span>
+          )}
         </div>
 
-        {billingInterval === "yearly" && discount && (
+        {canSelect && billingInterval === "yearly" && discount && (
           <p className="text-sm text-green-600 font-dm-sans mt-1">
             Ahorra {discount}% pagando anualmente
-          </p>
-        )}
-
-        {billingInterval === "yearly" && price && (
-          <p className="text-sm text-[#654177]/50 font-dm-sans mt-1">
-            {formatPrice(price)} facturado anualmente
           </p>
         )}
       </div>
@@ -145,6 +141,10 @@ export function PricingCard({
             Tu Plan Activo
           </div>
         </div>
+      ) : !canSelect ? (
+        <p className="mb-6 rounded-lg bg-[#f8f0f5] p-3 text-sm text-[#654177]">
+          Este plan no está disponible en la moneda o el período seleccionado.
+        </p>
       ) : isUpgrade ? (
         <div className="mb-6">
           <button

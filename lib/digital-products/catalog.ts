@@ -5,6 +5,8 @@ export interface CatalogProduct {
   title: string;
   slug?: { current?: string };
   productType?: string;
+  digitalDeliveryVersion?: number;
+  hasPrivateFiles?: boolean;
   shortDescription?: string;
   whatYouGet?: string[];
   coverUrl?: string;
@@ -18,8 +20,12 @@ export interface CatalogProduct {
 const catalogFilter = `_type == "product" && published == true && status == "active" && productType in ["digital","ebook","audio","course"]`;
 
 // Only public card metadata: never project file references or delivery URLs.
+export const productDeliveryProjection = `productType, digitalDeliveryVersion,
+  "hasPrivateFiles": count(coalesce(privateDigitalFiles, [])) > 0`;
+
 const catalogProjection = `{
-  _id, title, slug, productType, shortDescription, whatYouGet,
+  _id, title, slug, shortDescription, whatYouGet,
+  ${productDeliveryProjection},
   "coverUrl": images[0].asset->url,
   "coverAlt": images[0].alt,
   "fileContentTypes": array::unique(coalesce(privateDigitalFiles[].contentType, []) + coalesce(digitalFiles[].asset->mimeType, [])),
@@ -45,6 +51,20 @@ export function productPrices(product: CatalogProduct): string[] {
     product.price ? `${product.price.toLocaleString("es-CO")} COP · Bre-B / Global66` : "",
     product.priceUSD ? `${product.priceUSD} USD · PayPal` : "",
   ].filter(Boolean);
+}
+
+export function productDeliveryLabel(product: {
+  isFree?: boolean;
+  digitalDeliveryVersion?: number;
+  hasPrivateFiles?: boolean;
+}): string | null {
+  if (product.isFree) {
+    return "Consulta gratuita en línea, sin descarga.";
+  }
+  if (product.digitalDeliveryVersion === 2 && product.hasPrivateFiles) {
+    return "Archivos descargables desde Mis compras tras confirmar el pago.";
+  }
+  return null;
 }
 
 export function productFormat(product: CatalogProduct): string {

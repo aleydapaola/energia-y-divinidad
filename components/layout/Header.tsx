@@ -3,7 +3,7 @@
 import { Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { UserMenu } from "@/components/auth/UserMenu";
 import { CartButton, CartDrawer } from "@/components/cart";
@@ -11,10 +11,13 @@ import { features } from "@/lib/config/features";
 
 interface HeaderProps {
   session: any;
+  showSkipLink?: boolean;
 }
 
-export function Header({ session }: HeaderProps) {
+export function Header({ session, showSkipLink = false }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
 
   const navItems = [
     { label: "Sesiones", href: "/sesiones" },
@@ -29,6 +32,14 @@ export function Header({ session }: HeaderProps) {
 
   return (
     <header className="bg-white border-b border-gray-200 relative">
+      {showSkipLink && (
+        <a
+          href="#contenido-principal"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-white focus:px-4 focus:py-3 focus:font-semibold focus:text-[#4944a4] focus:ring-2 focus:ring-[#4944a4]"
+        >
+          Saltar al contenido
+        </a>
+      )}
       <div className="container mx-auto px-4">
         {/* Desktop Navigation */}
         <div className="hidden xl:flex items-center justify-between h-16 gap-3">
@@ -96,7 +107,16 @@ export function Header({ session }: HeaderProps) {
         </div>
 
         {/* Mobile Navigation */}
-        <div className="xl:hidden py-4">
+        <div
+          className="xl:hidden py-4"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && mobileMenuOpen && !event.defaultPrevented) {
+              event.preventDefault();
+              setMobileMenuOpen(false);
+              mobileMenuButton.current?.focus();
+            }
+          }}
+        >
           <div className="flex items-center justify-between">
             <Link href="/" className="flex items-center">
               <Image
@@ -113,7 +133,9 @@ export function Header({ session }: HeaderProps) {
               <CartButton />
               {session && <UserMenu />}
               <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                type="button"
+                ref={mobileMenuButton}
+                onClick={() => setMobileMenuOpen((open) => !open)}
                 className="text-[#6B4C9A] min-h-11 min-w-11 flex items-center justify-center"
                 aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
                 aria-expanded={mobileMenuOpen}
@@ -142,7 +164,7 @@ export function Header({ session }: HeaderProps) {
                   <li>
                     <Link
                       href="/auth/signin"
-                      className="block text-gray-700 hover:text-[#6B4C9A] transition-colors font-normal"
+                      className="flex min-h-11 items-center text-gray-700 hover:text-[#6B4C9A] transition-colors font-normal"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Acceder
@@ -157,7 +179,7 @@ export function Header({ session }: HeaderProps) {
                   href="https://wa.me/573151165921"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 text-green-600 hover:text-green-700"
+                  className="inline-flex min-h-11 items-center gap-2 text-green-700 hover:text-green-800"
                 >
                   <svg
                     className="w-6 h-6"

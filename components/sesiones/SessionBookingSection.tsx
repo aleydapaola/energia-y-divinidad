@@ -119,7 +119,7 @@ export function SessionBookingSection({
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-primary/70">Hora:</span>
+              <span className="text-primary/70">Hora de Colombia:</span>
               <span className="font-medium text-primary">{selectedTime}</span>
             </div>
             <div className="flex justify-between items-center">

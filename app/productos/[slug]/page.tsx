@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { DigitalCartButton } from "@/components/products/DigitalCartButton";
 import { FreeProductViewer } from "@/components/products/FreeProductViewer";
 import { auth } from "@/lib/auth";
+import { productDeliveryLabel, productDeliveryProjection } from "@/lib/digital-products/catalog";
 import { activeProductEntitlement } from "@/lib/digital-products/drive-delivery";
 import { freeProductFiles } from "@/lib/digital-products/free-product";
 import { prisma } from "@/lib/prisma";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function Product({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = await client.fetch(
-    `*[_type == "product" && (slug.current == $slug || _id == $slug) && published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]{_id,title,shortDescription,description,digitalDeliveryVersion,"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet}`,
+    `*[_type == "product" && (slug.current == $slug || _id == $slug) && published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]{_id,title,shortDescription,description,${productDeliveryProjection},"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet}`,
     { slug }
   );
   if (!product) {
@@ -34,6 +35,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
       where: activeProductEntitlement(session.user.id, product._id),
       select: { id: true },
     }));
+  const delivery = productDeliveryLabel(product);
   const cartItem = {
     id: product._id,
     title: product.title,
@@ -61,6 +63,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
           )}
           <h1 className="font-gazeta text-3xl text-[#654177]">{product.title}</h1>
           <p>{product.shortDescription}</p>
+          {delivery && <p className="text-sm text-gray-700">{delivery}</p>}
           {product.description && <PortableText value={product.description} />}
           {product.whatYouGet?.length > 0 && (
             <ul className="list-disc pl-5">

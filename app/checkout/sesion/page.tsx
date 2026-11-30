@@ -595,7 +595,8 @@ function SessionCheckoutContent() {
                       </div>
                     </div>
                     <p className="mt-3 font-dm-sans text-xs text-gray-500">
-                      Recibirás la confirmación y el enlace de Zoom en este email.
+                      Te enviaremos a este correo la confirmación y el enlace de Zoom cuando tu
+                      reserva esté confirmada.
                     </p>
                   </div>
                 )}
@@ -664,7 +665,9 @@ function SessionCheckoutContent() {
                 {/* Error Message */}
                 {error && (
                   <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl">
-                    <p className="font-dm-sans text-sm text-red-600">{error}</p>
+                    <p role="alert" className="font-dm-sans text-sm text-red-700">
+                      {error}
+                    </p>
                   </div>
                 )}
 
@@ -696,11 +699,11 @@ function SessionCheckoutContent() {
                 </button>
 
                 {/* Gateway Info */}
-                <p className="mt-4 font-dm-sans text-xs text-center text-gray-400">
+                <p className="mt-4 font-dm-sans text-sm text-center text-gray-700">
                   {selectedMethod?.startsWith("paypal")
-                    ? "Pago procesado de forma segura por PayPal"
+                    ? "Si completas el pago en PayPal, podrás comprobar el estado de tu reserva al volver."
                     : selectedMethod === "breb_manual"
-                      ? "Transferencia a Global66 pendiente de verificación"
+                      ? "Tu reserva quedará pendiente hasta que verifiquemos la transferencia."
                       : "Selecciona una región y método de pago"}
                 </p>
               </div>
