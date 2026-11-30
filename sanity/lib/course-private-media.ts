@@ -1,3 +1,5 @@
+import { academyDocumentTypes, academyProtectedDocumentsEnabled, isProtectedAcademyId, publishedAcademyId } from "./academy-document-policy";
+
 import type { ValidationContext } from "sanity";
 
 /** A private Sanity dataset does not make its asset CDN private. */
@@ -24,16 +26,44 @@ export async function validatePrivateCourseMedia(value: unknown, context: Valida
   const document = value as Record<string, unknown>;
   const source = context.getClient({ apiVersion: "2024-01-01" }).withConfig({ useCdn: false, perspective: "raw" });
   try {
+    const protectedPaths = academyProtectedDocumentsEnabled();
+    const id = publishedAcademyId(String(document._id || ""));
+    if (protectedPaths && academyDocumentTypes.has(String(document._type)) && !isProtectedAcademyId(id)) {
+      // Existing public documents keep working. New root documents (including accidental
+      // duplicates of confidential documents) may not be published by this editor.
+      const existing = id ? await source.getDocument(id) : null;
+      if (!existing) { return "Crea este contenido desde la opción protegida de Academia antes de publicarlo."; }
+    }
     if (document._type === "course" && document.visibility !== "private") { return true; }
-    if (["courseLesson", "courseModule"].includes(String(document._type))) {
+    if (document._type !== "course") {
       const id = String(document._id || "").replace(/^drafts\./, "");
-      const modules = await source.fetch<string[]>('*[_type == "courseModule" && references($id)]._id', { id });
-      const linked = await source.fetch<string | null>('*[_type == "course" && visibility == "private" && references($ids)][0]._id', { ids: [id, ...modules.map((item) => item.replace(/^drafts\./, ""))] });
+      let ancestors = [id];
+      const seenAncestors = new Set<string>();
+      let linked = false;
+      while (ancestors.length && !linked) {
+        const ids = ancestors.filter((item) => !seenAncestors.has(item));
+        if (!ids.length) { break; }
+        ids.forEach((item) => seenAncestors.add(item));
+        if (seenAncestors.size > 2000) { return "No se pudo completar la comprobación de referencias privadas."; }
+        const parents = await source.fetch<{ _id: string; _type: string; visibility?: string }[]>(
+          '*[_type in ["course", "courseModule", "courseLesson", "quiz", "certificate"] && references($ids)]{_id,_type,visibility}', { ids }
+        );
+        linked = parents.some((parent) => parent._type === "course" && parent.visibility === "private");
+        ancestors = parents.map((parent) => publishedAcademyId(parent._id));
+      }
       if (!linked) { return true; }
     }
-    const datasets = await source.datasets.list();
-    if (datasets.find((item) => item.name === source.config().dataset)?.aclMode !== "private") {
-      return "Antes de publicar una formación privada, configura este dataset como privado y la lectura autenticada del servidor.";
+    let requiresProtectedPaths = false;
+    if (protectedPaths) {
+      requiresProtectedPaths = true;
+      if (!isProtectedAcademyId(id)) {
+        return "Este documento conserva un identificador público. Requiere una migración protegida antes de cambiarlo a privado.";
+      }
+    } else {
+      const datasets = await source.datasets.list();
+      if (datasets.find((item) => item.name === source.config().dataset)?.aclMode !== "private") {
+        return "Antes de publicar una formación privada, configura este dataset como privado y la lectura autenticada del servidor.";
+      }
     }
     if (hasPublicCourseMedia(document)) { return mediaError; }
     const seen = new Set<string>();
@@ -47,7 +77,11 @@ export async function validatePrivateCourseMedia(value: unknown, context: Valida
       const documents = await source.getDocuments(ids);
       pending = [];
       for (const child of documents) {
-        if (!child || !["courseLesson", "courseModule", "quiz"].includes(child._type)) { continue; }
+        if (!child) { return "Hay contenido referenciado que todavía no está publicado o no se puede comprobar."; }
+        if (!academyDocumentTypes.has(child._type)) { continue; }
+        if (requiresProtectedPaths && !isProtectedAcademyId(child._id)) {
+          return "Una lección, módulo, quiz o certificado usa un identificador público. Protégelo antes de publicar esta formación privada.";
+        }
         if (hasPublicCourseMedia(child)) { return mediaError; }
         pending.push(...references(child));
       }

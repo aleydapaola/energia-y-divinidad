@@ -1,5 +1,7 @@
 import { createClient, type SanityClient } from '@sanity/client'
 
+import { sanityReadToken } from './read-token'
+
 // Lazy initialization to avoid build-time errors when env vars are not set
 let clientInstance: SanityClient | null = null
 
@@ -12,11 +14,7 @@ function getClient(): SanityClient {
       throw new Error('Missing NEXT_PUBLIC_SANITY_DATASET')
     }
     // These private environment variables are available only in the server build.
-    const token = typeof window === 'undefined'
-      ? (process.env.VERCEL_ENV === 'production'
-        ? process.env.SANITY_API_READ_TOKEN
-        : process.env.PREVIEW_SANITY_READ_TOKEN)
-      : undefined
+    const token = sanityReadToken(process.env, typeof window === 'undefined')
     clientInstance = createClient({
       projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
       dataset: process.env.NEXT_PUBLIC_SANITY_DATASET,

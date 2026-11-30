@@ -66,3 +66,16 @@ test("Studio defaults to a clearly labeled test dataset and blocks a mismatched 
     /CONTENIDO REAL/
   );
 });
+
+test("isolated other project is allowed only with its preview dataset", () => {
+  assert.doesNotThrow(() =>
+    assertLocalServiceSafety({ ...safe, NEXT_PUBLIC_SANITY_PROJECT_ID: "cuokjftc" })
+  );
+  assert.throws(() =>
+    assertLocalServiceSafety({
+      ...safe,
+      NEXT_PUBLIC_SANITY_PROJECT_ID: "cuokjftc",
+      NEXT_PUBLIC_SANITY_DATASET: "production",
+    })
+  );
+});

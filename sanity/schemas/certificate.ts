@@ -1,9 +1,12 @@
 import { defineType, defineField } from 'sanity'
 
+import { validatePrivateCourseMedia } from '../lib/course-private-media'
+
 export default defineType({
   name: 'certificate',
   title: 'Certificados',
   type: 'document',
+  validation: (Rule) => Rule.custom(validatePrivateCourseMedia),
   icon: () => '🏆',
 
   groups: [

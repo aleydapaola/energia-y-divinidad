@@ -13,7 +13,11 @@ Estado: candidato en implementación, no autorizado para Production. Plan de ref
 
 ## Contenidos privados
 
-El dataset Sanity debe ser privado y Vercel Preview debe tener PREVIEW_SANITY_READ_TOKEN limitado al dataset de prueba. Studio bloquea la publicación privada si el dataset sigue público o la comprobación falla. La validación de Studio no sustituye los controles de permisos del Content Lake ni protege escrituras que eviten Studio.
+Alternativa en validación sin contratar planes: documentos de Academia con ID `academy.<UUID>`, protegidos por las reglas nativas de Sanity aunque el dataset sea público. El proyecto aislado `cuokjftc` (`other`) dispone del dataset `preview` (vacío) y un token de solo lectura (`viewer`, ID `siszuB24y1t0Jf`) verificado sin acceso de escritura ni acceso al proyecto principal `81jpalr2`. No cerrar ni modificar el dataset del proyecto principal.
+
+La activación requiere `NEXT_PUBLIC_ACADEMIA_PROTECTED_DOCUMENTS=true` en el candidato, `NEXT_PUBLIC_SANITY_PROJECT_ID=cuokjftc` y `PREVIEW_SANITY_READ_TOKEN` de solo lectura perteneciente al proyecto aislado. En Vercel, estas tres variables se han configurado exclusivamente en `Preview` para la rama `feat/academia-acuerdos-privados` (`preview` y `main`/Production permanecen intactos). Studio independiente usa `SANITY_STUDIO_PROJECT_ID`, `SANITY_STUDIO_DATASET` y `SANITY_STUDIO_ACADEMIA_PROTECTED_DOCUMENTS`; el editor integrado utiliza las variables `NEXT_PUBLIC_*`.
+
+Crear/duplicar cursos, módulos, lecciones, quizzes y certificados asigna IDs protegidos; una validación adicional bloquea publicación con IDs públicos nuevos o referencias de Academia sin protección. Los cursos públicos antiguos siguen editables; convertirlos a privados requiere una migración aún pendiente que preserve identidad, matrículas, progreso e historial. No cambiar IDs ni copiar/borrar cursos existentes manualmente. El editor valida; las reglas nativas del proveedor protegen los IDs. Escrituras administrativas directas que usen IDs raíz pueden exponer datos y deben respetar este contrato.
 
 Usa Portada protegida y Archivo protegido en videos de lección, bloques de video/audio/imagen y recursos. Se reutiliza el Blob privado de Preview. Las descargas pasan por autorización del servidor, respetan suspensión y desbloqueo de lecciones, no redirigen al almacenamiento y usan respuestas privadas sin caché. Los videos/audio permiten solicitudes de rangos.
 
@@ -23,7 +27,7 @@ Los archivos antiguos de Sanity y videos externos no se vuelven privados al camb
 
 - Usar únicamente Neon, Sanity, Blob y pagos de Preview. No copiar credenciales de Production. No enviar correos reales durante QA.
 - Migración aditiva aplicada en Neon Preview: 20261130210000_course_agreements. Preservar el historial de migraciones preexistente; no ejecutar reset ni resolver migraciones antiguas ajenas a esta ampliación.
-- Configurar lectura autenticada antes de cerrar el dataset. Verificar catálogo público renderizado por servidor, Studio, invitaciones, cuotas, acceso, imágenes, descargas y regresión de compras independientes. Comprobar primero 375 px y luego escritorio.
+- Configurar lectura autenticada y verificar IDs protegidos antes de activar la alternativa. Verificar catálogo público renderizado por servidor, Studio, invitaciones, cuotas, acceso, imágenes, descargas y regresión de compras independientes. Comprobar primero 375 px y luego escritorio.
 - No habilitar contenido privado hasta comprobar consultas anónimas rechazadas, URLs públicas sin contenido privado, cachés y acceso cruzado denegado.
 - Ensayar pagos sandbox, webhooks y confirmación Bre-B sin comunicaciones reales. La aprobación personal de PayPal, cuando se solicite, corresponde al usuario.
 - Ante incidencias, conservar pagos, órdenes, auditoría y progreso. No volver a una versión que ignore suspensiones/visibilidad una vez utilizados estos controles; preferir corrección hacia delante. No eliminar las tablas aditivas para revertir código.

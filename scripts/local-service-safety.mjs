@@ -36,7 +36,7 @@ export function assertLocalServiceSafety(env) {
     );
   }
   if (
-    env.NEXT_PUBLIC_SANITY_PROJECT_ID !== "81jpalr2" ||
+    !["81jpalr2", "cuokjftc"].includes(env.NEXT_PUBLIC_SANITY_PROJECT_ID) ||
     env.NEXT_PUBLIC_SANITY_DATASET !== "preview" ||
     env.PREVIEW_SANITY_DATASET !== "preview"
   ) {
