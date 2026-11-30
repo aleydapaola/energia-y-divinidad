@@ -70,6 +70,7 @@ function SessionCheckoutContent() {
   const [discountError, setDiscountError] = useState<string | null>(null);
 
   // Prices
+  const [priceStatus, setPriceStatus] = useState<"loading" | "ready" | "error">("loading");
   const [PRICES, setPrices] = useState<{
     single: { COP: number; USD: number };
     pack: { COP: number; USD: number };
@@ -85,8 +86,12 @@ function SessionCheckoutContent() {
           throw new Error("No se pudieron consultar los precios.");
         }
         setPrices(await response.json());
+        setPriceStatus("ready");
       })
-      .catch(() => setError("No se pudieron consultar los precios. Recarga la página."));
+      .catch(() => {
+        setPriceStatus("error");
+        setError("No se pudieron consultar los precios. Recarga la página.");
+      });
   }, []);
 
   const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
@@ -267,15 +272,17 @@ function SessionCheckoutContent() {
   };
 
   const currentPrice = PRICES[type] || PRICES.single;
-  const isPayPalSelected = selectedMethod === "paypal_direct";
-  const useUSD = isPayPalSelected;
+  const useUSD = selectedMethod === "paypal_direct";
   const basePrice = useUSD ? currentPrice.USD : currentPrice.COP;
   const displayCurrency: "COP" | "USD" = useUSD ? "USD" : "COP";
   const displayPrice = appliedDiscount ? appliedDiscount.finalAmount : basePrice;
   const amountDueNow = activeInstallment ? activeInstallment.installmentAmount : displayPrice;
-  const submitLabel = activeInstallment
-    ? `Pagar 1.ª cuota (${formatPrice(amountDueNow, displayCurrency)})`
-    : `Pagar ${formatPrice(amountDueNow, displayCurrency)}`;
+  const hasPrice = priceStatus === "ready" && !!selectedMethod && basePrice > 0;
+  const formattedAmountDue = `${formatPrice(amountDueNow, displayCurrency)} ${displayCurrency}`;
+  const payLabel = activeInstallment
+    ? `Pagar 1.ª cuota (${formattedAmountDue})`
+    : `Pagar ${formattedAmountDue}`;
+  const submitLabel = hasPrice ? payLabel : "Continuar al pago";
 
   const handleApplyDiscount = async () => {
     if (!discountInput.trim()) {
@@ -404,25 +411,40 @@ function SessionCheckoutContent() {
                         </span>
                       </div>
                     )}
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-dm-sans text-gray-600">
-                        {activeInstallment ? "1.ª cuota hoy:" : "Total a pagar:"}
-                      </span>
-                      <span className="font-gazeta text-2xl text-[#8A4BAF]">
-                        {formatPrice(amountDueNow, displayCurrency)}
-                      </span>
-                    </div>
-                    {activeInstallment ? (
-                      <p className="font-dm-sans text-xs text-gray-500 text-right mt-1">
-                        Total en {activeInstallment.count} cuotas:{" "}
-                        {formatPrice(activeInstallment.totalAmount, displayCurrency)}
+                    {priceStatus === "loading" && (
+                      <p role="status" className="text-sm text-gray-700">
+                        Consultando precios…
                       </p>
-                    ) : (
-                      !isPayPalSelected && (
-                        <p className="font-dm-sans text-xs text-gray-500 text-right mt-1">
-                          ~${currentPrice.USD} USD
-                        </p>
-                      )
+                    )}
+                    {priceStatus === "ready" && !selectedMethod && (
+                      <p className="text-sm text-gray-700">
+                        Elige el método de pago para ver el total.
+                      </p>
+                    )}
+                    {priceStatus === "ready" && selectedMethod && !hasPrice && (
+                      <p className="text-sm text-gray-700">
+                        Precio no disponible para este método.
+                      </p>
+                    )}
+                    {priceStatus === "error" && (
+                      <p className="text-sm text-gray-700">Precio no disponible.</p>
+                    )}
+                    {hasPrice && (
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <span className="font-dm-sans text-gray-600">
+                          {activeInstallment ? "1.ª cuota hoy" : "Total a pagar"}
+                        </span>
+                        <span className="font-gazeta text-2xl text-[#654177]">
+                          {formattedAmountDue}
+                        </span>
+                      </div>
+                    )}
+                    {hasPrice && activeInstallment && (
+                      <p className="font-dm-sans text-xs text-gray-500 text-right mt-1">
+                        Total en {activeInstallment.count} cuotas{" "}
+                        {formatPrice(activeInstallment.totalAmount, displayCurrency)}{" "}
+                        {displayCurrency}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -460,9 +482,11 @@ function SessionCheckoutContent() {
                       <div className="flex flex-col items-center gap-2">
                         <span className="text-2xl">🇨🇴</span>
                         <span className="font-dm-sans font-medium text-gray-900">Colombia</span>
-                        <span className="font-dm-sans text-sm text-gray-500">
-                          {formatPrice(currentPrice.COP, "COP")}
-                        </span>
+                        {priceStatus === "ready" && currentPrice.COP > 0 && (
+                          <span className="font-dm-sans text-sm text-gray-600">
+                            {formatPrice(currentPrice.COP, "COP")} COP
+                          </span>
+                        )}
                       </div>
                     </button>
 
@@ -480,9 +504,11 @@ function SessionCheckoutContent() {
                         <span className="font-dm-sans font-medium text-gray-900">
                           Internacional
                         </span>
-                        <span className="font-dm-sans text-sm text-gray-500">
-                          {formatPrice(currentPrice.USD, "USD")}
-                        </span>
+                        {priceStatus === "ready" && currentPrice.USD > 0 && (
+                          <span className="font-dm-sans text-sm text-gray-600">
+                            {formatPrice(currentPrice.USD, "USD")} USD
+                          </span>
+                        )}
                       </div>
                     </button>
                   </div>
@@ -681,9 +707,9 @@ function SessionCheckoutContent() {
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!selectedMethod || isProcessing || !basePrice}
+                  disabled={!hasPrice || isProcessing}
                   className={`w-full py-4 rounded-xl font-dm-sans font-semibold text-lg transition-colors ${
-                    selectedMethod && !isProcessing
+                    hasPrice && !isProcessing
                       ? "bg-[#4944a4] text-white hover:bg-[#3d3a8a]"
                       : "bg-gray-200 text-gray-500 cursor-not-allowed"
                   }`}
@@ -693,8 +719,10 @@ function SessionCheckoutContent() {
                       <Loader2 className="w-5 h-5 animate-spin" />
                       Procesando...
                     </span>
+                  ) : hasPrice ? (
+                    payLabel
                   ) : (
-                    submitLabel
+                    "Continuar al pago"
                   )}
                 </button>
 
