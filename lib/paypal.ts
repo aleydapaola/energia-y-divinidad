@@ -162,7 +162,10 @@ export function isPayPalConfigured(): boolean {
 /**
  * Create a PayPal order
  */
-export async function createPayPalOrder(params: PayPalOrderParams, requestId?: string): Promise<PayPalOrderResult> {
+export async function createPayPalOrder(
+  params: PayPalOrderParams,
+  requestId?: string
+): Promise<PayPalOrderResult> {
   try {
     const client = getPayPalClient();
     const ordersController = new OrdersController(client);
@@ -202,6 +205,7 @@ export async function createPayPalOrder(params: PayPalOrderParams, requestId?: s
     if (!order.id || !approvalLink?.href) {
       return {
         success: false,
+        orderId: order.id,
         error: "No se pudo crear la orden de PayPal",
       };
     }

@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from "next/server";
 
-import { auth } from '@/lib/auth'
-import { canAccessCourse, updateLessonProgress } from '@/lib/course-access'
-import { submitQuizAttempt, hasPassedLessonQuiz } from '@/lib/quizzes'
-import { client } from '@/sanity/lib/client'
+import { auth } from "@/lib/auth";
+import { canAccessCourse, updateLessonProgress } from "@/lib/course-access";
+import { courseContainsQuiz } from "@/lib/course-quiz-access";
+import { submitQuizAttempt } from "@/lib/quizzes";
+import { client } from "@/sanity/lib/client";
 
 /**
  * POST /api/quizzes/[quizId]/submit
@@ -14,36 +15,40 @@ export async function POST(
   { params }: { params: Promise<{ quizId: string }> }
 ) {
   try {
-    const session = await auth()
-    const { quizId } = await params
+    const session = await auth();
+    const { quizId } = await params;
 
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
+      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
 
     if (!quizId) {
-      return NextResponse.json({ error: 'ID del quiz requerido' }, { status: 400 })
+      return NextResponse.json({ error: "ID del quiz requerido" }, { status: 400 });
     }
 
-    const body = await request.json()
-    const { courseId, lessonId, answers, startedAt } = body
+    const body = await request.json();
+    const { courseId, lessonId, answers, startedAt } = body;
 
     if (!courseId) {
-      return NextResponse.json({ error: 'ID del curso requerido' }, { status: 400 })
+      return NextResponse.json({ error: "ID del curso requerido" }, { status: 400 });
     }
 
     if (!answers || !Array.isArray(answers)) {
-      return NextResponse.json({ error: 'Respuestas requeridas' }, { status: 400 })
+      return NextResponse.json({ error: "Respuestas requeridas" }, { status: 400 });
     }
 
     if (!startedAt) {
-      return NextResponse.json({ error: 'Hora de inicio requerida' }, { status: 400 })
+      return NextResponse.json({ error: "Hora de inicio requerida" }, { status: 400 });
     }
 
     // Verify course access
-    const accessResult = await canAccessCourse(session.user.id, courseId)
+    const accessResult = await canAccessCourse(session.user.id, courseId);
     if (!accessResult.hasAccess) {
-      return NextResponse.json({ error: 'No tienes acceso a este curso' }, { status: 403 })
+      return NextResponse.json({ error: "No tienes acceso a este curso" }, { status: 403 });
+    }
+
+    if (!(await courseContainsQuiz(courseId, quizId, lessonId || undefined))) {
+      return NextResponse.json({ error: "Quiz no encontrado" }, { status: 404 });
     }
 
     // Submit quiz attempt
@@ -54,10 +59,10 @@ export async function POST(
       lessonId: lessonId || undefined,
       answers,
       startedAt: new Date(startedAt),
-    })
+    });
 
     if (!result.success) {
-      return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
     // If this was a lesson quiz and user passed, mark lesson as completed
@@ -68,7 +73,7 @@ export async function POST(
           requiresQuizToComplete
         }`,
         { id: lessonId }
-      )
+      );
 
       if (lesson?.requiresQuizToComplete) {
         await updateLessonProgress({
@@ -76,7 +81,7 @@ export async function POST(
           courseId,
           lessonId,
           completed: true,
-        })
+        });
       }
     }
 
@@ -92,9 +97,9 @@ export async function POST(
         completedAt: result.attempt!.completedAt,
       },
       result: result.result,
-    })
+    });
   } catch (error) {
-    console.error('Error submitting quiz:', error)
-    return NextResponse.json({ error: 'Error al enviar el quiz' }, { status: 500 })
+    console.error("Error submitting quiz:", error);
+    return NextResponse.json({ error: "Error al enviar el quiz" }, { status: 500 });
   }
 }

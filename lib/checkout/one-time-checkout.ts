@@ -79,7 +79,12 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
     if (!body.productId || body.products || body.checkoutKey) {
       throw new Error("Revisa los datos de la compra.");
     }
-    const quote = await quoteCatalogItem({ ...body, productId: body.productId, currency });
+    const quote = await quoteCatalogItem({
+      ...body,
+      productId: body.productId,
+      currency,
+      userId: session?.user?.id,
+    });
     const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
     if (hasInstallments && body.discountCode) {
       throw new Error("Los códigos de descuento aplican solo al pago único.");

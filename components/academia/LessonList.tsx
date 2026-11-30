@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { calculateDripAvailability, type DripMode } from "@/lib/course-access";
+import { calculateDripAvailability, type DripMode } from "@/lib/course-drip";
 
 interface Lesson {
   _id: string;

@@ -1375,3 +1375,24 @@ Encàrrec actual: acabar la captació newsletter a Preview. Clon de treball /pri
 Recuperat el codi de 75edba4c mitjançant revert sense commit de 58afe35e; integrats N03/N07/N08 i proves/fixture originals, conservant normalització del hotfix. Conflicte únic NewsletterForm resolt. Checkout original preservat sense pull/sync/reset.
 
 80/80 proves simulades correctes; TypeScript correcte, lint codi i proves noves 0 errors/3 avisos previs, format dels retocs correcte. Lint ampliat detecta curly històric en test àudio, no introduït. local:check bloqueja per DATABASE_URL absent; cap Next/build/migració local. Pendent commit/push exclusiu Preview, build Ready i QA V01–V10 mòbil 375 primer/escriptori després. Cap alta/correu/compra repetits. No autorització de Production. Pla actualitzat: docs/PLA_MESTRE_NEWSLETTER.md.
+
+## Academia · implementación aprobada · 30/11/2026
+
+Base Preview verificada directamente en Vercel y Git a 0788bebe. Rama feat/academia-acuerdos-privados en /private/tmp/eyd-academia-preview-20261130. F0.2 en ejecución, F1–F4 pendientes. Diagnóstico detecta lectura anónima de Sanity Preview y carrera de creación de órdenes en checkout de cuotas. local:check correcto solo en checkout original. Sin modificaciones funcionales ni pruebas de pago. Próximo paso: configurar y verificar entorno seguro del checkout nuevo, completar contratos de pagos y privacidad. Detalle en docs/plan-maestro-academia-pagos-y-formaciones-privadas.md.
+
+## Academia · avance de reserva de pagos
+
+Rama feat/academia-acuerdos-privados, base 0788bebe. local:check pasa en checkout nuevo. Reserva condicional añadida al checkout de cuotas; 10 pruebas aisladas correctas. Typecheck pendiente por cliente Prisma antiguo compartido. Próximo paso: dependencias propias y regeneración local segura antes de continuar F0.2/F1.1. Código y tests en /private/tmp/eyd-academia-preview-20261130. Detalle y limitaciones en el plan maestro.
+
+## Academia · implementación y migración Preview
+
+Dependencias propias y Prisma regenerado. Migración 20261130210000_course_agreements aplicada a Neon Preview. Acuerdos, panel, invitaciones y permisos parcialmente implementados en feat/academia-acuerdos-privados. Suite 402 correcta, integración real de acuerdos y concurrencia correcta con fixtures retiradas, build local correcto y QA simulada 375/1440 correcta. Privacidad completa bloqueada por configuración/token Sanity y entrega de assets privados; conciliación de pagos y QA sandbox pendientes. Consultar el último checkpoint del plan maestro, que sustituye las notas anteriores.
+
+## Academia · checkpoint consolidado
+
+406 pruebas amplias correctas, typecheck correcto y lint dirigido sin errores. Integración Neon con acuerdo parcial, idempotencia, confirmación manual verificada y dos transacciones concurrentes correcta. Privacidad completa pendiente de token/configuración Sanity y entrega de assets protegidos; QA Vercel/sandbox pendiente. Código en /private/tmp/eyd-academia-preview-20261130, rama feat/academia-acuerdos-privados. La migración Preview está aplicada. Consultar el plan antes de continuar.
+
+
+## Reanudación verificada · 30/11/2026
+
+Se conserva la rama feat/academia-acuerdos-privados sobre 0788bebe y los cambios pendientes. En esta reanudación: TypeScript correcto; 23/23 pruebas específicas de acuerdos, invitaciones, autorización de quizzes, reserva concurrente, conciliación y cuotas correctas; git diff --check correcto. Son pruebas locales con dobles, no acreditan sandbox ni QA autenticada. No se han ejecutado migraciones ni desplegado cambios. Sigue pendiente el token Sanity Preview mediante tarjeta segura, entrega protegida de archivos y validación integral. Próximo paso: configurar lectura autenticada exclusivamente de prueba, verificar privacidad y continuar QA; ninguna fase adicional se marca completada.

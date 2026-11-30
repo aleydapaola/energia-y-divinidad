@@ -11,6 +11,7 @@ export async function quoteCatalogItem(input: {
   scheduledAt?: string;
   installmentCount?: number;
   snapshotProductFiles?: boolean;
+  userId?: string;
 }) {
   const { productType, productId, currency } = input;
   if (!["session", "pack", "event", "product", "course"].includes(productType)) {
@@ -47,7 +48,12 @@ export async function quoteCatalogItem(input: {
     capacity?: number;
     visibility?: string;
   } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
-  if (!doc || doc.visibility === "private") {
+  let privateAuthorized = false;
+  if (doc?.visibility === "private" && productType === "course" && input.userId) {
+    const { canViewPrivateCourse } = await import("@/lib/services/course-invitations");
+    privateAuthorized = await canViewPrivateCourse(input.userId, productId);
+  }
+  if (!doc || (doc.visibility === "private" && !privateAuthorized)) {
     throw new Error("Producto no disponible.");
   }
   if (

@@ -16,6 +16,7 @@ export default async function UserInstallmentsPage() {
     orderBy: { createdAt: "desc" },
     include: {
       installments: {
+        include: { order: { select: { paymentStatus: true } } },
         orderBy: { installmentNumber: "asc" },
       },
     },
@@ -23,6 +24,7 @@ export default async function UserInstallmentsPage() {
 
   const serialized = plans.map((plan) => ({
     id: plan.id,
+    personalized: plan.personalized,
     itemName: plan.itemName,
     currency: plan.currency,
     totalAmount: Number(plan.totalAmount),
@@ -36,11 +38,12 @@ export default async function UserInstallmentsPage() {
     createdAt: plan.createdAt.toISOString(),
     installments: plan.installments.map((item) => ({
       id: item.id,
+      paymentStatus: item.order?.paymentStatus ?? null,
       installmentNumber: item.installmentNumber,
       amount: Number(item.amount),
       currency: item.currency,
       dueDate: item.dueDate.toISOString(),
-      status: item.status,
+      status: item.status === "PENDING" && item.dueDate < new Date() ? "OVERDUE" : item.status,
       paidAt: item.paidAt?.toISOString() ?? null,
     })),
   }));

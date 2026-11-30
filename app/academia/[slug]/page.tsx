@@ -4,11 +4,31 @@ import { notFound } from "next/navigation";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { auth } from "@/lib/auth";
+import { canViewPrivateCourse } from "@/lib/services/course-invitations";
 import { getInstallmentOfferConfig } from "@/lib/services/installment-config";
+import { client } from "@/sanity/lib/client";
 import { sanityFetch } from "@/sanity/lib/fetch";
 import { COURSE_BY_SLUG_QUERY, COURSES_QUERY } from "@/sanity/lib/queries";
 
 import { CourseDetailClient } from "./CourseDetailClient";
+
+export const dynamic = "force-dynamic";
+
+async function authorizedCourse(slug: string, userId?: string) {
+  const head = await client.withConfig({ useCdn: false }).fetch<{
+    _id: string;
+    visibility?: string;
+  } | null>('*[_type == "course" && slug.current == $slug && published == true][0]{_id,visibility}', { slug }, { cache: "no-store" });
+  if (
+    !head ||
+    (head.visibility === "private" && (!userId || !(await canViewPrivateCourse(userId, head._id))))
+  ) {
+    return null;
+  }
+  return client
+    .withConfig({ useCdn: false })
+    .fetch<any>(COURSE_BY_SLUG_QUERY, { slug }, { cache: "no-store" });
+}
 
 interface CoursePageProps {
   params: Promise<{ slug: string }>;
@@ -25,10 +45,8 @@ function decodeSlugParam(slug: string) {
 export async function generateMetadata({ params }: CoursePageProps): Promise<Metadata> {
   const { slug: rawSlug } = await params;
   const slug = decodeSlugParam(rawSlug);
-  const course = await sanityFetch<any>({
-    query: COURSE_BY_SLUG_QUERY,
-    params: { slug },
-  });
+  const session = await auth();
+  const course = await authorizedCourse(slug, session?.user?.id);
 
   if (!course) {
     return {
@@ -36,6 +54,9 @@ export async function generateMetadata({ params }: CoursePageProps): Promise<Met
     };
   }
 
+  if (course.visibility === "private") {
+    return { title: "Formación privada | Academia", robots: { index: false, follow: false } };
+  }
   return {
     title: `${course.title} | Academia`,
     description: course.shortDescription || course.description?.slice(0, 160),
@@ -71,10 +92,7 @@ export default async function CoursePage({ params }: CoursePageProps) {
   const slug = decodeSlugParam(rawSlug);
   const session = await auth();
 
-  const course = await sanityFetch<any>({
-    query: COURSE_BY_SLUG_QUERY,
-    params: { slug },
-  });
+  const course = await authorizedCourse(slug, session?.user?.id);
 
   if (!course) {
     notFound();

@@ -1,0 +1,192 @@
+# Plan maestro de Academia · pagos personalizados y formaciones privadas
+
+## Alcance y punto de control · 30/11/2026
+
+Acordar importes y calendarios por alumno y curso, conservar su historial y controlar su acceso por separado. Publicar cursos privados en Sanity, invitar a alumnos identificados y matricularlos mediante la misma Academia que los cursos públicos. Implementación aprobada inicialmente por Xavier el 30/11/2026. Producción requiere otra aprobación del SHA concreto.
+
+Rama local preview en 75edba4c, 64 commits por detrás y con cambios previos, incluido AUTONOMY_STATUS.md. El remoto del repositorio aleyda­paola/energia-y-divinidad devuelve preview en 0788bebe724887159389d0b131b633aeb24e48db. Vercel inspect confirmó alias preview.energiaydivinidad.com, equipo aleyda-paola-vargas-projects, proyecto energia-y-divinidad, target Preview, Ready y dpl_6mXJc38SyjCRKYMHZCcdvBpkUspq. El registro de continuidad vincula ese despliegue al SHA; la salida de inspect no muestra el SHA. Contrastar directamente sus metadatos Git antes de editar código. Preparar una rama en checkout limpio desde la base revalidada, preservando el checkout original. El plan se guarda en docs/ siguiendo los planes vigentes.
+
+Verificación hasta aquí: lectura de Git y del árbol remoto local, ls-remote e inspección del despliegue. Sin pruebas funcionales, escrituras de servicios, migraciones ni pagos. Siguiente tarea tras aprobación: F0.2.1, verificar origen Git del despliegue y entorno aislado. Actualizar este documento y AUTONOMY_STATUS.md en cada hito, con SHA, pruebas ejecutadas, resultado, bloqueos y siguiente subtarea. Estados: Pendiente, En ejecución, Completada y verificada, Bloqueada. Los subpasos heredan el estado de su tarea hasta registrar avances.
+
+## F0 · Análisis y diseño conjunto
+
+### F0.1 · Inventario y diseño inicial — Completada y verificada
+
+Objetivo: identificar reutilización y conflictos en el SHA examinado. Dependencias: ninguna. Componentes: Prisma/Neon, Sanity, autenticación, Academia, checkout, admin, comunicaciones y tests.
+
+- F0.1.1 Inventariar cuotas: InstallmentPlan, Installment, InstallmentOfferConfig y Order ya existen. lib/services/installments.ts y lib/checkout/installments.ts conectan con PayPal, Bre-B, liquidación, sincronización de vencidos y admin. /admin/installments y /mi-cuenta/cuotas son puntos de entrada existentes. El flujo actual configura ofertas por producto, crea el plan al primer pago y modifica la vigencia del entitlement según el calendario; tests/payment-installments.test.mjs cubre partes del ciclo y el enlace al entitlement.
+- F0.1.2 Inventariar acceso y contenido: curso, módulo, lección, recursos y quiz se gestionan en Sanity; canAccessCourse resuelve entitlement, membresía y gratuidad. /admin/courses ya concede y revoca entitlements; esa revocación por sí sola permite que operen otros permisos. getUserCourses filtra revocados. CourseProgress, LessonProgress, quizzes y certificados se preservarán. Auth.js y las comprobaciones admin existentes serán los puntos de integración; verificar emailVerified y cuenta activa al matricular. sanity/lib/queries.ts proyecta cursos y lecciones; portada, catálogo, detalle y respuestas por ID requieren revisión. El cliente compartido usa dataset público en configuración cliente y CDN en builds; comprobar visibilidad real del dataset y activos.
+- F0.1.3 Proponer dos extensiones del modelo compartido: modalidad de plan asignado que usa cuotas, órdenes y liquidación existentes con política de acceso independiente; autorización/matrícula duradera por alumno y curso donde sea necesaria para invitación, suspensión o acuerdos. Los accesos históricos conservan su resolución sin una migración masiva de alumnos. Sanity conserva un único tipo course con visibilidad. Las invitaciones residen en Neon.
+
+Aceptación y comprobación: confirmar en código los modelos, servicios, consultas, entradas y pruebas citados y documentar las incompatibilidades observadas. Comprobado mediante git show y git grep. La revisión de entornos y el recorrido detallado de bordes se hacen en F0.2.
+
+### F0.2 · Cerrar contratos y entorno — En ejecución
+
+Objetivo: fijar invariantes y condiciones de despliegue. Dependencia: F0.1 y aprobación. Componentes: Git/Vercel, Neon, Sanity, Auth.js, checkout, conciliación y comunicaciones.
+
+- F0.2.1 Contrastar SHA, branch, alias, repositorio, proyecto y equipo del despliegue. Crear base limpia de Preview. Verificar entorno efectivo y npm run local:check si existe antes de arrancar servicios. Confirmar Neon, Sanity, email, calendario y pagos aislados y migraciones aplicadas.
+- F0.2.2 Trazar creación/confirmación de órdenes, captura y webhook PayPal, validación manual Bre-B, cancelación, reintentos y tareas programadas. Identificar bloqueo transaccional compartido y reconciliación de intentos ambiguos. Mapear remitentes, recordatorios, audiencias y pruebas existentes. Verificar moneda, unidad menor y precisión admitidas por método.
+- F0.2.3 Inventariar superficies de lectura y compra, incluidos datos hidratados, metadatos, búsqueda, feeds, sitemap si existe, APIs, GROQ directo, GROQ con referencias, activos CDN, páginas de academia, quizzes, recursos, certificados, cachés y revalidación. Comprobar si un dataset privado con cliente servidor es viable para el sitio y Studio. Para archivos confidenciales exigir entrega con autorización o almacenamiento privado; las URL públicas de Sanity no quedan protegidas por GROQ. Si la separación no es viable con la configuración existente, registrar el bloqueo y resolver antes de admitir contenido privado.
+
+Aceptación y pruebas: matriz de rutas, consultas, métodos, eventos y datos por entorno con evidencias de lectura; diseño de bloqueo, migración aditiva y compatibilidad de rollback. Decisiones propuestas para aprobación: primer pago confirmado habilita acceso al acuerdo salvo concesión o suspensión administrativa; fecha local de negocio explícita y vencimiento al cierre del día; invitaciones individuales de un solo uso, siete días por defecto, revocables hasta canje; cambio a privado conserva matrículas existentes y restringe nuevos accesos por gratuidad o membresía general; los importes pactados no siguen la regla de recargo de las ofertas estándar. Conservar políticas y recuperación histórica de cuotas estándar. Validar si existe una política aprobada distinta antes de aplicar estos valores.
+
+## F1 · Planes personalizados
+
+### F1.1 · Modelo y operaciones de acuerdos — En ejecución
+
+Objetivo: persistir acuerdo, saldo e historial por alumno y curso. Dependencia: F0.2. Componentes: Prisma, InstallmentPlan/Installment, Order, AuditLog, Neon.
+
+- F1.1.1 Migración aditiva con discriminador para planes asignados, unicidad del acuerdo vigente por alumno/curso y control de versión o exclusión equivalente. Mantener defaults compatibles. Reutilizar importe y fecha por cuota, prescindir del importe uniforme al calcular acuerdos y conservar una referencia estable entre orden, cuota y plan.
+- F1.1.2 Crear y renegociar en transacción. Validar filas positivas, fechas y currency permitidas, enteros en unidades menores o Decimal, límites de columna, total igual a suma y remanente igual a total menos pagado. Mantener filas pagadas intactas. Conservar las pendientes sustituidas como historial y auditar actor, fecha, versiones anterior y nueva.
+- F1.1.3 Serializar edición, reserva y liquidación por plan; rechazar ediciones con órdenes que aún puedan cobrar o quedar confirmadas. Permitir renegociación tras cancelar o reconciliar de manera verificable.
+
+Aceptación y pruebas: cuatro ejemplos del encargo y dos acuerdos distintos para el mismo curso; exactitud de USD/COP y límites de precisión; modificación parcial, auditoría, rechazo de totales incoherentes, planes duplicados y carreras de edición. Validar migración con fixtures históricos en base aislada y probar compatibilidad con el código previo.
+
+### F1.2 · Cobro y confirmación — En ejecución
+
+Objetivo: procesar cada cuota una sola vez. Dependencias: F1.1. Componentes: checkout, Order, PayPal, Bre-B, webhooks, admin de cuotas, recordatorios.
+
+- F1.2.1 Extender checkout de cuota existente con precio, moneda, titularidad y cuota vigente calculados en servidor. Acuerdo en la moneda aceptada por el método; mostrar los métodos compatibles. Reservar un solo intento activo, persistir identificador idempotente antes de llamar al proveedor y reutilizarlo en reintentos.
+- F1.2.2 Converger captura, webhook y confirmación manual en liquidación transaccional. Verificar referencia, importe, moneda, estado y método; admitir repetición sin segunda captura ni segundo asiento. Mantener Bre-B pendiente hasta conciliación autorizada. Liberar intentos solo si ya no pueden liquidarse; conservar referencias e historial, y escalar discrepancias para conciliación.
+- F1.2.3 Actualizar saldo, estados y recordatorios existentes con deduplicación y sin efectos de acceso en acuerdos asignados. Revisar cancelación del alumno para que no extinga el acuerdo por un flujo heredado ni altere pagos confirmados.
+
+Aceptación y pruebas: creación doble, reintento tras timeout, captura/webhook concurrentes, notificación manipulada, confirmación manual repetida, cancelado, fallido, pendiente, éxito tardío y edición en curso. Mantener regresiones de ofertas estándar, otros cobros y carrito digital.
+
+### F1.3 · Permisos y pantallas — En ejecución
+
+Objetivo: operar acuerdos y matrículas desde el panel y pagar desde la cuenta. Dependencias: F1.1–F1.2. Componentes: /admin/courses, /admin/installments, /mi-cuenta/cuotas, Academia, canAccessCourse, progreso, AuditLog.
+
+- F1.3.1 Aplicar suspensión por alumno/curso antes de entitlement, membresía o gratuidad; al restaurar, recuperar la resolución legítima previa. Mantener matrícula y fecha de inicio, acceso al estado financiero, pagos y progreso. Excluir los acuerdos de sincronizaciones que recorten acceso por morosidad.
+- F1.3.2 Reutilizar selectores, listados y permiso admin; crear o editar cuotas con importe y fecha, totals, vencidos, historial y acciones de suspensión/restauración. Mostrar conflictos con cobros en curso y permitir registrar pagos mediante el flujo existente.
+- F1.3.3 Mostrar exclusivamente planes propios, calendario, saldo, pagos, estados y checkout, con accesibilidad táctil y navegación desde Academia. Autorizar todas las lecturas y mutaciones en servidor.
+
+Aceptación y pruebas: cuenta ajena rechazada, morosidad visible sin suspensión, suspensión bloquea también permisos alternativos, restauración devuelve progreso, cobros consultables con acceso suspendido. Probar primero 375 px y luego escritorio.
+
+## F2 · Formaciones privadas
+
+### F2.1 · Visibilidad y lecturas — En ejecución
+
+Objetivo: proteger contenido privado en el mismo esquema de curso. Dependencia: F0.2.3; integrar sobre F1.3. Componentes: Sanity Studio, GROQ, portada, Academia, SEO, revalidación, CDN y activos.
+
+- F2.1.1 Agregar visibilidad public/private y campo publicado independiente; tratar documentos que carecen del campo como públicos. Aplicar consultas públicas restrictivas y autorización de servidor antes de devolver proyecciones privadas. Mantener contenidos, configuración y edición del esquema compartido.
+- F2.1.2 Proteger dataset y activos según F0.2.3; cubrir referencias a módulos, imágenes, previews, próximas fechas, recursos, consultas por slug o ID y respuestas serializadas. Evitar render público e indexación; respuestas privadas sin caché compartida. Invalidar todas las superficies al cambiar visibilidad y comprobar ventanas de propagación. Una URL publicada previamente puede seguir en copias externas; verificar purga bajo control del proyecto y documentar desindexación cuando proceda.
+- F2.1.3 Aplicar la política común al reproductor, lecciones, progreso, quizzes, certificados y APIs. Restringir accesos gratuitos o por membresía al ámbito permitido por la matrícula privada.
+
+Aceptación y pruebas: publicar en Studio, alternar visibilidad y consultar como anónimo, otra cuenta y alumno legítimo; comprobar cache caliente, rutas directas, GROQ sin token, metadatos y activos. Cursos existentes mantienen listados y SEO.
+
+### F2.2 · Invitaciones y matriculación — En ejecución
+
+Objetivo: autorizar alumnos concretos o grupos mediante invitaciones individuales. Dependencias: F2.1, F1.1–F1.3. Componentes: admin de cursos, Auth.js, Prisma, checkout y Academia.
+
+- F2.2.1 Añadir autorización por curso y cuenta o email normalizado y verificado, token aleatorio de alta entropía con hash único persistido, caducidad, revocación y canje. Mostrar enlace al generarlo para copiarlo, sin enviar mensajes automáticamente. Evitar registro del token, referencias a terceros y redirecciones abiertas.
+- F2.2.2 Comprobar identidad y vigencia en servidor tras login/alta; canje mutante solo tras confirmación del usuario, transaccional e idempotente para el titular. El canje genera autorización duradera para ver la oferta y completar matrícula; el retorno del checkout revalida orden y autorización. Aplicar la misma comprobación a todas las entradas de compra, incluida orden directa o precio cero. La matrícula activa da acceso según las reglas ordinarias o el acuerdo asignado.
+- F2.2.3 Integrar generación individual y por grupo, estados, revocación de invitaciones sin usar, matrículas, progreso y planes en panel y cuenta. Reutilizar flujos y notificaciones ya aprobados con destinos de prueba.
+
+Aceptación y pruebas: cuenta nueva y existente, email sin verificar o distinto, invitación caducada/revocada, carrera de canje y reutilización indebida, checkout fallido y reintento legítimo, una matrícula por alumno/curso. Probar curso privado gratuito, de pago único y con cuotas; comprobar paridad de contenidos, progreso y comunicaciones.
+
+## F3 · Validación integral de Preview
+
+### F3.1 · Entorno, migraciones e integración — En ejecución
+
+Objetivo: validar candidato exacto en Preview aislado. Dependencias: F1–F2. Componentes: Neon, Sanity, Vercel, integraciones y suite del proyecto.
+
+- F3.1.1 Ejecutar tipos, lint, tests unitarios e integración y build según package.json. Aplicar migraciones aditivas a fixtures y Neon Preview con protecciones verificadas. Contrastar antes/después, reejecución y compatibilidad hacia atrás.
+- F3.1.2 Probar extremos de identidad, concurrencia, duplicidades, caché y cambios de visibilidad junto a pruebas de regresión de formaciones, matrícula, carrito digital, eventos, sesiones y membresías. Probar PayPal sandbox y Bre-B simulado/conciliado manualmente; capturar estados y redondeos sin enviar comunicaciones reales.
+- F3.1.3 Verificar alias, SHA, equipo, repo, rama y Ready tras despliegue a Preview. Probar a 375 px antes de escritorio: navegación, campos, tablas, teclado, controles táctiles, pagos e invitaciones. Corregir y volver a ejecutar pruebas afectadas.
+
+Aceptación y pruebas: matriz requisito → caso → resultado → evidencia, con especial atención a cada criterio F1/F2; cero ramas pendientes en los recorridos obligatorios. Registrar limitaciones verificables y mantener fase abierta si falta una prueba.
+
+## F4 · Cierre y preparación de publicación
+
+### F4.1 · Entrega para aprobación de Producción — Pendiente
+
+Objetivo: entregar un candidato reproducible y un procedimiento reversible. Dependencia: F3.1. Componentes: Git, Vercel, documentación, Prisma, Sanity y guía de administración.
+
+- F4.1.1 Revisar requisitos, diffs, estado Git, migraciones y configuración del candidato. Documentar operaciones de Aleyda, comprobaciones, riesgos y limitaciones.
+- F4.1.2 Documentar secuencia de publicación: verificar respaldos y entorno, aplicar migración aditiva, comprobar compatibilidad y activar visibilidad privada cuando la protección de consultas y activos esté verificada. Ensayar orden de reversión en Preview. Con cursos privados ya publicados, una reversión a código anterior exige conservar los controles de privacidad o retirar previamente la publicación de esos cursos de forma segura. Conservar pagos y migraciones aditivas, reconciliar intentos y evitar restauraciones que borren operaciones.
+- F4.1.3 Entregar SHA, URL Preview, evidencias, procedimiento y riesgos. Solicitar aprobación explícita de Xavier para ese SHA antes de cualquier cambio en main o Producción.
+
+Aceptación y pruebas: candidato y pruebas enlazados, rollback comprobado en Preview, responsables y pasos de verificación documentados. El despliegue de Producción queda fuera de la aprobación inicial.
+
+
+## Punto de control de ejecución · 30/11/2026
+
+Aprobación inicial recibida de Xavier en esta conversación. F0.2 en ejecución. Base contrastada mediante Vercel API v13: repositorio aleydapaola/energia-y-divinidad, rama preview, SHA 0788bebe724887159389d0b131b633aeb24e48db, proyecto prj_unjgBqGNUdLMP4TtRdvBMqKgxmcV y despliegue Ready dpl_6mXJc38SyjCRKYMHZCcdvBpkUspq. La API devuelve target null para este despliegue y vercel inspect lo clasifica Preview; gitSource y alias corresponden a preview.
+
+Checkout de implementación preparado en /private/tmp/eyd-academia-preview-20261130, rama feat/academia-acuerdos-privados, base 0788bebe. AGENTS.md vigente y plan copiados al checkout. No se ha modificado código funcional. local:check pasa en el checkout original, Next.js 15.5.28; aún falta configurar y comprobar el entorno efectivo del checkout nuevo. No copiar archivos de entorno indiscriminadamente.
+
+Evidencias adicionales de F0.2:
+- Consulta anónima agregada count de cursos al dataset preview del proyecto Sanity 81jpalr2 devuelve resultado. El dataset admite lectura anónima. Antes de publicar documentos privados hay que comprobar configuración privada y compatibilidad de lectores públicos y Studio, además de proteger activos. La consulta de diagnóstico no ha extraído contenidos.
+- initiateInstallmentCheckout lee la cuota fuera de la transacción y crea Order antes de actualizar orderId sin condición de exclusión. Dos solicitudes concurrentes pueden crear órdenes diferentes. También se marca FAILED y libera orderId si el proveedor devuelve error, lo que exige distinguir fallo definitivo de resultado ambiguo.
+- syncOverdueInstallments actualiza expiresAt del entitlement tras la gracia. Debe excluir la política de acceso manual de los acuerdos asignados.
+- Ofertas estándar admiten de 2 a 24 cuotas con recargo obligatorio; los acuerdos personalizados deben admitir una cuota y cantidades pactadas sin heredar esa restricción.
+
+Próximo paso exacto: completar F0.2.1 en el checkout nuevo con el perfil local autorizado y comprobación segura de servicios Preview, después trazar F0.2.2 (liquidación, callbacks y reconciliación). Completar F0.2.3 antes de la migración de privacidad. F1–F4 siguen pendientes. Pendientes todas las pruebas funcionales, migraciones y validación móvil. Actualizar ambas copias del documento en cada checkpoint hasta consolidar la rama.
+
+## Punto de control · reanudación del 30/11/2026
+
+F0.2 sigue en ejecución. Git remoto y alias Ready revalidados sin cambio. local:check ejecutado correctamente en el checkout nuevo mediante carga en memoria del perfil local original y comprobación de las dos protecciones antes de iniciar Next --version. No se copiaron ni imprimieron credenciales. node_modules es un enlace al checkout original para las pruebas aisladas.
+
+Avance parcial de F1.2.1 adelantado por ser una corrección independiente necesaria en el checkout existente: initiateInstallmentCheckout reserva orderId mediante updateMany condicional dentro de la transacción que crea la orden. Comprueba pointer anterior, estado cobrable, importe, moneda, vencimiento y estado del plan; el conflicto revierte la orden y evita llamar al proveedor. Una orden pendiente sin URL de aprobación, PROCESSING o COMPLETED bloquea otro intento. Las órdenes pendientes con URL se reutilizan como antes. Falta integrar serialización de renegociación, cancelación, liquidación y reconciliación de respuestas ambiguas; este cambio no acredita idempotencia integral.
+
+Pruebas ejecutadas: tests/installment-checkout-concurrency.test.mjs y tests/payment-installments.test.mjs, 10/10 correctas con dobles aislados. git diff --check correcto. No prueba concurrente real sobre Neon, sandbox ni navegador todavía. Typecheck intentado, falla por cliente Prisma antiguo compartido (faltan InstallmentPlan, User.deletedAt y otros modelos presentes en el esquema de esta base). No regenerar sobre node_modules compartido porque alteraría el checkout original.
+
+Siguiente paso exacto: sustituir el enlace node_modules por instalación propia del lockfile con scripts desactivados, revisar/generar Prisma con entorno local verificado, repetir typecheck y resolver errores propios. Después completar F0.2.2–F0.2.3 y F1.1 con diseño transaccional conjunto. Ninguna fase funcional se marca completada. Cambios aún sin commit ni despliegue. El checkout de implementación es la fuente de código; ambas copias del plan reflejan este checkpoint.
+
+## Punto de control de implementación · 30/11/2026, continuación autorizada
+
+Rama feat/academia-acuerdos-privados en /private/tmp/eyd-academia-preview-20261130, base 0788bebe. Dependencias propias instaladas mediante npm ci --ignore-scripts; cliente Prisma generado con perfil local verificado. Typecheck y build local correctos. Build con avisos previos de jose/Edge. local:check verificado. El checkout original conserva sus cambios.
+
+Corrección del inventario inicial: Sanity ya tenía visibility public/private; COURSES_QUERY y consultas relacionadas ya filtraban public, y quoteCatalogItem rechazaba private. Se reutilizan. Se añade autorización de servidor a la ficha y su metadata, y autorización del alumno al checkout existente.
+
+### Estado por tarea
+
+- F0.2.1 En ejecución. Base y Neon confirmados, perfil local validado. Vercel Preview carece de token Sanity de lectura según consulta de nombres/configuración, sin extraer secretos. Se solicitó por tarjeta segura un token aislado y no se recibió. Falta preparar acceso autenticado al dataset privado y verificar los servicios sandbox en el candidato.
+- F0.2.2 En ejecución. Reserva de órdenes por comparación condicional; bloqueo transaccional por alumno/curso para acuerdos, checkout, liquidación y suspensión; clave idempotente para creación PayPal. Respuestas ambiguas conservan la reserva para conciliación. Falta la recuperación administrativa completa de esos intentos y la prueba sandbox.
+- F0.2.3 Bloqueada en la configuración privada de Sanity. Dataset Preview permite consulta anónima. La documentación oficial confirma que los assets normales de un dataset son públicos incluso con dataset privado (https://www.sanity.io/docs/content-lake/manage-assets). Falta configurar almacenamiento/entrega protegida de archivos y cerrar todas las superficies; las rutas de aplicación por sí solas no acreditan privacidad completa.
+- F1.1 En ejecución. Migración aditiva 20261130210000_course_agreements aplicada correctamente exclusivamente a Neon Preview. Añade discriminador/revisión de acuerdos, matrícula con suspensión e invitaciones; índice parcial de acuerdo vigente por alumno/curso. La comparación de esquema detectó además una diferencia previa en FK de campaign_attachments; la migración propia no la modifica. Prisma status muestra tres migraciones históricas en DB ausentes localmente; deploy aplicó únicamente la nueva migración. Servicio de creación y renegociación con Decimal, fechas de fin de día de Colombia, cuotas pagadas inmutables, historial y control de revisión. Faltan ampliar pruebas de migración/rollback y bordes financieros.
+- F1.2 En ejecución. Cobro de cuotas y confirmación integrados con la infraestructura existente; personalizadas excluidas de vencimiento automático de acceso y de cancelación unilateral. Confirmación manual de personalizadas en transacción; pagos en curso bloquean renegociación. Falta conciliación/reintento completo y QA real de ambos métodos sandbox.
+- F1.3 En ejecución. Panel de acuerdos dentro de /admin/courses/[courseId], selección de alumno, importes/fechas, saldo, historial y suspensión/restauración. Suspensión prevalece en canAccessCourse. Área del alumno añade saldo y estados, conserva checkout e historial de pagos. Falta QA autenticada completa y revisar todos los permisos alternativos/notificaciones.
+- F2.1 En ejecución/Bloqueada para privacidad integral. Ficha privada y metadata protegidas, acceso por membresía restringido, catálogo reutilizado. Pendientes token/dataset privado, activos y pruebas de caché/direct API.
+- F2.2 En ejecución. Invitaciones aleatorias de 32 bytes almacenadas por hash, siete días, vínculo al email verificado, revocación y canje transaccional. Panel de invitaciones, página de aceptación, autorización de compra y matrícula gratuita integradas. Pendientes QA completa de los recorridos y comunicaciones.
+- F3.1 En ejecución solo en verificaciones locales y Neon Preview. F4.1 Pendiente. Ninguna fase funcional completa todavía.
+
+### Evidencias
+
+- Suite amplia 402/402 correcta antes de los últimos ajustes menores de estado de pago; repetir específica al cerrar candidato. Tests de cálculo incluyen los cuatro ejemplos, sumas exactas, precisión, fechas inválidas y renegociación. Tests de invitación cubren titularidad, verificación, caducidad, revocación y reutilización indebida; suspensión prevalece antes de otros permisos.
+- tests/course-agreements.integration.mjs ejecutado contra Neon Preview. Verifica dos planes para un curso, liquidación idempotente, cuota pagada idéntica antes/después, renegociación, revisión obsoleta, auditoría y progreso. Fixtures transaccionales revertidas. Prueba real con dos transacciones simultáneas produce una sola orden y una llamada simulada al proveedor; solo fixtures generadas eliminadas al terminar. No cobros ni comunicaciones externas.
+- UI de los componentes reales compilada con esbuild y respuestas simuladas. Navegador incognito, primero 375×812 y después 1440×900. Sin scroll horizontal, controles >=44 px, selección de alumno muestra 80 abonados/120 pendientes, suspensión cambia a restauración. Esta evidencia no sustituye QA autenticada en Vercel. Fixture temporal en /private/tmp/eyd-academia-ui-20261130, tab cerrado.
+- Migración y build locales correctos, typecheck correcto antes de últimos ajustes menores. Lint dirigido sin errores, avisos de estilo documentados y en reducción. Sin publicación a Production.
+
+### Próximos pasos exactos
+
+Completar comprobación de tipos y pruebas del último diff; consolidar checkpoint Git. Resolver token Sanity aislado y almacenamiento privado antes de declarar cursos privados seguros. Completar conciliación de intentos PayPal ambiguos, cobertura del canje/matrícula gratuita, QA autenticada mobile first y sandbox. Preparar candidato de Preview con SHA y evidencias. Las notas previas que describían node_modules compartido y ausencia de cambios funcionales quedan sustituidas por este checkpoint.
+
+## Actualización del candidato y procedimiento de continuidad
+
+Se han añadido conciliación administrativa PayPal con verificación de referencia/importe/moneda y recuperación idempotente dentro de cinco horas, acceso privado en el carrito real de Academia, comprobación de pertenencia de quizzes al curso y restricción de previews de lecciones privadas/suspendidas. Se conserva la reserva ante resultados ambiguos o caducidad de la ventana idempotente; estos últimos requieren verificación en el proveedor. Fuente de retención de claves de Orders v2: https://developer.paypal.com/sdk/orders/v2/orders-create/.
+
+La preparación de lectura Sanity acepta PREVIEW_SANITY_READ_TOKEN exclusivamente en servidor para Preview, con variable separada SANITY_API_READ_TOKEN para Production. Ninguna de ellas está configurada por esta sesión. El guard local rechaza ambas credenciales. El intento inicial de marcar los clientes compartidos server-only detectó imports de utilidades en componentes existentes; se corrigió sin trasladar credenciales al navegador. El cálculo puro de drip se extrajo a lib/course-drip.ts para que las vistas no importen los servicios de autorización. InstallmentError se conserva exportado desde installments y se define en módulo independiente para evitar dependencias de cookies en otros servicios.
+
+### Despliegue y recuperación previstos
+
+1. Revalidar rama, SHA, alias, equipo y proyecto de Preview. Confirmar token de lectura limitado al dataset de prueba y acceso protegido de assets antes de introducir contenido privado.
+2. La migración aditiva ya está aplicada en Neon Preview. El despliegue ejecuta migrate deploy según el procedimiento existente. No regenerar ni resolver las tres migraciones históricas ausentes para esta tarea. No modificar la FK histórica de campañas detectada en el diff.
+3. Ejecutar integración de acuerdos sobre fixtures, tipo/lint/build, QA autenticada a 375 px y luego escritorio, y pagos sandbox. Comprobar el candidato Ready de Vercel con el SHA exacto y los recorridos completos.
+4. Antes de publicar en Production, obtener aprobación explícita del SHA y verificar recuperación de Neon y contenido Sanity con el procedimiento del proyecto. La aprobación inicial cubre Preview.
+5. Ante un fallo, conservar filas, auditoría, órdenes y migración aditiva. Mientras existan suspensiones o contenido privado, volver al código anterior permitiría ignorar esas protecciones; mantener los controles de autorización y aplicar corrección hacia delante. Una reversión anterior a la adopción de estas funcionalidades puede restaurar el código previo conservando columnas/tablas nuevas. Nunca restaurar un backup financiero que descarte pagos posteriores sin conciliación.
+
+Estado real al checkpoint: implementación y validación parciales, sin candidato final de publicación. Siguen pendientes la configuración privada y entrega de assets, QA autenticada de todos los flujos en Vercel, callbacks sandbox y la validación final de requisitos. La tarjeta segura para el token Sanity caducó sin respuesta. El próximo paso que depende del usuario es recibir/configurar ese token de prueba; las credenciales se solicitan exclusivamente mediante tarjeta segura.
+
+## Checkpoint consolidado de código
+
+Typecheck correcto y lint dirigido sin errores tras corregir imports. Suite amplia 406/406 correcta; integración Neon repetida con comprobación adicional de confirmación manual persistida de Bre-B, que rechaza PROCESSING sin confirmación y acepta la confirmación administrativa exacta. La prueba concurrente conserva una sola orden y una llamada simulada. Fixtures retiradas/revertidas.
+
+El carrito de Academia valida la autorización para cursos privados antes de revelar sus títulos. Los quizzes comprueban pertenencia efectiva al curso y a la lección. El cálculo de drip mantiene su comportamiento en módulo puro reutilizado por cliente y servidor. El alumno puede pagar cada cuota pendiente de su acuerdo y ver su saldo, vencidos y estado del intento. El administrador dispone de historial y conciliación PayPal; fuera de la ventana idempotente, un intento sin identificador confirmado permanece reservado para revisión en el proveedor.
+
+Pendientes obligatorios que impiden cerrar el plan: token de lectura Sanity exclusivo de Preview, configuración del dataset privado, implementación y verificación de entrega protegida de archivos/imágenes, pruebas autenticadas de invitación/matrícula en Vercel, callbacks sandbox con intervención humana cuando corresponda, revisión final de migración/rollback y matriz completa de aceptación. El código todavía no se ha desplegado en Vercel; la única mutación remota de infraestructura de esta ejecución es la migración aditiva en Neon Preview y las fixtures de prueba ya retiradas. No se han enviado comunicaciones ni efectuado cobros.
+
+
+## Reanudación verificada · 30/11/2026
+
+Se conserva la rama feat/academia-acuerdos-privados sobre 0788bebe y los cambios pendientes. En esta reanudación: TypeScript correcto; 23/23 pruebas específicas de acuerdos, invitaciones, autorización de quizzes, reserva concurrente, conciliación y cuotas correctas; git diff --check correcto. Son pruebas locales con dobles, no acreditan sandbox ni QA autenticada. No se han ejecutado migraciones ni desplegado cambios. Sigue pendiente el token Sanity Preview mediante tarjeta segura, entrega protegida de archivos y validación integral. Próximo paso: configurar lectura autenticada exclusivamente de prueba, verificar privacidad y continuar QA; ninguna fase adicional se marca completada.

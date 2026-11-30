@@ -9,6 +9,10 @@ import { prisma } from "@/lib/prisma";
 import { client } from "@/sanity/lib/client";
 import { COURSES_BY_IDS_QUERY } from "@/sanity/lib/queries";
 
+import { calculateDripAvailability, type CourseWithDrip, type LessonWithDrip } from "./course-drip";
+export { calculateDripAvailability } from "./course-drip";
+export type { DripMode, CourseWithDrip, LessonWithDrip } from "./course-drip";
+
 // Types
 export interface CourseAccessResult {
   hasAccess: boolean;
@@ -20,23 +24,6 @@ export interface CourseAccessResult {
 }
 
 // Drip Content Types
-export type DripMode = "immediate" | "offset" | "fixed";
-
-export interface LessonWithDrip {
-  _id: string;
-  order?: number;
-  isFreePreview?: boolean;
-  dripMode?: DripMode;
-  dripOffsetDays?: number;
-  availableAt?: string;
-}
-
-export interface CourseWithDrip {
-  _id: string;
-  dripEnabled?: boolean;
-  defaultDripDays?: number;
-}
-
 export interface LessonAccessResult {
   canAccess: boolean;
   reason: "available" | "drip_locked" | "module_locked" | "no_course_access" | "free_preview";
@@ -61,6 +48,12 @@ export async function canAccessCourse(
   userId: string,
   courseId: string
 ): Promise<CourseAccessResult> {
+  const enrollment = await prisma.courseEnrollment.findUnique({
+    where: { userId_courseId: { userId, courseId } },
+  });
+  if (enrollment?.suspendedAt) {
+    return { hasAccess: false, reason: "no_access" };
+  }
   // 1. Check for direct purchase entitlement
   const entitlement = await prisma.entitlement.findFirst({
     where: {
@@ -95,12 +88,13 @@ export async function canAccessCourse(
   const course = await client.fetch(
     `*[_type == "course" && _id == $id][0] {
       includedInMembership,
+      "visibility": coalesce(visibility, "public"),
       membershipTiers[]-> { _id }
     }`,
     { id: courseId }
   );
 
-  if (course?.includedInMembership) {
+  if (course?.includedInMembership && (course.visibility !== "private" || enrollment)) {
     // Check if user has an active membership
     const membership = await prisma.subscription.findFirst({
       where: {
@@ -428,57 +422,6 @@ export async function getLessonProgress(
 }
 
 /**
- * Calculate drip availability date for a lesson
- */
-export function calculateDripAvailability(
-  lesson: LessonWithDrip,
-  course: CourseWithDrip,
-  startedAt: Date,
-  globalLessonIndex: number
-): Date | null {
-  // If drip is not enabled, lesson is immediately available
-  if (!course.dripEnabled) {
-    return null;
-  }
-
-  const dripMode = lesson.dripMode || "immediate";
-
-  switch (dripMode) {
-    case "immediate":
-      return null;
-
-    case "fixed":
-      if (lesson.availableAt) {
-        return new Date(lesson.availableAt);
-      }
-      return null;
-
-    case "offset":
-      if (lesson.dripOffsetDays !== undefined && lesson.dripOffsetDays !== null) {
-        const availableDate = new Date(startedAt);
-        availableDate.setDate(availableDate.getDate() + lesson.dripOffsetDays);
-        return availableDate;
-      }
-      // Fallback to default drip days based on lesson order
-      if (course.defaultDripDays) {
-        const availableDate = new Date(startedAt);
-        availableDate.setDate(availableDate.getDate() + course.defaultDripDays * globalLessonIndex);
-        return availableDate;
-      }
-      return null;
-
-    default:
-      // If no dripMode is set but drip is enabled, use default days
-      if (course.defaultDripDays) {
-        const availableDate = new Date(startedAt);
-        availableDate.setDate(availableDate.getDate() + course.defaultDripDays * globalLessonIndex);
-        return availableDate;
-      }
-      return null;
-  }
-}
-
-/**
  * Check if a user can access a specific lesson
  * Takes into account drip content, module unlock dates, and course access
  */
@@ -490,8 +433,28 @@ export async function canAccessLesson(
   moduleUnlockDate?: string | null,
   globalLessonIndex: number = 0
 ): Promise<LessonAccessResult> {
-  // 1. Free preview lessons are always accessible
+  // Preview lessons still respect course privacy and an explicit suspension.
   if (lesson.isFreePreview) {
+    const visibility = await client.withConfig({ useCdn: false }).fetch<{
+      visibility?: string;
+    } | null>('*[_type == "course" && _id == $id && published == true][0]{visibility}', { id: courseId });
+    if (!visibility) {
+      return { canAccess: false, reason: "no_course_access" };
+    }
+    if (userId) {
+      const enrollment = await prisma.courseEnrollment.findUnique({
+        where: { userId_courseId: { userId, courseId } },
+      });
+      if (enrollment?.suspendedAt) {
+        return { canAccess: false, reason: "no_course_access" };
+      }
+    }
+    if (visibility.visibility === "private") {
+      const { canViewPrivateCourse } = await import("@/lib/services/course-invitations");
+      if (!userId || !(await canViewPrivateCourse(userId, courseId))) {
+        return { canAccess: false, reason: "no_course_access" };
+      }
+    }
     return { canAccess: true, reason: "free_preview" };
   }
 

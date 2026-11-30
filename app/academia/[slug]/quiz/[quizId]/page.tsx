@@ -5,6 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { hasCertificate, canIssueCertificate } from "@/lib/certificates";
 import { canAccessCourse } from "@/lib/course-access";
+import { courseContainsQuiz } from "@/lib/course-quiz-access";
 import { getQuizForAttempt, canTakeQuiz, hasPassedQuiz } from "@/lib/quizzes";
 import { client } from "@/sanity/lib/client";
 
@@ -67,6 +68,9 @@ export default async function QuizPage({ params, searchParams }: QuizPageProps) 
   }
 
   // Get quiz data
+  if (!(await courseContainsQuiz(resolvedCourseId, quizId))) {
+    notFound();
+  }
   const quiz = await getQuizForAttempt(quizId);
   if (!quiz) {
     notFound();

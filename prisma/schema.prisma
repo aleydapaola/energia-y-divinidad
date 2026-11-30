@@ -56,6 +56,7 @@ model User {
   emailPreferences UserEmailPreferences?
   registrationNewsletter RegistrationNewsletter?
   installmentPlans InstallmentPlan[]
+  courseEnrollments CourseEnrollment[]
 
   // Baja lógica (conserva pedidos, reservas, membresías y trazabilidad)
   deletedAt      DateTime?
@@ -403,6 +404,34 @@ enum InstallmentStatus {
   CANCELLED
 }
 
+model CourseEnrollment {
+  id          String   @id @default(cuid())
+  userId      String
+  courseId    String
+  suspendedAt DateTime?
+  enrolledAt  DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, courseId])
+  @@map("course_enrollments")
+}
+
+model CourseInvitation {
+  id         String   @id @default(cuid())
+  courseId   String
+  email      String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  acceptedAt DateTime?
+  acceptedBy String?
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@index([courseId, email])
+  @@map("course_invitations")
+}
+
 model InstallmentPlan {
   id                 String                @id @default(cuid())
   userId             String
@@ -410,6 +439,8 @@ model InstallmentPlan {
   itemId             String
   itemName           String
   currency           String                @default("COP")
+  personalized       Boolean               @default(false)
+  revision           Int                   @default(0)
   baseAmount         Decimal               @db.Decimal(10, 2)
   totalAmount        Decimal               @db.Decimal(10, 2)
   installmentAmount  Decimal               @db.Decimal(10, 2)

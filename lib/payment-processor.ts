@@ -235,6 +235,14 @@ async function processApprovedPaymentUnlocked(
 
     // 1.5. Si esta orden corresponde al pago de una cuota 2..N de un plan existente
     if (metadata?.installmentPayment) {
+      const fulfilled = await prisma.installment.findUnique({ where: { orderId: order.id } });
+      if (fulfilled?.status === "PAID") {
+        return {
+          success: true,
+          userId,
+          createdResources: [{ type: "installment_plan", id: fulfilled.planId }],
+        };
+      }
       const { recordPaidInstallmentOrder } = await import("@/lib/services/installments");
       const plan = await recordPaidInstallmentOrder(order);
       if (plan) {

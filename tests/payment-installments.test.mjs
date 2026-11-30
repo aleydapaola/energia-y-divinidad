@@ -342,6 +342,7 @@ test("paying final installment marks plan COMPLETED and makes entitlement perman
       update: async ({ data }) => Object.assign(instList[1], data),
     },
     installmentPlan: {
+      findUnique: async () => plan,
       update: async ({ data }) => Object.assign(plan, data),
     },
     entitlement: {

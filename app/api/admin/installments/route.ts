@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
         amount: Number(item.amount),
         currency: item.currency,
         dueDate: item.dueDate.toISOString(),
-        status: item.status,
+        status: item.status === "PENDING" && item.dueDate < new Date() ? "OVERDUE" : item.status,
         paidAt: item.paidAt?.toISOString() ?? null,
         orderId: item.orderId,
       })),

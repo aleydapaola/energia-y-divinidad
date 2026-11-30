@@ -7,6 +7,8 @@ import { getCourseAccessList } from "@/lib/course-access";
 import { client } from "@/sanity/lib/client";
 
 import { CourseAccessManager } from "./CourseAccessManager";
+import { CourseAgreements } from "./CourseAgreements";
+import { CourseInvitations } from "./CourseInvitations";
 
 interface Props {
   params: Promise<{ courseId: string }>;
@@ -62,6 +64,8 @@ export default async function AdminCourseAccessPage({ params }: Props) {
         </div>
       </div>
 
+      <CourseInvitations courseId={courseId} />
+      <CourseAgreements courseId={courseId} />
       <CourseAccessManager
         courseId={courseId}
         courseTitle={course.title}

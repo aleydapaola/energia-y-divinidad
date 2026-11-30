@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { canAccessLesson, canAccessCourse, getCourseStartDate } from "@/lib/course-access";
+import { canViewPrivateCourse } from "@/lib/services/course-invitations";
 import { client } from "@/sanity/lib/client";
 
 /**
@@ -21,6 +22,19 @@ export async function GET(
       return NextResponse.json({ error: "courseId y lessonId requeridos" }, { status: 400 });
     }
 
+    const head = await client.withConfig({ useCdn: false }).fetch<{
+      visibility?: string;
+    } | null>('*[_type == "course" && _id == $courseId && published == true][0]{visibility}', { courseId });
+    if (
+      !head ||
+      (head.visibility === "private" &&
+        (!session?.user?.id || !(await canViewPrivateCourse(session.user.id, courseId))))
+    ) {
+      return NextResponse.json(
+        { error: "Curso no encontrado" },
+        { status: 404, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
     // Fetch course and lesson data from Sanity
     const courseData = await client.fetch(
       `*[_type == "course" && _id == $courseId][0] {

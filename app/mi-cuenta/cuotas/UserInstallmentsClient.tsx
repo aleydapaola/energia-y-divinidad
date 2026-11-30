@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 interface UserInstallmentItem {
+  paymentStatus?: string | null;
   id: string;
   installmentNumber: number;
   amount: number;
@@ -15,6 +16,7 @@ interface UserInstallmentItem {
 }
 
 interface UserInstallmentPlan {
+  personalized?: boolean;
   id: string;
   itemName: string;
   currency: string;
@@ -191,7 +193,7 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                   {plan.paidInstallments} de {plan.totalInstallments} cuotas pagadas · Total{" "}
                   {formatMoney(plan.totalAmount, plan.currency)}
                 </p>
-                {plan.paidThroughAt && plan.status !== "COMPLETED" && (
+                {!plan.personalized && plan.paidThroughAt && plan.status !== "COMPLETED" && (
                   <p className="text-xs text-[#4944a4] font-dm-sans mt-1">
                     Acceso pagado vigente hasta el {formatDate(plan.paidThroughAt)}.
                   </p>
@@ -202,9 +204,22 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
               </span>
             </div>
 
+            <p className="text-sm">
+              Saldo pendiente{" "}
+              {formatMoney(
+                plan.totalAmount -
+                  plan.installments
+                    .filter((row) => row.status === "PAID")
+                    .reduce((sum, row) => sum + row.amount, 0),
+                plan.currency
+              )}
+            </p>
             <div className="divide-y divide-gray-100 rounded-lg border border-gray-200">
               {plan.installments.map((item) => {
-                const isNext = nextPayable?.id === item.id && plan.status !== "CANCELLED";
+                const payable = plan.personalized
+                  ? ["PENDING", "OVERDUE"].includes(item.status)
+                  : nextPayable?.id === item.id;
+                const isNext = payable && plan.status !== "CANCELLED";
                 return (
                   <div
                     key={item.id}
@@ -212,8 +227,7 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                   >
                     <div className="space-y-0.5">
                       <p className="text-sm font-medium text-gray-900 font-dm-sans">
-                        Cuota {item.installmentNumber} de {plan.totalInstallments} ·{" "}
-                        {formatMoney(item.amount, item.currency)}
+                        Cuota {item.installmentNumber} · {formatMoney(item.amount, item.currency)}
                       </p>
                       <p className="text-xs text-gray-500 font-dm-sans flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -223,6 +237,20 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                       </p>
                     </div>
 
+                    {item.status !== "PAID" && item.paymentStatus && (
+                      <p className="text-xs text-gray-600">
+                        Estado del pago ·{" "}
+                        {(
+                          {
+                            PENDING: "Pendiente de confirmación",
+                            PROCESSING: "En proceso",
+                            FAILED: "Fallido",
+                            CANCELLED: "Cancelado",
+                            COMPLETED: "Confirmado, actualizando cuota",
+                          } as Record<string, string>
+                        )[item.paymentStatus] ?? item.paymentStatus}
+                      </p>
+                    )}
                     <div className="flex items-center gap-2">
                       {item.status === "PAID" && (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 px-2.5 py-1 rounded-full">
@@ -262,7 +290,7 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
               })}
             </div>
 
-            {(plan.status === "ACTIVE" || plan.status === "PAST_DUE") && (
+            {!plan.personalized && (plan.status === "ACTIVE" || plan.status === "PAST_DUE") && (
               <div className="pt-1 flex justify-end">
                 <button
                   type="button"

@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from "next/server";
 
-import { auth } from '@/lib/auth'
-import { canAccessCourse } from '@/lib/course-access'
-import { getUserQuizAttempts, getQuizById } from '@/lib/quizzes'
+import { auth } from "@/lib/auth";
+import { canAccessCourse } from "@/lib/course-access";
+import { courseContainsQuiz } from "@/lib/course-quiz-access";
+import { getUserQuizAttempts, getQuizById } from "@/lib/quizzes";
 
 /**
  * GET /api/quizzes/[quizId]/results
@@ -13,39 +14,43 @@ export async function GET(
   { params }: { params: Promise<{ quizId: string }> }
 ) {
   try {
-    const session = await auth()
-    const { quizId } = await params
+    const session = await auth();
+    const { quizId } = await params;
 
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
+      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
 
     if (!quizId) {
-      return NextResponse.json({ error: 'ID del quiz requerido' }, { status: 400 })
+      return NextResponse.json({ error: "ID del quiz requerido" }, { status: 400 });
     }
 
     // Get courseId from query params
-    const { searchParams } = new URL(request.url)
-    const courseId = searchParams.get('courseId')
+    const { searchParams } = new URL(request.url);
+    const courseId = searchParams.get("courseId");
 
     if (!courseId) {
-      return NextResponse.json({ error: 'ID del curso requerido' }, { status: 400 })
+      return NextResponse.json({ error: "ID del curso requerido" }, { status: 400 });
     }
 
     // Verify course access
-    const accessResult = await canAccessCourse(session.user.id, courseId)
+    const accessResult = await canAccessCourse(session.user.id, courseId);
     if (!accessResult.hasAccess) {
-      return NextResponse.json({ error: 'No tienes acceso a este curso' }, { status: 403 })
+      return NextResponse.json({ error: "No tienes acceso a este curso" }, { status: 403 });
+    }
+
+    if (!(await courseContainsQuiz(courseId, quizId))) {
+      return NextResponse.json({ error: "Quiz no encontrado" }, { status: 404 });
     }
 
     // Get quiz info
-    const quiz = await getQuizById(quizId)
+    const quiz = await getQuizById(quizId);
     if (!quiz) {
-      return NextResponse.json({ error: 'Quiz no encontrado' }, { status: 404 })
+      return NextResponse.json({ error: "Quiz no encontrado" }, { status: 404 });
     }
 
     // Get user's attempts
-    const attempts = await getUserQuizAttempts(session.user.id, quizId)
+    const attempts = await getUserQuizAttempts(session.user.id, quizId);
 
     // Format attempts for response
     const formattedAttempts = attempts.map((attempt) => ({
@@ -59,13 +64,11 @@ export async function GET(
       completedAt: attempt.completedAt,
       // Include answers for review
       answers: attempt.answers,
-    }))
+    }));
 
     // Calculate statistics
-    const passedAttempts = attempts.filter((a) => a.passed)
-    const bestScore = attempts.length > 0
-      ? Math.max(...attempts.map((a) => Number(a.score)))
-      : 0
+    const passedAttempts = attempts.filter((a) => a.passed);
+    const bestScore = attempts.length > 0 ? Math.max(...attempts.map((a) => Number(a.score))) : 0;
 
     return NextResponse.json({
       quiz: {
@@ -85,9 +88,9 @@ export async function GET(
           ? Math.max(0, quiz.maxAttempts - attempts.length)
           : null,
       },
-    })
+    });
   } catch (error) {
-    console.error('Error getting quiz results:', error)
-    return NextResponse.json({ error: 'Error al obtener resultados' }, { status: 500 })
+    console.error("Error getting quiz results:", error);
+    return NextResponse.json({ error: "Error al obtener resultados" }, { status: 500 });
   }
 }

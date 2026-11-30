@@ -12,19 +12,11 @@ import { createPayPalOrder, isPayPalConfigured } from "@/lib/paypal";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/utils";
 
+import { InstallmentError } from "./installment-error";
+
 import type { Prisma } from "@prisma/client";
 
-export class InstallmentError extends Error {
-  status: number;
-  code: string;
-
-  constructor(message: string, status: number, code: string) {
-    super(message);
-    this.name = "InstallmentError";
-    this.status = status;
-    this.code = code;
-  }
-}
+export { InstallmentError } from "./installment-error";
 
 export interface InstallmentPaymentMetadata {
   planId: string;
@@ -191,7 +183,10 @@ export async function createInstallmentPlanFromFirstOrder(
   return transaction ? createPlan(transaction) : prisma.$transaction(createPlan);
 }
 
-export async function recordPaidInstallmentOrder(order: { id: string; metadata: unknown }) {
+export async function recordPaidInstallmentOrder(
+  order: { id: string; metadata: unknown },
+  transaction?: Prisma.TransactionClient
+) {
   const paymentMeta = extractInstallmentPaymentMetadata(order.metadata);
   if (!paymentMeta) {
     return null;
@@ -199,7 +194,11 @@ export async function recordPaidInstallmentOrder(order: { id: string; metadata: 
 
   const now = new Date();
 
-  const result = await prisma.$transaction(async (tx) => {
+  const record = async (tx: Prisma.TransactionClient) => {
+    const owner = await tx.installmentPlan.findUnique({ where: { id: paymentMeta.planId } });
+    if (owner?.personalized) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner.userId + ":" + owner.itemId}, 0))`;
+    }
     const installment = await tx.installment.findUnique({
       where: { id: paymentMeta.installmentId },
       include: {
@@ -215,6 +214,30 @@ export async function recordPaidInstallmentOrder(order: { id: string; metadata: 
       throw new InstallmentError("Cuota no encontrada.", 404, "INSTALLMENT_NOT_FOUND");
     }
 
+    if (owner?.personalized) {
+      const verified = await tx.order.findUnique({ where: { id: order.id } });
+      const confirmation = (verified?.metadata ?? {}) as Record<string, unknown>;
+      const confirmedTransfer =
+        verified?.paymentMethod === "BREB_MANUAL" &&
+        verified.paymentStatus === "PROCESSING" &&
+        typeof confirmation.manuallyConfirmedBy === "string" &&
+        typeof confirmation.transactionReference === "string" &&
+        confirmation.amountMatches === true &&
+        typeof confirmation.receivedAmount === "number" &&
+        verified.amount.equals(confirmation.receivedAmount);
+      if (
+        !verified ||
+        (verified.paymentStatus !== "COMPLETED" && !confirmedTransfer) ||
+        verified.userId !== owner.userId ||
+        verified.currency !== installment.currency ||
+        !verified.amount.equals(installment.amount) ||
+        installment.planId !== owner.id ||
+        installment.orderId !== order.id ||
+        installment.status === "CANCELLED"
+      ) {
+        throw new InstallmentError("El pago requiere conciliación.", 409, "PAYMENT_MISMATCH");
+      }
+    }
     if (installment.status === "PAID") {
       return installment.plan;
     }
@@ -266,7 +289,34 @@ export async function recordPaidInstallmentOrder(order: { id: string; metadata: 
       },
     });
 
-    if (plan.entitlementId) {
+    if (plan.personalized) {
+      await tx.courseEnrollment.upsert({
+        where: { userId_courseId: { userId: plan.userId, courseId: plan.itemId } },
+        create: { userId: plan.userId, courseId: plan.itemId },
+        update: {},
+      });
+      const existing = await tx.entitlement.findFirst({
+        where: { userId: plan.userId, type: "COURSE", resourceId: plan.itemId },
+      });
+      if (!existing) {
+        await tx.entitlement.create({
+          data: {
+            userId: plan.userId,
+            type: "COURSE",
+            resourceId: plan.itemId,
+            resourceName: plan.itemName,
+            orderId: order.id,
+          },
+        });
+      }
+      await tx.courseProgress.upsert({
+        where: { userId_courseId: { userId: plan.userId, courseId: plan.itemId } },
+        create: { userId: plan.userId, courseId: plan.itemId },
+        update: {},
+      });
+    }
+
+    if (plan.entitlementId && !plan.personalized) {
       let nextExpiresAt: Date | null = null;
       if (!isCompleted && paidThroughAt) {
         nextExpiresAt =
@@ -285,9 +335,9 @@ export async function recordPaidInstallmentOrder(order: { id: string; metadata: 
     }
 
     return updatedPlan;
-  });
+  };
 
-  return result;
+  return transaction ? record(transaction) : prisma.$transaction(record);
 }
 
 export async function initiateInstallmentCheckout(params: {
@@ -355,7 +405,10 @@ export async function initiateInstallmentCheckout(params: {
 
   const paymentMethod = method === "breb" ? "BREB_MANUAL" : "PAYPAL_DIRECT";
   const amount = Number(installment.amount);
-  const label = `${installment.plan.itemName} (Cuota ${installment.installmentNumber}/${installment.plan.totalInstallments})`;
+  const quotaLabel = installment.plan.personalized
+    ? `Cuota ${installment.installmentNumber}`
+    : `Cuota ${installment.installmentNumber}/${installment.plan.totalInstallments}`;
+  const label = `${installment.plan.itemName} (${quotaLabel})`;
 
   // Reutilizar orden pendiente del mismo método si existe
   if (
@@ -379,10 +432,25 @@ export async function initiateInstallmentCheckout(params: {
     }
   }
 
+  if (
+    installment.order &&
+    (installment.plan.personalized ||
+      ["PENDING", "PROCESSING", "COMPLETED"].includes(installment.order.paymentStatus))
+  ) {
+    throw new InstallmentError(
+      "Esta cuota tiene un pago en curso. Espera su confirmación antes de volver a intentarlo.",
+      409,
+      "PAYMENT_IN_PROGRESS"
+    );
+  }
+
   const reference = `${method === "breb" ? "BREB" : "PP"}-C${installment.installmentNumber}-${randomUUID().slice(0, 8).toUpperCase()}`;
   await allowOrderInBrowser(reference);
 
   const order = await prisma.$transaction(async (tx) => {
+    if (installment.plan.personalized) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId + ":" + installment.plan.itemId}, 0))`;
+    }
     const createdOrder = await tx.order.create({
       data: {
         userId,
@@ -408,10 +476,27 @@ export async function initiateInstallmentCheckout(params: {
       },
     });
 
-    await tx.installment.update({
-      where: { id: installment.id },
+    // Reserve against the snapshot read above. A competing checkout or payment
+    // changes the pointer/status and rolls back this entire order transaction.
+    const reserved = await tx.installment.updateMany({
+      where: {
+        id: installment.id,
+        orderId: installment.orderId,
+        status: { in: ["PENDING", "OVERDUE"] },
+        amount: installment.amount,
+        currency: installment.currency,
+        dueDate: installment.dueDate,
+        plan: { status: { in: ["ACTIVE", "PAST_DUE"] } },
+      },
       data: { orderId: createdOrder.id },
     });
+    if (reserved.count !== 1) {
+      throw new InstallmentError(
+        "La cuota ha cambiado o ya tiene un pago en curso. Actualiza la página.",
+        409,
+        "INSTALLMENT_CONFLICT"
+      );
+    }
 
     return createdOrder;
   });
@@ -423,17 +508,27 @@ export async function initiateInstallmentCheckout(params: {
     };
   }
 
-  const result = await createPayPalOrder({
-    amount,
-    currency: installment.currency as "USD" | "COP",
-    reference,
-    description: label,
-    customerEmail: installment.plan.user.email,
-    returnUrl: `${getAppUrl()}/pago/confirmacion?ref=${reference}`,
-    cancelUrl: `${getAppUrl()}/mi-cuenta/cuotas`,
-  });
+  const result = await createPayPalOrder(
+    {
+      amount,
+      currency: installment.currency as "USD" | "COP",
+      reference,
+      description: label,
+      customerEmail: installment.plan.user.email,
+      returnUrl: `${getAppUrl()}/pago/confirmacion?ref=${reference}`,
+      cancelUrl: `${getAppUrl()}/mi-cuenta/cuotas`,
+    },
+    order.id
+  );
 
   if (!result.success || !result.orderId || !result.approvalUrl) {
+    if (installment.plan.personalized) {
+      throw new InstallmentError(
+        "El resultado de PayPal está pendiente de conciliación. Contacta con administración antes de reintentar.",
+        409,
+        "PAYMENT_RECONCILIATION_REQUIRED"
+      );
+    }
     await prisma.$transaction([
       prisma.order.update({ where: { id: order.id }, data: { paymentStatus: "FAILED" } }),
       prisma.installment.update({ where: { id: installment.id }, data: { orderId: null } }),
@@ -491,6 +586,14 @@ export async function cancelInstallmentPlan(params: {
 
   if (!isAdmin && plan.userId !== actorUserId) {
     throw new InstallmentError("No autorizado.", 403, "FORBIDDEN");
+  }
+
+  if (plan.personalized) {
+    throw new InstallmentError(
+      "Contacta con administración para renegociar tu acuerdo.",
+      409,
+      "AGREEMENT_REQUIRES_RENEGOTIATION"
+    );
   }
 
   if (plan.status === "COMPLETED") {
@@ -605,6 +708,65 @@ export async function markInstallmentPaidManually(params: {
     throw new InstallmentError("Esta cuota ya figura como pagada.", 400, "ALREADY_PAID");
   }
 
+  if (installment.plan.personalized) {
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${installment.plan.userId + ":" + installment.plan.itemId}, 0))`;
+      const current = await tx.installment.findUnique({
+        where: { id: installmentId },
+        include: { order: true },
+      });
+      if (!current || current.status === "CANCELLED") {
+        throw new InstallmentError("La cuota ha cambiado.", 409);
+      }
+      if (current.status === "PAID") {
+        return tx.installmentPlan.findUnique({ where: { id: current.planId } });
+      }
+      if (current.orderId) {
+        throw new InstallmentError(
+          "Confirma o concilia la orden existente antes de registrar otro pago.",
+          409
+        );
+      }
+      const order = await tx.order.create({
+        data: {
+          userId: installment.plan.userId,
+          orderNumber: `MAN-${randomUUID()}`,
+          orderType: "COURSE",
+          itemId: installment.plan.itemId,
+          itemName: installment.plan.itemName,
+          amount: current.amount,
+          currency: current.currency,
+          paymentMethod: "BREB_MANUAL",
+          paymentStatus: "COMPLETED",
+          metadata: {
+            manualAdminConfirmation: true,
+            reason,
+            installmentPayment: {
+              planId: current.planId,
+              installmentId,
+              installmentNumber: current.installmentNumber,
+              totalInstallments: installment.plan.totalInstallments,
+            },
+          },
+        },
+      });
+      await tx.installment.update({ where: { id: installmentId }, data: { orderId: order.id } });
+      const result = await recordPaidInstallmentOrder(order, tx);
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          actorEmail,
+          entityType: "installment_plan",
+          entityId: current.planId,
+          action: "installment_paid_manual",
+          reason,
+          metadata: { orderId: order.id, installmentId },
+        },
+      });
+      return result;
+    });
+  }
+
   const reference = `MAN-C${installment.installmentNumber}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const order = await prisma.order.create({
     data: {
@@ -692,7 +854,7 @@ export async function syncOverdueInstallments(now = new Date()) {
           where: { id: plan.id },
           data: { status: "PAST_DUE" },
         });
-        if (plan.entitlementId && plan.paidThroughAt) {
+        if (plan.entitlementId && plan.paidThroughAt && !plan.personalized) {
           await tx.entitlement.update({
             where: { id: plan.entitlementId },
             data: { expiresAt: plan.paidThroughAt },

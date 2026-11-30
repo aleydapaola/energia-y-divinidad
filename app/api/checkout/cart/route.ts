@@ -95,16 +95,15 @@ export async function POST(request: NextRequest) {
 
     // Verificar que los cursos están publicados y activos
     for (const course of courses) {
+      if (course.visibility === "private") {
+        const { canViewPrivateCourse } = await import("@/lib/services/course-invitations");
+        if (!(await canViewPrivateCourse(session.user.id, course._id))) {
+          return NextResponse.json({ error: "Formación no disponible." }, { status: 404 });
+        }
+      }
       if (!course.published || course.status !== "active") {
         return NextResponse.json(
           { error: `El curso "${course.title}" no está disponible` },
-          { status: 400 }
-        );
-      }
-
-      if (course.visibility === "private") {
-        return NextResponse.json(
-          { error: `El curso "${course.title}" es privado y solo puede asignarse desde admin` },
           { status: 400 }
         );
       }
