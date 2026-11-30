@@ -1404,3 +1404,16 @@ Implementación adicional en /private/tmp/eyd-academia-preview-20261130, rama fe
 417/417 pruebas correctas, lint dirigido sin errores y TypeScript correcto. Integración Neon incluye ahora compra invitada pendiente y pasa; fixtures retiradas. Tarjeta segura de token Sanity sin respuesta (caducada). Build final en curso. El bloqueo afecta a configuración/QA real de privacidad, no requiere nueva aprobación del plan.
 
 Build local del checkpoint de medios correcto. Añadida posteriormente protección de certificados privados con dos tests correctos y typecheck correcto; lint final en curso. El candidato se guardará en rama de trabajo para despliegue exclusivamente Preview. Sanity privado y sandbox siguen sin verificación completa.
+
+## Academia · candidato remoto
+
+SHA de código 542d14328bbff4ee9e474c6b75db3bf5fa67187e, rama feat/academia-acuerdos-privados subida. Preview en compilación: dpl_GDYmJeBvqVVhuCJsZj5RH3sRen2h, https://energia-y-divinidad-ks4f4z2ib-aleyda-paola-vargas-projects.vercel.app. 419/419 tests, lint dirigido y tipos correctos. Integración Neon ampliada de invitaciones, repetición, suspensión y revocación/caducidad correcta; fixtures retiradas. No sustituye QA Vercel/sandbox. Token Sanity sigue pendiente; no se ha cambiado dataset ni contenido privado. Rama preview y alias compartido continúan en 0788bebe. Próximo paso: verificar Ready del candidato; después resolver credencial/configuración privada y QA real. Detalle y matriz en el plan maestro.
+
+
+## Último punto de control · Preview Ready
+
+Vercel inspect confirmó Ready para dpl_GDYmJeBvqVVhuCJsZj5RH3sRen2h, target Preview, código 542d14328bbff4ee9e474c6b75db3bf5fa67187e de feat/academia-acuerdos-privados. URL: https://energia-y-divinidad-ks4f4z2ib-aleyda-paola-vargas-projects.vercel.app. El build remoto incluye la protección de certificados y finalizó correctamente; migraciones sin pendientes. La versión funcional desplegada no cambia con el siguiente commit de documentación/tests.
+
+Pruebas: suite 419 correcta, dos casos GROQ adicionales correctos (privados publicados fuera de catálogo/recomendaciones y portada protegida sin ruta de almacenamiento), lint dirigido sin errores, tipos correctos, integración Neon de pagos/invitaciones/concurrencia correcta y fixtures retiradas. QA móvil de componentes aislados correcta. Las peticiones anónimas al candidato devuelven 302 de protección de Vercel: no se cuentan como pruebas de aplicación ni privacidad. Servidor de fixtures detenido y pestañas de prueba cerradas.
+
+Bloqueos y siguiente paso exacto: configurar token de lectura exclusivo de Sanity Preview por canal seguro (tarjetas sin respuesta), verificar lectura autenticada y cerrar dataset Preview; acceder al candidato mediante la autenticación autorizada de Vercel y preparar identidad de prueba. Verificar origen de callbacks/enlaces del candidato, carga y rangos Blob reales, dos alumnos, suspensión/restauración, invitaciones y pagos sandbox. Completar matriz y ensayo de recuperación antes de F4. Ninguna fase funcional se marca completa y no existe autorización para Production. No se han migrado ni borrado assets públicos antiguos.

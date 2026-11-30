@@ -218,3 +218,36 @@ Revisión adicional de F0.2.3/F2.1: la verificación pública de certificados re
 Build local de medios finalizado con salida 0. La protección posterior de certificados tiene dos tests y typecheck correctos; su build definitivo se comprobará en el candidato Preview. Pendientes configuración Sanity, cargas reales, QA autenticada y sandbox. No se ha recibido credencial y no se cambia el dataset público.
 
 Código de medios guardado en 3b9740d9. Lint final sin errores tras corregir dos símbolos ya sin uso en los archivos de certificados y la separación de imports del nuevo test. Base y cambios permanecen en la rama de trabajo, sin tocar main. Esta comprobación sustituye el estado «lint en curso» anterior.
+
+## Candidato remoto · continuación verificable
+
+Código subido únicamente a feat/academia-acuerdos-privados: 542d14328bbff4ee9e474c6b75db3bf5fa67187e. Vercel ha iniciado Preview dpl_GDYmJeBvqVVhuCJsZj5RH3sRen2h, URL https://energia-y-divinidad-ks4f4z2ib-aleyda-paola-vargas-projects.vercel.app. No se ha actualizado la rama preview ni su alias compartido; main/Production no se han modificado. No atribuir Ready hasta registrarlo.
+
+Suite completa actual: 419/419 correcta. Integración Neon ampliada correcta: compra invitada pendiente bloquea nuevo acuerdo; invitación gratuita de propietario verificado, segunda aceptación sin duplicados, suspensión conservada y un único progreso/entitlement; identidad ajena, invitación revocada y caducada rechazadas. Contenidos Sanity/proveedor simulados en esta integración; persistencia y transacciones reales exclusivamente Neon Preview. Todas las fixtures revertidas/retiradas. Estas pruebas no sustituyen QA autenticada ni sandbox.
+
+### Matriz operativa de evidencia y pendientes
+
+| Requisito | Evidencia actual | Pendiente obligatorio |
+| --- | --- | --- |
+| Planes distintos, cuotas iguales/desiguales y suma exacta | course-agreements.test + integración Neon | Recorrido administrativo autenticado |
+| Renegociación parcial e inmutabilidad de abonadas | Integración Neon, versión obsoleta rechazada | QA de formularios con conflictos |
+| Pago idempotente y ausencia de órdenes duplicadas | Pruebas checkout/conciliación + concurrencia Neon | Captura/webhook PayPal sandbox y reintentos reales |
+| Pago manual, saldos y vencimientos | Integración Bre-B simulada; pruebas monetarias/vencidos | QA administrativa de conciliación en Vercel |
+| Acceso independiente, suspensión y progreso | Prioridad de suspensión, integración con invitación repetida | Suspender/restaurar en UI autenticada y verificar descarga |
+| Invitaciones vinculadas a identidad y estado | Tests unitarios e integración Neon | Alta/login real, correo verificado, enlaces de candidato |
+| Privacidad pública, metadatos y certificados | Guards, pruebas de archivos/certificados, validación Studio | Token/dataset privado, inspección anónima/cachés de candidato |
+| Medios protegidos compartidos | Carga/stream implementados, tests de autorización y traversal | Carga real Blob, rangos, acceso cruzado, transición de assets antiguos |
+| Equivalencia público/privado y compras independientes | Modelos/servicios compartidos, suite 419 | Regresión autenticada completa de candidato |
+| Mobile first | Fixtures de panel y selector a 375 y escritorio | Recorridos completos reales en Preview |
+| Migración y recuperación | Migración aditiva aplicada en Preview, integración correcta, guía de reversión | Ensayo final de despliegue/recuperación sin pérdida de pagos |
+
+No se considera terminado el proyecto. El bloqueo principal requiere configurar PREVIEW_SANITY_READ_TOKEN por canal seguro y cerrar el dataset Preview con lectura autenticada comprobada. Después quedan QA real de medios, recorridos autenticados y sandbox; no basta con entregar el token para dar el plan por cerrado. La URL de candidato es distinta del alias Preview compartido: comprobar callbacks y enlaces antes del QA; no atribuir resultados del alias antiguo al nuevo código.
+
+
+## Último punto de control · Preview Ready
+
+Vercel inspect confirmó Ready para dpl_GDYmJeBvqVVhuCJsZj5RH3sRen2h, target Preview, código 542d14328bbff4ee9e474c6b75db3bf5fa67187e de feat/academia-acuerdos-privados. URL: https://energia-y-divinidad-ks4f4z2ib-aleyda-paola-vargas-projects.vercel.app. El build remoto incluye la protección de certificados y finalizó correctamente; migraciones sin pendientes. La versión funcional desplegada no cambia con el siguiente commit de documentación/tests.
+
+Pruebas: suite 419 correcta, dos casos GROQ adicionales correctos (privados publicados fuera de catálogo/recomendaciones y portada protegida sin ruta de almacenamiento), lint dirigido sin errores, tipos correctos, integración Neon de pagos/invitaciones/concurrencia correcta y fixtures retiradas. QA móvil de componentes aislados correcta. Las peticiones anónimas al candidato devuelven 302 de protección de Vercel: no se cuentan como pruebas de aplicación ni privacidad. Servidor de fixtures detenido y pestañas de prueba cerradas.
+
+Bloqueos y siguiente paso exacto: configurar token de lectura exclusivo de Sanity Preview por canal seguro (tarjetas sin respuesta), verificar lectura autenticada y cerrar dataset Preview; acceder al candidato mediante la autenticación autorizada de Vercel y preparar identidad de prueba. Verificar origen de callbacks/enlaces del candidato, carga y rangos Blob reales, dos alumnos, suspensión/restauración, invitaciones y pagos sandbox. Completar matriz y ensayo de recuperación antes de F4. Ninguna fase funcional se marca completa y no existe autorización para Production. No se han migrado ni borrado assets públicos antiguos.

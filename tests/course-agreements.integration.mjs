@@ -170,6 +170,28 @@ try {
         (await tx.installment.findUniqueOrThrow({ where: { id: manualInstallment.id } })).status,
         "PAID"
       );
+      const freeCourseId = `private-free-${id}`;
+      const source = { fetch: async () => ({ _id: freeCourseId, title: "Isolated private course", isFree: true }), withConfig() { return this; } };
+      const invitations = load("lib/services/course-invitations.ts", {
+        "@/lib/prisma": { prisma: db }, "@/sanity/lib/client": { client: source },
+      });
+      const invitation = await invitations.createCourseInvitation(freeCourseId, user.email, actor);
+      await assert.rejects(invitations.acceptCourseInvitation(invitation.token, second.id), /correo/);
+      const suspendedAt = new Date("2026-11-01T00:00:00Z");
+      await tx.courseEnrollment.create({ data: { userId: user.id, courseId: freeCourseId, suspendedAt } });
+      await invitations.acceptCourseInvitation(invitation.token, user.id);
+      await invitations.acceptCourseInvitation(invitation.token, user.id);
+      const enrollment = await tx.courseEnrollment.findUniqueOrThrow({ where: { userId_courseId: { userId: user.id, courseId: freeCourseId } } });
+      assert.deepEqual(enrollment.suspendedAt, suspendedAt);
+      assert.equal(await tx.entitlement.count({ where: { userId: user.id, resourceId: freeCourseId } }), 1);
+      assert.equal(await tx.courseProgress.count({ where: { userId: user.id, courseId: freeCourseId } }), 1);
+      const revoked = await invitations.createCourseInvitation(freeCourseId, user.email, actor);
+      await tx.courseInvitation.update({ where: { id: revoked.id }, data: { revokedAt: new Date() } });
+      await assert.rejects(invitations.acceptCourseInvitation(revoked.token, user.id), /correo/);
+      const expired = await invitations.createCourseInvitation(freeCourseId, user.email, actor);
+      await tx.courseInvitation.update({ where: { id: expired.id }, data: { expiresAt: new Date(0) } });
+      await assert.rejects(invitations.acceptCourseInvitation(expired.token, user.id), /correo/);
+      console.log("Preview invitation integration passed: verified owner, repeat acceptance, preserved suspension/progress, revoked and expired rejection.");
       console.log(
         "Preview integration passed: distinct plans, paid installment immutability, renegotiation, stale revision, idempotent fulfillment, audit and progress."
       );
