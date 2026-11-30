@@ -69,8 +69,11 @@ function describeDelta(total: number, base: number, currency: "COP" | "USD") {
     return null;
   }
   const diff = roundInstallmentMoney(total - base, currency);
-  if (diff <= 0) {
-    return { text: "Debe superar el precio al contado", tone: "warning" as const };
+  if (diff < 0) {
+    return { text: "No puede ser menor que el precio al contado", tone: "warning" as const };
+  }
+  if (diff === 0) {
+    return { text: "Sin recargo (0 %)", tone: "neutral" as const };
   }
   const pct = Math.round((diff / base) * 1000) / 10;
   const formatted = currency === "COP" ? formatCOP(diff) : formatUSD(diff);
@@ -146,7 +149,7 @@ export function InstallmentConfigManager({
       {
         localId: `new-${Date.now()}-${Math.random()}`,
         count: String(count),
-        surchargePercent: "10",
+        surchargePercent: "0",
         amountCOP: "",
         amountUSD: "",
         label: "",
@@ -499,9 +502,9 @@ export function InstallmentConfigManager({
                   </div>
 
                   <p className="text-xs text-gray-600 font-dm-sans">
-                    Define un recargo sobre el precio al contado para cada opción. Los importes
-                    calculados se redondean hacia arriba. Deja el porcentaje vacío para introducir
-                    los importes manualmente.
+                    Por defecto las cuotas se calculan sin recargo (0 %). Puedes dejarlo en 0,
+                    indicar un recargo opcional o dejar el porcentaje vacío para introducir los
+                    importes manualmente. Los importes calculados se redondean hacia arriba.
                   </p>
 
                   {rows.length === 0 ? (
@@ -576,7 +579,7 @@ export function InstallmentConfigManager({
                             </div>
 
                             <label className="block text-xs font-medium text-gray-700 font-dm-sans">
-                              Recargo sobre el contado (%)
+                              Recargo opcional sobre el contado (%)
                               <input
                                 type="number"
                                 min={0}

@@ -382,21 +382,25 @@ test("paying final installment marks plan COMPLETED and makes entitlement perman
   assert.equal(entitlement.revoked, false);
 });
 
-test("installment offer config validation, suggestions and strict higher-than-cash rule", () => {
-  // Default suggestion (+10% rounded cleanly) must always exceed cash price
-  const suggestedCOP = calc.suggestInstallmentAmount(100000, 3, "COP");
-  assert.ok(suggestedCOP * 3 > 100000, "Suggested COP total must exceed cash price");
-  const suggestedUSD = calc.suggestInstallmentAmount(100, 3, "USD");
-  assert.ok(suggestedUSD * 3 > 100, "Suggested USD total must exceed cash price");
+test("installment offer config validation, suggestions and no-below-cash rule", () => {
+  // Default suggestion (0% surcharge, rounded up) matches or covers cash price without interest
+  const suggestedCOP = calc.suggestInstallmentAmount(9000000, 6, "COP");
+  assert.equal(suggestedCOP, 1500000);
+  const suggestedUSD = calc.suggestInstallmentAmount(2500, 6, "USD");
+  assert.equal(suggestedUSD, 416.67);
+  assert.ok(suggestedUSD * 6 >= 2500, "Suggested USD total must cover cash price");
 
-  // Options whose total <= cash price are filtered out at checkout
+  // Optional positive surcharge still exceeds cash price
+  assert.ok(calc.suggestInstallmentAmount(100000, 3, "COP", 10) * 3 > 100000);
+
+  // Options equal to cash price (0% surcharge) are allowed; strictly cheaper than cash are filtered out
   const filteredAtCheckout = calc.getAvailableInstallmentOptions(
     {
       enabled: true,
       options: [
-        { count: 2, amountCOP: 200000, amountUSD: 50 }, // equal to cash -> must be excluded
+        { count: 2, amountCOP: 200000, amountUSD: 50 }, // equal to cash (0% surcharge) -> allowed
         { count: 3, amountCOP: 120000, amountUSD: 30 }, // cheaper than cash -> must be excluded
-        { count: 4, amountCOP: 110000, amountUSD: 28 }, // more expensive than cash -> allowed
+        { count: 4, amountCOP: 110000, amountUSD: 28 }, // optional surcharge -> allowed
       ],
     },
     "COP",
@@ -404,8 +408,10 @@ test("installment offer config validation, suggestions and strict higher-than-ca
   );
   assert.deepEqual(
     filteredAtCheckout.map((o) => o.count),
-    [4]
+    [2, 4]
   );
+  assert.equal(filteredAtCheckout[0].surchargeAmount, 0);
+  assert.equal(filteredAtCheckout[0].surchargePercent, 0);
 
   const normalized = calc.validateInstallmentConfigInput({
     itemType: "course",
@@ -417,7 +423,7 @@ test("installment offer config validation, suggestions and strict higher-than-ca
     basePriceUSD: 100,
     options: [
       { count: 3, amountCOP: 160000, amountUSD: 45 },
-      { count: 2, amountCOP: 220000, amountUSD: 60, label: "2 pagos" },
+      { count: 2, amountCOP: 200000, amountUSD: 50, label: "2 pagos sin recargo" },
     ],
   });
   assert.deepEqual(
@@ -425,7 +431,7 @@ test("installment offer config validation, suggestions and strict higher-than-ca
     [2, 3]
   );
 
-  // Rejects installment total equal to or cheaper than cash price when enabled
+  // Rejects installment total strictly cheaper than cash price when enabled
   assert.throws(
     () =>
       calc.validateInstallmentConfigInput({
@@ -436,9 +442,9 @@ test("installment offer config validation, suggestions and strict higher-than-ca
         graceDays: 5,
         basePriceCOP: 400000,
         basePriceUSD: 100,
-        options: [{ count: 2, amountCOP: 200000, amountUSD: 55 }],
+        options: [{ count: 2, amountCOP: 199000, amountUSD: 55 }],
       }),
-    /debe ser mayor que el precio al contado/
+    /no puede ser menor que el precio al contado/
   );
   assert.throws(
     () =>
@@ -450,9 +456,9 @@ test("installment offer config validation, suggestions and strict higher-than-ca
         graceDays: 5,
         basePriceCOP: 400000,
         basePriceUSD: 100,
-        options: [{ count: 2, amountCOP: 220000, amountUSD: 50 }],
+        options: [{ count: 2, amountCOP: 200000, amountUSD: 49 }],
       }),
-    /debe ser mayor que el precio al contado/
+    /no puede ser menor que el precio al contado/
   );
 
   // Rejects enabling with zero options
@@ -486,54 +492,55 @@ test("installment offer config validation, suggestions and strict higher-than-ca
     /duplicadas/
   );
 
-  // Flags warning when installment total does not exceed cash price (equal OR cheaper)
-  assert.match(
-    calc.computeInstallmentPriceWarning(
-      { enabled: true, options: [{ count: 2, amountCOP: 200000, amountUSD: 55 }] },
-      400000,
-      100
-    ) || "",
-    /no supera el precio contado/
-  );
-
+  // Flags warning only when installment total drops below cash price (equal is valid without warning)
   assert.equal(
     calc.computeInstallmentPriceWarning(
-      { enabled: true, options: [{ count: 2, amountCOP: 220000, amountUSD: 55 }] },
+      { enabled: true, options: [{ count: 2, amountCOP: 200000, amountUSD: 50 }] },
       400000,
       100
     ),
     null
   );
+  assert.match(
+    calc.computeInstallmentPriceWarning(
+      { enabled: true, options: [{ count: 2, amountCOP: 190000, amountUSD: 55 }] },
+      400000,
+      100
+    ) || "",
+    /por debajo del precio contado/
+  );
 });
 
-test("installment options apply a different surcharge per count using catalog prices", () => {
+test("installment options support 0% default and optional per-count surcharges using catalog prices", () => {
   const input = {
     itemType: "course",
     itemKey: "course-123",
     enabled: true,
     options: [
-      { count: 2, surchargePercent: 7.5, amountCOP: 1, amountUSD: 1 },
+      { count: 2, surchargePercent: 0, amountCOP: 1, amountUSD: 1 },
       { count: 3, surchargePercent: 15 },
-      { count: 4, amountCOP: 31000, amountUSD: 31 },
+      { count: 4, amountCOP: 2250000, amountUSD: 625 },
+      { count: 6, surchargePercent: 0 },
     ],
   };
-  assert.equal(calc.validateInstallmentConfigInput(input).options[1].surchargePercent, 15);
+  assert.equal(calc.validateInstallmentConfigInput(input).options[0].surchargePercent, 0);
   assert.deepEqual(
-    calc.validateInstallmentConfigInput({ ...input, basePriceCOP: 100000, basePriceUSD: 100 })
+    calc.validateInstallmentConfigInput({ ...input, basePriceCOP: 9000000, basePriceUSD: 2500 })
       .options,
     [
-      { count: 2, amountCOP: 53750, amountUSD: 53.75, surchargePercent: 7.5 },
-      { count: 3, amountCOP: 38334, amountUSD: 38.34, surchargePercent: 15 },
-      { count: 4, amountCOP: 31000, amountUSD: 31 },
+      { count: 2, amountCOP: 4500000, amountUSD: 1250, surchargePercent: 0 },
+      { count: 3, amountCOP: 3450000, amountUSD: 958.34, surchargePercent: 15 },
+      { count: 4, amountCOP: 2250000, amountUSD: 625 },
+      { count: 6, amountCOP: 1500000, amountUSD: 416.67, surchargePercent: 0 },
     ]
   );
   assert.throws(
     () =>
       calc.validateInstallmentConfigInput({
         ...input,
-        options: [{ count: 2, surchargePercent: 0 }],
+        options: [{ count: 2, surchargePercent: -1 }],
       }),
-    /porcentaje mayor a 0/
+    /0 o mayor/
   );
 });
 

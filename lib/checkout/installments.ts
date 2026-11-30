@@ -101,8 +101,8 @@ export function getAvailableInstallmentOptions(
     }
 
     const totalAmount = roundInstallmentMoney(installmentAmount * count, currency);
-    if (totalAmount <= baseAmount) {
-      // Regla comercial: pagar en cuotas siempre debe ser más caro que pagar al contado.
+    if (totalAmount < baseAmount) {
+      // Regla comercial: pagar en cuotas nunca puede quedar por debajo del precio al contado.
       continue;
     }
     const surchargeAmount = roundInstallmentMoney(totalAmount - baseAmount, currency);
@@ -221,19 +221,19 @@ export function suggestInstallmentAmount(
   basePrice: number,
   count: number,
   currency: "COP" | "USD",
-  surchargePercent = 10
+  surchargePercent = 0
 ): number {
   if (!Number.isFinite(basePrice) || basePrice <= 0 || !Number.isInteger(count) || count < 2) {
     return 0;
   }
-  if (!Number.isFinite(surchargePercent) || surchargePercent <= 0) {
+  if (!Number.isFinite(surchargePercent) || surchargePercent < 0) {
     return 0;
   }
 
   const scale = currency === "COP" ? 1 : 100;
   const baseUnits = Math.round(basePrice * scale);
   const targetUnitsPerInstallment = (baseUnits * (100 + surchargePercent)) / (100 * count);
-  const minimumUnitsPerInstallment = Math.floor(baseUnits / count) + 1;
+  const minimumUnitsPerInstallment = Math.ceil(baseUnits / count);
   return Math.max(Math.ceil(targetUnitsPerInstallment), minimumUnitsPerInstallment) / scale;
 }
 
@@ -300,9 +300,9 @@ export function validateInstallmentConfigInput(raw: {
       surchargePercent !== undefined &&
       (typeof surchargePercent !== "number" ||
         !Number.isFinite(surchargePercent) ||
-        surchargePercent <= 0)
+        surchargePercent < 0)
     ) {
-      throw new Error(`El recargo para ${count} cuotas debe ser un porcentaje mayor a 0.`);
+      throw new Error(`El recargo para ${count} cuotas debe ser 0 o mayor.`);
     }
 
     const parsedCOP =
@@ -333,18 +333,18 @@ export function validateInstallmentConfigInput(raw: {
     if (enabled) {
       if (baseCOP > 0 && amountCOP > 0) {
         const totalCOP = roundInstallmentMoney(amountCOP * count, "COP");
-        if (totalCOP <= baseCOP) {
+        if (totalCOP < baseCOP) {
           throw new Error(
-            `El total en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) debe ser mayor que el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
+            `El total en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) no puede ser menor que el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
           );
         }
       }
 
       if (baseUSD > 0 && amountUSD > 0) {
         const totalUSD = roundInstallmentMoney(amountUSD * count, "USD");
-        if (totalUSD <= baseUSD) {
+        if (totalUSD < baseUSD) {
           throw new Error(
-            `El total en ${count} cuotas ($${totalUSD.toFixed(2)} USD) debe ser mayor que el precio al contado ($${baseUSD.toFixed(2)} USD).`
+            `El total en ${count} cuotas ($${totalUSD.toFixed(2)} USD) no puede ser menor que el precio al contado ($${baseUSD.toFixed(2)} USD).`
           );
         }
       }
@@ -400,16 +400,16 @@ export function computeInstallmentPriceWarning(
     if (
       priceCOP > 0 &&
       amountCOP > 0 &&
-      roundInstallmentMoney(amountCOP * count, "COP") <= roundInstallmentMoney(priceCOP, "COP")
+      roundInstallmentMoney(amountCOP * count, "COP") < roundInstallmentMoney(priceCOP, "COP")
     ) {
-      return "Alguna opción no supera el precio contado actual en COP y quedará oculta en checkout hasta actualizar el importe.";
+      return "Alguna opción queda por debajo del precio contado actual en COP y quedará oculta en checkout hasta actualizar el importe.";
     }
     if (
       priceUSD > 0 &&
       amountUSD > 0 &&
-      roundInstallmentMoney(amountUSD * count, "USD") <= roundInstallmentMoney(priceUSD, "USD")
+      roundInstallmentMoney(amountUSD * count, "USD") < roundInstallmentMoney(priceUSD, "USD")
     ) {
-      return "Alguna opción no supera el precio contado actual en USD y quedará oculta en checkout hasta actualizar el importe.";
+      return "Alguna opción queda por debajo del precio contado actual en USD y quedará oculta en checkout hasta actualizar el importe.";
     }
   }
 

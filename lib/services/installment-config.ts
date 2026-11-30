@@ -61,7 +61,7 @@ function parseOptionsJson(raw: unknown): NormalizedInstallmentOptionInput[] {
       amountUSD: Number.isFinite(amountUSD) && amountUSD > 0 ? amountUSD : 0,
       ...(typeof surchargePercent === "number" &&
       Number.isFinite(surchargePercent) &&
-      surchargePercent > 0
+      surchargePercent >= 0
         ? { surchargePercent }
         : {}),
       ...(label ? { label } : {}),
