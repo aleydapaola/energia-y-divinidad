@@ -256,26 +256,24 @@ export async function POST(request: NextRequest) {
     // ============================================
     if (finalAmount === 0) {
       // Crear orden completada sin pasar por pasarela
-      const order = await prisma.order.create({
-        data: {
-          userId: session.user.id,
-          orderNumber: reference,
-          orderType: "COURSE",
-          itemId: courseIds.join(","), // Múltiples IDs separados por coma
-          itemName: orderName,
-          amount: 0,
-          originalAmount: subtotal,
-          discountAmount: discountAmount,
-          discountCodeId: discountCodeId,
-          discountCode: discountCodeValue?.toUpperCase(),
-          currency,
-          paymentMethod: "FREE",
-          paymentStatus: "COMPLETED",
-          metadata: {
-            courseIds,
-            items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
-            freeOrder: true,
-          },
+      const order = await (await import("@/lib/checkout/course-orders")).createCourseCatalogOrder({
+        userId: session.user.id,
+        orderNumber: reference,
+        orderType: "COURSE",
+        itemId: courseIds.join(","), // Múltiples IDs separados por coma
+        itemName: orderName,
+        amount: 0,
+        originalAmount: subtotal,
+        discountAmount: discountAmount,
+        discountCodeId: discountCodeId,
+        discountCode: discountCodeValue?.toUpperCase(),
+        currency,
+        paymentMethod: "FREE",
+        paymentStatus: "COMPLETED",
+        metadata: {
+          courseIds,
+          items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
+          freeOrder: true,
         },
       });
 
@@ -319,27 +317,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "El pedido requiere un pago." }, { status: 400 });
     }
     // Crear orden pendiente
-    const order = await prisma.order.create({
-      data: {
-        userId: session.user.id,
-        orderNumber: reference,
-        orderType: "COURSE",
-        itemId: courseIds.join(","),
-        itemName: orderName,
-        amount: finalAmount,
-        originalAmount: subtotal,
-        discountAmount: discountAmount > 0 ? discountAmount : null,
-        discountCodeId: discountCodeId || null,
-        discountCode: discountCodeValue?.toUpperCase() || null,
-        currency,
-        paymentMethod: getPaymentMethodEnum(paymentMethod),
-        paymentStatus: "PENDING",
-        metadata: {
-          courseIds,
-          items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
-          ...(breb ? { brebSimulation: breb.simulation } : {}),
-          ...(installmentPlanMeta ? { installmentPlan: installmentPlanMeta } : {}),
-        },
+    const order = await (await import("@/lib/checkout/course-orders")).createCourseCatalogOrder({
+      userId: session.user.id,
+      orderNumber: reference,
+      orderType: "COURSE",
+      itemId: courseIds.join(","),
+      itemName: orderName,
+      amount: finalAmount,
+      originalAmount: subtotal,
+      discountAmount: discountAmount > 0 ? discountAmount : null,
+      discountCodeId: discountCodeId || null,
+      discountCode: discountCodeValue?.toUpperCase() || null,
+      currency,
+      paymentMethod: getPaymentMethodEnum(paymentMethod),
+      paymentStatus: "PENDING",
+      metadata: {
+        courseIds,
+        items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
+        ...(breb ? { brebSimulation: breb.simulation } : {}),
+        ...(installmentPlanMeta ? { installmentPlan: installmentPlanMeta } : {}),
       },
     });
 

@@ -6,6 +6,7 @@ export default defineType({
   type: 'object',
   icon: () => '📎',
   fields: [
+    defineField({ name: 'privateFile', title: 'Archivo protegido', type: 'coursePrivateFile', description: 'Solo se entrega a alumnos con acceso a la lección. Tiene prioridad sobre el archivo público.' }),
     defineField({
       name: 'title',
       title: 'Título del Recurso',

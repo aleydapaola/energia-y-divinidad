@@ -337,7 +337,7 @@ export async function getCertificateData(
 /**
  * Verify a certificate by its number (public endpoint)
  */
-export async function verifyCertificate(certificateNumber: string): Promise<{
+export async function verifyCertificate(certificateNumber: string, requesterId?: string): Promise<{
   valid: boolean
   expired?: boolean
   certificate?: {
@@ -353,6 +353,8 @@ export async function verifyCertificate(certificateNumber: string): Promise<{
       certificateNumber,
     },
     select: {
+      userId: true,
+      courseId: true,
       studentName: true,
       courseName: true,
       issuedAt: true,
@@ -365,6 +367,17 @@ export async function verifyCertificate(certificateNumber: string): Promise<{
     return { valid: false }
   }
 
+  const course = await client.withConfig({ useCdn: false }).fetch<{ visibility?: string } | null>(
+    '*[_type == "course" && _id == $id][0]{visibility}', { id: certificate.courseId }, { cache: "no-store" }
+  )
+  if (!course) { return { valid: false } }
+  if (course.visibility === 'private') {
+    if (!requesterId) { return { valid: false } }
+    const requester = await prisma.user.findFirst({ where: { id: requesterId, deletedAt: null }, select: { role: true } })
+    if (!requester || (requesterId !== certificate.userId && requester.role !== 'ADMIN')) { return { valid: false } }
+  }
+  const { userId: _owner, courseId: _course, ...publicCertificate } = certificate
+
   // Check if expired
   const expired = certificate.validUntil
     ? new Date() > certificate.validUntil
@@ -373,7 +386,7 @@ export async function verifyCertificate(certificateNumber: string): Promise<{
   return {
     valid: !expired,
     expired,
-    certificate,
+    certificate: publicCertificate,
   }
 }
 

@@ -46,6 +46,13 @@ try {
         installments: ["80", "40", "40", "40"].map((amount) => ({ amount, dueDate: "2026-12-10" })),
       };
       const actor = { id: user.id, email: user.email };
+      const guestCourseId = `guest-fixture-${id}`;
+      await tx.order.create({ data: {
+        orderNumber: `${id}-guest`, orderType: "COURSE", itemId: guestCourseId,
+        itemName: "Isolated pending guest purchase", guestEmail: user.email,
+        amount: 200, currency: "USD", paymentMethod: "PAYPAL_DIRECT", paymentStatus: "PENDING",
+      } });
+      await assert.rejects(agreements.saveCourseAgreement({ ...input, courseId: guestCourseId }, actor), /compra o plan anterior/);
       const first = await agreements.saveCourseAgreement(input, actor);
       const other = await agreements.saveCourseAgreement(
         {

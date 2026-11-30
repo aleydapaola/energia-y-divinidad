@@ -96,7 +96,12 @@ export const membershipAccessCompactProjection = `
  * El tipo coverImage ya tiene campos alt y caption integrados
  */
 export const coverImageProjection = `
-  coverImage {
+  "coverImage": select(
+    _type == "course" && defined(privateCoverFile.fileId) => {
+      "privateUrl": "/api/courses/" + _id + "/files/" + _id + "/" + privateCoverFile.fileId,
+      "alt": title
+    },
+    coverImage {
     asset-> {
       _id,
       "_ref": ^.asset._ref,
@@ -110,6 +115,7 @@ export const coverImageProjection = `
     hotspot,
     crop
   }
+  )
 `
 
 /**

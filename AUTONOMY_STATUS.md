@@ -1396,3 +1396,11 @@ Dependencias propias y Prisma regenerado. Migración 20261130210000_course_agree
 ## Reanudación verificada · 30/11/2026
 
 Se conserva la rama feat/academia-acuerdos-privados sobre 0788bebe y los cambios pendientes. En esta reanudación: TypeScript correcto; 23/23 pruebas específicas de acuerdos, invitaciones, autorización de quizzes, reserva concurrente, conciliación y cuotas correctas; git diff --check correcto. Son pruebas locales con dobles, no acreditan sandbox ni QA autenticada. No se han ejecutado migraciones ni desplegado cambios. Sigue pendiente el token Sanity Preview mediante tarjeta segura, entrega protegida de archivos y validación integral. Próximo paso: configurar lectura autenticada exclusivamente de prueba, verificar privacidad y continuar QA; ninguna fase adicional se marca completada.
+
+## Academia · medios protegidos y cobro único · continuación
+
+Implementación adicional en /private/tmp/eyd-academia-preview-20261130, rama feat/academia-acuerdos-privados, sobre primer commit 1db2f53c. Vercel y rama preview revalidados en 0788bebe. Se añadieron carga/entrega de medios privados reutilizando Blob, validación de publicación privada en Studio, metadatos genéricos, bloqueo de checkout general cuando existe acuerdo y corrección de carrera de vencidos. Suite amplia 415 correcta, pruebas nuevas de privacidad correctas, integración Neon correcta antes del último caso invitado, build previo correcto; comprobación final en curso. QA simulada del selector de archivos a 375/1440 correcta. Token Sanity Preview todavía ausente; no se ha cerrado dataset ni publicado contenido privado. Ver último checkpoint y guía enlazada del plan maestro. No Production.
+
+417/417 pruebas correctas, lint dirigido sin errores y TypeScript correcto. Integración Neon incluye ahora compra invitada pendiente y pasa; fixtures retiradas. Tarjeta segura de token Sanity sin respuesta (caducada). Build final en curso. El bloqueo afecta a configuración/QA real de privacidad, no requiere nueva aprobación del plan.
+
+Build local del checkpoint de medios correcto. Añadida posteriormente protección de certificados privados con dos tests correctos y typecheck correcto; lint final en curso. El candidato se guardará en rama de trabajo para despliegue exclusivamente Preview. Sanity privado y sandbox siguen sin verificación completa.

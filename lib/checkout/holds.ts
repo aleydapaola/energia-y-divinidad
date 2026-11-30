@@ -87,6 +87,10 @@ export async function createHeldCheckoutOrder(
   capacity?: number | null,
   db: PrismaClient = prisma
 ) {
+  if (data.orderType === "COURSE") {
+    const { createCourseCatalogOrder } = await import("@/lib/checkout/course-orders");
+    return createCourseCatalogOrder(data, db);
+  }
   return withInventory(
     data,
     async (tx, resource, duration) => {

@@ -843,24 +843,42 @@ export async function syncOverdueInstallments(now = new Date()) {
 
   let markedPastDue = 0;
   for (const plan of plans) {
-    const oldest = plan.installments[0];
-    if (!oldest) {
-      continue;
-    }
-    const graceCutoff = addDaysUtc(oldest.dueDate, plan.graceDays);
-    if (now >= graceCutoff) {
-      await prisma.$transaction(async (tx) => {
-        await tx.installmentPlan.update({
-          where: { id: plan.id },
-          data: { status: "PAST_DUE" },
-        });
-        if (plan.entitlementId && plan.paidThroughAt && !plan.personalized) {
-          await tx.entitlement.update({
-            where: { id: plan.entitlementId },
-            data: { expiresAt: plan.paidThroughAt },
-          });
-        }
+    const marked = await prisma.$transaction(async (tx) => {
+      if (plan.personalized) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${plan.userId + ":" + plan.itemId}, 0))`;
+      }
+      // A payment or renegotiation may have finished since the candidate scan.
+      const current = await tx.installmentPlan.findUnique({
+        where: { id: plan.id },
+        include: {
+          installments: {
+            where: { status: "OVERDUE" },
+            orderBy: { dueDate: "asc" },
+            take: 1,
+          },
+        },
       });
+      const oldest = current?.installments[0];
+      if (!current || current.status !== "ACTIVE" || !oldest ||
+          now < addDaysUtc(oldest.dueDate, current.graceDays)) {
+        return false;
+      }
+      const updated = await tx.installmentPlan.updateMany({
+        where: { id: current.id, status: "ACTIVE", installments: { some: { status: "OVERDUE" } } },
+        data: { status: "PAST_DUE" },
+      });
+      if (!updated.count) {
+        return false;
+      }
+      if (current.entitlementId && current.paidThroughAt && !current.personalized) {
+        await tx.entitlement.update({
+          where: { id: current.entitlementId },
+          data: { expiresAt: current.paidThroughAt },
+        });
+      }
+      return true;
+    });
+    if (marked) {
       markedPastDue++;
     }
   }

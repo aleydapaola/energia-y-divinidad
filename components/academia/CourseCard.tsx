@@ -60,7 +60,7 @@ export function CourseCard({ course, currency = "COP", showAddToCart = true }: C
       <Link href={courseHref} className="relative block aspect-video overflow-hidden">
         {course.coverImage ? (
           <Image
-            src={urlFor(course.coverImage).width(640).height(360).url()}
+            src={course.coverImage.privateUrl || urlFor(course.coverImage).width(640).height(360).url()}
             alt={course.coverImage.alt || course.title}
             fill
             sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"

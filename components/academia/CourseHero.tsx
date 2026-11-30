@@ -95,7 +95,7 @@ export function CourseHero({ course, onPlayPreview }: CourseHeroProps) {
             <div className="relative rounded-2xl overflow-hidden shadow-2xl aspect-video">
               {course.coverImage ? (
                 <Image
-                  src={urlFor(course.coverImage).width(1280).height(720).url()}
+                  src={course.coverImage.privateUrl || urlFor(course.coverImage).width(1280).height(720).url()}
                   alt={course.coverImage.alt || course.title}
                   fill
                   className="object-cover"

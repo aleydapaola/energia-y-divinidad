@@ -98,6 +98,20 @@ export async function saveCourseAgreement(
         409
       );
     }
+    if (!before) {
+      const [legacyPlan, existingOrder] = await Promise.all([
+        tx.installmentPlan.findFirst({ where: { userId: input.userId, itemId: input.courseId,
+          orderType: "COURSE", personalized: false, status: { not: "CANCELLED" } }, select: { id: true } }),
+        tx.order.findFirst({ where: { orderType: "COURSE",
+          AND: [{ OR: [{ userId: input.userId }, { guestEmail: user.email }] }],
+          paymentStatus: { in: ["PENDING", "PROCESSING", "COMPLETED"] },
+          OR: [{ itemId: input.courseId }, { metadata: { path: ["courseIds"], array_contains: [input.courseId] } }],
+        }, select: { id: true } }),
+      ]);
+      if (legacyPlan || existingOrder) {
+        throw new InstallmentError("Existe una compra o plan anterior. Concílialo antes de crear otro acuerdo para esta formación.", 409);
+      }
+    }
     const paidRows = before?.installments.filter((row) => row.status === "PAID") ?? [];
     const paid = paidRows.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
     const { total, rows } = agreementSchedule(input, paid);

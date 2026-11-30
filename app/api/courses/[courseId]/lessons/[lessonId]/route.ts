@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { canAccessCourse, canAccessLesson } from "@/lib/course-access";
+import { resolveCourseFiles } from "@/lib/course-files";
 import { sanityFetch } from "@/sanity/lib/fetch";
 import { LESSON_BY_ID_QUERY } from "@/sanity/lib/queries";
 
@@ -28,7 +29,7 @@ export async function GET(
     }
 
     const courseData = await sanityFetch<any>({
-      query: `*[_type == "course" && _id == $courseId][0] {
+      query: `*[_type == "course" && _id == $courseId && published == true][0] {
         _id,
         dripEnabled,
         defaultDripDays,
@@ -40,6 +41,7 @@ export async function GET(
               unlockDate,
               "lessons": lessons[]-> {
                 _id,
+                published,
                 order,
                 isFreePreview,
                 dripMode,
@@ -54,6 +56,7 @@ export async function GET(
                 count(lessons) > 0 => lessons[] {
                   "_id": lesson->_id,
                   "order": lesson->order,
+                  "published": lesson->published,
                   "isFreePreview": coalesce(isFreePreview, lesson->isFreePreview),
                   "dripMode": coalesce(dripMode, lesson->dripMode),
                   "dripOffsetDays": coalesce(dripOffsetDays, lesson->dripOffsetDays),
@@ -61,6 +64,7 @@ export async function GET(
                 },
                 module->lessons[]-> {
                   _id,
+                  published,
                   order,
                   isFreePreview,
                   dripMode,
@@ -73,6 +77,7 @@ export async function GET(
         },
         "simpleLesson": simpleLesson-> {
           _id,
+          published,
           order,
           isFreePreview,
           "dripMode": coalesce(^.simpleLessonDripMode, dripMode),
@@ -108,7 +113,7 @@ export async function GET(
       }
     }
 
-    if (!courseLesson) {
+    if (!courseLesson || courseLesson.published === false) {
       return NextResponse.json({ error: "Lección no encontrada en este curso" }, { status: 404 });
     }
 
@@ -142,7 +147,7 @@ export async function GET(
       return NextResponse.json({ error: "Lección no encontrada" }, { status: 404 });
     }
 
-    return NextResponse.json({ lesson });
+    return NextResponse.json({ lesson: resolveCourseFiles(lesson, courseId, lessonId) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("Error fetching lesson:", error);
     return NextResponse.json({ error: "Error al obtener la lección" }, { status: 500 });

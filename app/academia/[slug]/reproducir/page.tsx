@@ -7,6 +7,7 @@ import {
   getCourseStartDate,
   calculateDripAvailability,
 } from "@/lib/course-access";
+import { resolveCourseFiles } from "@/lib/course-files";
 import { sanityFetch } from "@/sanity/lib/fetch";
 import { COURSE_BY_SLUG_QUERY, LESSON_BY_ID_QUERY } from "@/sanity/lib/queries";
 
@@ -25,22 +26,9 @@ function decodeSlugParam(slug: string) {
   }
 }
 
-export async function generateMetadata({ params }: ReproducirPageProps): Promise<Metadata> {
-  const { slug: rawSlug } = await params;
-  const slug = decodeSlugParam(rawSlug);
-  const course = await sanityFetch<any>({
-    query: COURSE_BY_SLUG_QUERY,
-    params: { slug },
-  });
-
-  if (!course) {
-    return { title: "Curso no encontrado" };
-  }
-
-  return {
-    title: `${course.title} - Reproducir | Academia`,
-    robots: "noindex, nofollow", // Private content
-  };
+export function generateMetadata(): Metadata {
+  // The player is an authenticated surface; metadata must never disclose a private title.
+  return { title: "Reproducir | Academia", robots: "noindex, nofollow" };
 }
 
 export default async function ReproducirPage({ params, searchParams }: ReproducirPageProps) {
@@ -62,7 +50,7 @@ export default async function ReproducirPage({ params, searchParams }: Reproduci
     params: { slug },
   });
 
-  if (!course) {
+  if (!course || course.published !== true) {
     notFound();
   }
 
@@ -76,7 +64,7 @@ export default async function ReproducirPage({ params, searchParams }: Reproduci
   // Build modules array for the player
   let modules: any[] = [];
 
-  if (course.courseType === "simple" && course.simpleLesson) {
+  if (course.courseType === "simple" && course.simpleLesson?.published !== false && course.simpleLesson) {
     // For simple courses, create a single module with the lesson
     modules = [
       {
@@ -213,7 +201,7 @@ export default async function ReproducirPage({ params, searchParams }: Reproduci
         defaultDripDays: course.defaultDripDays,
       }}
       modules={modules}
-      initialLesson={currentLesson}
+      initialLesson={resolveCourseFiles(currentLesson, course._id, currentLesson._id)}
       userId={session.user.id}
       startedAt={startedAt}
     />

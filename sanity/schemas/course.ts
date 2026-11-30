@@ -1,3 +1,4 @@
+import { validatePrivateCourseMedia } from '../lib/course-private-media'
 import { defineType, defineField } from 'sanity'
 
 const slugify = (input: string) =>
@@ -13,6 +14,7 @@ export default defineType({
   name: 'course',
   title: 'Cursos',
   type: 'document',
+  validation: (Rule) => Rule.custom(validatePrivateCourseMedia),
   icon: () => '🎓',
 
   groups: [
@@ -81,6 +83,7 @@ export default defineType({
       ],
       validation: (Rule) => Rule.required(),
     }),
+    defineField({ name: 'privateCoverFile', title: 'Portada protegida', type: 'coursePrivateFile', group: 'basic', description: 'Utiliza una imagen JPG, PNG o WebP. Sustituye la portada pública en formaciones privadas.' }),
     defineField({
       name: 'coverImage',
       title: 'Imagen de Portada',
@@ -89,7 +92,7 @@ export default defineType({
       description: `📐 TAMAÑO RECOMENDADO: 1200 x 630 píxeles (formato horizontal 16:9)
 📦 FORMATO: JPG o PNG
 📏 PESO MÁXIMO: 2 MB`,
-      validation: (Rule) => Rule.required(),
+      validation: (Rule) => Rule.custom((value, context) => value || context.document?.privateCoverFile ? true : 'Añade una portada pública o protegida.'),
     }),
     defineField({
       name: 'previewVideoUrl',

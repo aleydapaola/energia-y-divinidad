@@ -1,4 +1,5 @@
 // Objetos reutilizables
+import coursePrivateFile from './objects/coursePrivateFile'
 import privateProductFile from './objects/privateProductFile'
 import seo from './objects/seo'
 import pricing from './objects/pricing'
@@ -30,6 +31,7 @@ import testimonial from './testimonial'
 export const schemaTypes = [
   // Objetos reutilizables (deben ir primero)
   privateProductFile,
+  coursePrivateFile,
   seo,
   pricing,
   membershipAccess,

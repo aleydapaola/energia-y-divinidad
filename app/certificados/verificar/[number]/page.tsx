@@ -3,8 +3,11 @@ import { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 
+import { auth } from '@/lib/auth'
 import { verifyCertificate } from '@/lib/certificates'
 
+
+export const dynamic = "force-dynamic"
 
 interface VerifyPageProps {
   params: Promise<{
@@ -15,6 +18,7 @@ interface VerifyPageProps {
 export async function generateMetadata({ params }: VerifyPageProps): Promise<Metadata> {
   const { number } = await params
   return {
+    robots: { index: false, follow: false },
     title: `Verificar Certificado ${number} | Energía y Divinidad`,
     description: 'Verifica la autenticidad de un certificado emitido por Energía y Divinidad',
   }
@@ -24,7 +28,8 @@ export default async function VerifyCertificatePage({ params }: VerifyPageProps)
   const { number: certificateNumber } = await params
 
   // Verify the certificate
-  const result = await verifyCertificate(certificateNumber)
+  const session = await auth()
+    const result = await verifyCertificate(certificateNumber, session?.user?.id)
 
   const formatDate = (date: Date) => {
     return new Intl.DateTimeFormat('es-CO', {

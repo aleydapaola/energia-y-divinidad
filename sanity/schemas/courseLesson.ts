@@ -1,3 +1,4 @@
+import { validatePrivateCourseMedia } from '../lib/course-private-media'
 import { defineType, defineField } from 'sanity'
 
 const slugify = (input: string) =>
@@ -13,6 +14,7 @@ export default defineType({
   name: 'courseLesson',
   title: 'Lecciones de Curso',
   type: 'document',
+  validation: (Rule) => Rule.custom(validatePrivateCourseMedia),
   icon: () => '📚',
 
   groups: [
@@ -83,6 +85,7 @@ export default defineType({
       validation: (Rule) => Rule.required(),
     }),
 
+    defineField({ name: 'privateFile', title: 'Video protegido', type: 'coursePrivateFile', group: 'content', hidden: ({ parent }) => parent?.lessonType !== 'video' }),
     // --- Campos para VIDEO ---
     defineField({
       name: 'videoUrl',
@@ -93,8 +96,8 @@ export default defineType({
       hidden: ({ parent }) => parent?.lessonType !== 'video',
       validation: (Rule) =>
         Rule.custom((url, context) => {
-          const parent = context.parent as { lessonType?: string }
-          if (parent?.lessonType === 'video' && !url) {
+          const parent = context.parent as { lessonType?: string; privateFile?: { pathname?: string } }
+          if (parent?.lessonType === 'video' && !url && !parent.privateFile?.pathname) {
             return 'La URL del video es obligatoria'
           }
           return true
@@ -322,6 +325,7 @@ export default defineType({
                   name: 'lessonVideoBlock',
                   title: 'Video de YouTube/Vimeo',
                   fields: [
+                    defineField({ name: 'privateFile', title: 'Archivo protegido', type: 'coursePrivateFile' }),
                     defineField({
                       name: 'title',
                       title: 'Título del Bloque',
@@ -334,7 +338,7 @@ export default defineType({
                       type: 'url',
                       description:
                         'Pega una URL de YouTube, YouTube unlisted, Vimeo o un archivo de video externo.',
-                      validation: (Rule) => Rule.required(),
+                      validation: (Rule) => Rule.custom((value, context) => value || (context.parent as { privateFile?: { pathname?: string } })?.privateFile?.pathname ? true : 'Añade un video público o protegido.'),
                     }),
                     defineField({
                       name: 'caption',
@@ -355,6 +359,7 @@ export default defineType({
                   name: 'lessonAudioBlock',
                   title: 'Audio',
                   fields: [
+                    defineField({ name: 'privateFile', title: 'Archivo protegido', type: 'coursePrivateFile' }),
                     defineField({
                       name: 'title',
                       title: 'Título del Bloque',
@@ -366,7 +371,7 @@ export default defineType({
                       title: 'Archivo de Audio',
                       type: 'file',
                       options: { accept: '.mp3,.wav,.m4a,.aac,.ogg,audio/*' },
-                      validation: (Rule) => Rule.required(),
+                      validation: (Rule) => Rule.custom((value, context) => value || (context.parent as { privateFile?: { pathname?: string } })?.privateFile?.pathname ? true : 'Añade un archivo público o protegido.'),
                     }),
                     defineField({
                       name: 'caption',
@@ -387,6 +392,7 @@ export default defineType({
                   name: 'lessonImageBlock',
                   title: 'Imagen',
                   fields: [
+                    defineField({ name: 'privateFile', title: 'Archivo protegido', type: 'coursePrivateFile' }),
                     defineField({
                       name: 'title',
                       title: 'Título del Bloque',
@@ -398,7 +404,7 @@ export default defineType({
                       title: 'Imagen',
                       type: 'image',
                       options: { hotspot: true, accept: 'image/*' },
-                      validation: (Rule) => Rule.required(),
+                      validation: (Rule) => Rule.custom((value, context) => value || (context.parent as { privateFile?: { pathname?: string } })?.privateFile?.pathname ? true : 'Añade un archivo público o protegido.'),
                       fields: [
                         { name: 'alt', type: 'string', title: 'Texto alternativo' },
                       ],

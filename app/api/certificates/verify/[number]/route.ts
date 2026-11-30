@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { auth } from '@/lib/auth'
 import { verifyCertificate } from '@/lib/certificates'
+
+export const dynamic = "force-dynamic"
+
+function certificateResponse(body: unknown, init: ResponseInit = {}) {
+  return NextResponse.json(body, { ...init, headers: { "Cache-Control": "private, no-store" } })
+}
 
 /**
  * GET /api/certificates/verify/[number]
@@ -14,21 +21,22 @@ export async function GET(
     const { number: certificateNumber } = await params
 
     if (!certificateNumber) {
-      return NextResponse.json({ error: 'Número de certificado requerido' }, { status: 400 })
+      return certificateResponse({ error: 'Número de certificado requerido' }, { status: 400 })
     }
 
     // Verify certificate
-    const result = await verifyCertificate(certificateNumber)
+    const session = await auth()
+    const result = await verifyCertificate(certificateNumber, session?.user?.id)
 
     if (!result.certificate) {
-      return NextResponse.json({
+      return certificateResponse({
         valid: false,
         message: 'Certificado no encontrado. Verifica que el número sea correcto.',
       })
     }
 
     if (result.expired) {
-      return NextResponse.json({
+      return certificateResponse({
         valid: false,
         expired: true,
         message: 'Este certificado ha expirado.',
@@ -41,7 +49,7 @@ export async function GET(
       })
     }
 
-    return NextResponse.json({
+    return certificateResponse({
       valid: true,
       message: 'Certificado válido y verificado.',
       certificate: {
@@ -54,6 +62,6 @@ export async function GET(
     })
   } catch (error) {
     console.error('Error verifying certificate:', error)
-    return NextResponse.json({ error: 'Error al verificar el certificado' }, { status: 500 })
+    return certificateResponse({ error: 'Error al verificar el certificado' }, { status: 500 })
   }
 }

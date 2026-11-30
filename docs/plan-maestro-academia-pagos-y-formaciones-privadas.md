@@ -190,3 +190,29 @@ Pendientes obligatorios que impiden cerrar el plan: token de lectura Sanity excl
 ## Reanudación verificada · 30/11/2026
 
 Se conserva la rama feat/academia-acuerdos-privados sobre 0788bebe y los cambios pendientes. En esta reanudación: TypeScript correcto; 23/23 pruebas específicas de acuerdos, invitaciones, autorización de quizzes, reserva concurrente, conciliación y cuotas correctas; git diff --check correcto. Son pruebas locales con dobles, no acreditan sandbox ni QA autenticada. No se han ejecutado migraciones ni desplegado cambios. Sigue pendiente el token Sanity Preview mediante tarjeta segura, entrega protegida de archivos y validación integral. Próximo paso: configurar lectura autenticada exclusivamente de prueba, verificar privacidad y continuar QA; ninguna fase adicional se marca completada.
+
+## Checkpoint · protección de medios y checkout general
+
+Base revalidada: rama preview remota y despliegue Ready dpl_6mXJc38SyjCRKYMHZCcdvBpkUspq siguen en 0788bebe. Implementación en feat/academia-acuerdos-privados, worktree /private/tmp/eyd-academia-preview-20261130. Primer commit de implementación: 1db2f53cebe19bfd5cc820e1ad44200b13c33ba8. El checkout original conserva sus cambios ajenos.
+
+Cambios adicionales implementados:
+
+- F1.1.3/F1.2.3: actualización de vencidos vuelve a leer bajo el mismo bloqueo de acuerdo; no sobrescribe acuerdos pagados/renegociados ni modifica su acceso.
+- F1.2.1: el checkout general de cursos comparte bloqueo y rechaza acuerdos personalizados antes de crear órdenes. Incluye compra invitada con correo de un alumno existente. Crear un acuerdo comprueba compras/planes anteriores, incluidos pedidos invitados, para evitar dos obligaciones simultáneas. Carrito digital y compras de otros tipos conservan su circuito.
+- F2.1: metadatos del reproductor genéricos, sin títulos privados. Lecciones no publicadas excluidas. Respuestas de lecciones sin caché compartida.
+- F2.1.3: carga de portadas y archivos protegidos desde Studio, reutilizando Blob privado y configuración Preview existente. Endpoint de entrega autoriza alumno/curso/lección y desbloqueo, verifica documento y ruta, admite rangos de medios, nunca devuelve URL de almacenamiento. Portadas, videos, bloques de audio/imagen y recursos usan la infraestructura de cursos existente en ambas modalidades.
+- F2.1: validación de Studio comprueba dataset privado y medios públicos en formación y documentos de contenido referenciados. No admite publicaciones privadas sobre el dataset público actual. Esto no es una política del Content Lake: las escrituras fuera de Studio y los assets públicos antiguos requieren comprobación y migración operativa.
+
+Evidencia al checkpoint: suite amplia 415/415 correcta antes de los dos últimos casos de privacidad; seis pruebas de archivos/privacidad correctas después. Nuevas pruebas de checkout general y vencidos correctas. Integración Neon con fixtures revertidas/retiradas correcta; añadida cobertura de compra invitada pendiente para la siguiente ejecución. Build correcto antes del último endurecimiento de rutas y validación de dataset; comprobación final en curso. Selector de archivo real renderizado con Sanity/almacenamiento simulados: 375×812 y 1440×900, sin desbordamiento, control de 68 px. No acredita carga Blob real ni Studio autenticado.
+
+Configuración Vercel revisada por nombres/destinos, sin extraer secretos: DATABASE_URL y BLOB_READ_WRITE_TOKEN están asignados exclusivamente a Preview, sin filtro de rama; Sanity Preview y PAYPAL_ENVIRONMENT tienen configuración específica de Preview. PREVIEW_SANITY_READ_TOKEN sigue ausente. Se ha solicitado mediante tarjeta segura. No modificar el dataset hasta disponer de lectura autenticada y verificar la transición.
+
+Estados: F1/F2 siguen En ejecución, F0.2.3 Bloqueada por configuración privada de Sanity, F3 En ejecución (local/Neon, no QA autenticada completa), F4 Pendiente. No se marca ninguna fase completa. Los assets antiguos no se han migrado ni borrado; no introducir contenido confidencial en el dataset todavía público.
+
+Siguiente paso exacto: terminar build/tipos/lint/pruebas del candidato actual, verificar integración Neon con la nueva protección de pedidos invitados, guardar SHA; preparar Preview aislada del candidato si pasan las comprobaciones. Con el token seguro, configurar lectura de Preview y cerrar/validar dataset, realizar carga/descarga real con dos alumnos y suspensión, invitaciones, sandbox, cachés y regresión móvil. Guía operativa: [academia-acuerdos-guia-preview.md](academia-acuerdos-guia-preview.md).
+
+Resultado final de pruebas del checkpoint: 417/417 pruebas correctas, lint dirigido sin errores, git diff --check correcto. Integración Neon Preview correcta incluyendo rechazo de acuerdo duplicado con compra invitada pendiente; fixtures revertidas/retiradas. Typecheck correcto. La tarjeta segura ha caducado sin recibir el token; la configuración privada sigue bloqueada. Build final en curso, no atribuirlo a esta revisión hasta registrar su salida.
+
+Revisión adicional de F0.2.3/F2.1: la verificación pública de certificados revelaba el título de la formación y el alumno. Ahora verifica visibilidad actual sin caché; para formación privada solo devuelve datos a titular activo o administrador. La verificación pública de certificados de formaciones públicas se mantiene. Dos pruebas de regresión correctas; API sin caché compartida y página no indexable. No se modifican certificados emitidos ni progreso.
+
+Build local de medios finalizado con salida 0. La protección posterior de certificados tiene dos tests y typecheck correctos; su build definitivo se comprobará en el candidato Preview. Pendientes configuración Sanity, cargas reales, QA autenticada y sandbox. No se ha recibido credencial y no se cambia el dataset público.
