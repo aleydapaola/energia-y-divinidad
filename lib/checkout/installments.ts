@@ -415,3 +415,14 @@ export function computeInstallmentPriceWarning(
 
   return null;
 }
+
+export const INSTALLMENT_BUSINESS_TIME_ZONE = "America/Bogota";
+
+export function formatInstallmentDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("es-CO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: INSTALLMENT_BUSINESS_TIME_ZONE,
+  });
+}

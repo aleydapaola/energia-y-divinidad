@@ -598,3 +598,17 @@ test("admin installment config service saves offer config, records audit log and
   assert.equal(effective.options[0].amountCOP, 650000);
   assert.equal(effective.options[0].amountUSD, 160);
 });
+
+test("formatInstallmentDate formats Colombia end-of-day due dates without shifting day in other timezones", () => {
+  // 2026-12-10 23:59:59.999 America/Bogota (UTC-5) = 2026-12-11T04:59:59.999Z
+  const formatted = calc.formatInstallmentDate("2026-12-11T04:59:59.999Z");
+  assert.match(formatted, /\b10\b/);
+  assert.match(formatted, /dic/i);
+  assert.match(formatted, /\b2026\b/);
+
+  // 2026-12-20 23:59:59.999 America/Bogota (UTC-5) = 2026-12-21T04:59:59.999Z
+  const formattedSecond = calc.formatInstallmentDate("2026-12-21T04:59:59.999Z");
+  assert.match(formattedSecond, /\b20\b/);
+  assert.match(formattedSecond, /dic/i);
+  assert.match(formattedSecond, /\b2026\b/);
+});

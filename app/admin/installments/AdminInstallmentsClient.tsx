@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { formatInstallmentDate } from "@/lib/checkout/installments";
+
 export interface AdminInstallmentItem {
   id: string;
   installmentNumber: number;
@@ -47,11 +49,7 @@ function formatMoney(amount: number, currency: string) {
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("es-CO", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatInstallmentDate(iso);
 }
 
 const statusBadges: Record<string, { label: string; className: string }> = {
