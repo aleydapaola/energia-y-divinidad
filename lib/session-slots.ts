@@ -137,13 +137,14 @@ export function buildSessionSlots(
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   const ranges = config.weeklySchedule?.[days[weekday]] ?? [];
   const toMinutes = (time: string) => {
-    if (time === "24:00") {
+    const normalized = typeof time === "string" ? time.trim() : "";
+    if (normalized === "24:00") {
       return 1440;
     }
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(normalized)) {
       throw new Error("Franja de agenda inválida");
     }
-    const [h, m] = time.split(":").map(Number);
+    const [h, m] = normalized.split(":").map(Number);
     return h * 60 + m;
   };
   const timeLabel = (minutes: number) =>

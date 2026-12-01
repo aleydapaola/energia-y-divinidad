@@ -14,8 +14,12 @@ import { useState } from "react";
 
 import {
   computeInstallmentPriceWarning,
+  MAX_INSTALLMENTS,
+  MIN_INSTALLMENTS,
   roundInstallmentMoney,
   suggestInstallmentAmount,
+  summarizeInstallmentAmounts,
+  sumInstallmentAmounts,
   type InstallmentItemType,
   type NormalizedInstallmentOptionInput,
 } from "@/lib/checkout/installments";
@@ -27,10 +31,25 @@ type TypeFilter = "ALL" | "course" | "sessions" | "event" | "product";
 interface EditableOptionRow {
   localId: string;
   count: string;
+  mode: "equal" | "custom";
   surchargePercent: string;
   amountCOP: string;
   amountUSD: string;
+  amountsCOP: string[];
+  amountsUSD: string[];
   label: string;
+}
+
+function resizeAmountList(list: string[], nextCount: number, fallback: string): string[] {
+  const safeCount = Math.min(MAX_INSTALLMENTS, Math.max(MIN_INSTALLMENTS, nextCount));
+  if (list.length === safeCount) {
+    return list;
+  }
+  if (list.length > safeCount) {
+    return list.slice(0, safeCount);
+  }
+  const fillValue = list.length > 0 ? list[list.length - 1] : fallback;
+  return [...list, ...Array.from({ length: safeCount - list.length }, () => fillValue)];
 }
 
 const TYPE_LABELS: Record<InstallmentItemType, string> = {
@@ -56,27 +75,38 @@ function nextDefaultCount(rows: EditableOptionRow[]): number {
       return candidate;
     }
   }
-  for (let n = 2; n <= 24; n++) {
+  for (let n = MIN_INSTALLMENTS; n <= MAX_INSTALLMENTS; n++) {
     if (!used.has(n)) {
       return n;
     }
   }
-  return 2;
+  return MIN_INSTALLMENTS;
 }
 
-function describeDelta(total: number, base: number, currency: "COP" | "USD") {
+function describeDelta(total: number, base: number, currency: "COP" | "USD", exact: boolean) {
   if (base <= 0 || total <= 0) {
     return null;
   }
   const diff = roundInstallmentMoney(total - base, currency);
   if (diff < 0) {
-    return { text: "No puede ser menor que el precio al contado", tone: "warning" as const };
+    const missing = Math.abs(diff);
+    const formatted = currency === "COP" ? formatCOP(missing) : formatUSD(missing);
+    return {
+      text: `Faltan ${formatted} para igualar el precio al contado`,
+      tone: "warning" as const,
+    };
   }
   if (diff === 0) {
-    return { text: "Sin recargo (0 %)", tone: "neutral" as const };
+    return { text: "Exacto · Sin recargo (0 %)", tone: "neutral" as const };
   }
   const pct = Math.round((diff / base) * 1000) / 10;
   const formatted = currency === "COP" ? formatCOP(diff) : formatUSD(diff);
+  if (exact) {
+    return {
+      text: `Sobran ${formatted} para igualar el precio al contado`,
+      tone: "warning" as const,
+    };
+  }
   return { text: `+${formatted} (+${pct}%)`, tone: "surcharge" as const };
 }
 
@@ -119,14 +149,34 @@ export function InstallmentConfigManager({
     setIntervalDays(String(item.config.intervalDays));
     setGraceDays(String(item.config.graceDays));
     setRows(
-      item.config.options.map((opt, idx) => ({
-        localId: `${opt.count}-${idx}`,
-        count: String(opt.count),
-        surchargePercent: opt.surchargePercent?.toString() ?? "",
-        amountCOP: opt.amountCOP > 0 ? String(opt.amountCOP) : "",
-        amountUSD: opt.amountUSD > 0 ? String(opt.amountUSD) : "",
-        label: opt.label || "",
-      }))
+      item.config.options.map((opt, idx) => {
+        const isCustom =
+          opt.amountsCOP?.length === opt.count || opt.amountsUSD?.length === opt.count;
+        const amountsCOP =
+          Array.isArray(opt.amountsCOP) && opt.amountsCOP.length === opt.count
+            ? opt.amountsCOP.map(String)
+            : Array.from({ length: opt.count }, () =>
+                opt.amountCOP > 0 ? String(opt.amountCOP) : ""
+              );
+        const amountsUSD =
+          Array.isArray(opt.amountsUSD) && opt.amountsUSD.length === opt.count
+            ? opt.amountsUSD.map(String)
+            : Array.from({ length: opt.count }, () =>
+                opt.amountUSD > 0 ? String(opt.amountUSD) : ""
+              );
+        return {
+          localId: `${opt.count}-${idx}`,
+          count: String(opt.count),
+          mode: isCustom ? "custom" : "equal",
+          surchargePercent:
+            !isCustom && opt.surchargePercent !== undefined ? String(opt.surchargePercent) : "",
+          amountCOP: opt.amountCOP > 0 ? String(opt.amountCOP) : "",
+          amountUSD: opt.amountUSD > 0 ? String(opt.amountUSD) : "",
+          amountsCOP,
+          amountsUSD,
+          label: opt.label || "",
+        };
+      })
     );
     setModalError(null);
   }
@@ -144,14 +194,25 @@ export function InstallmentConfigManager({
       return;
     }
     const count = nextDefaultCount(rows);
+    const defaultCOP =
+      editingItem.priceCOP > 0
+        ? String(suggestInstallmentAmount(editingItem.priceCOP, count, "COP", 0))
+        : "";
+    const defaultUSD =
+      editingItem.priceUSD > 0
+        ? String(suggestInstallmentAmount(editingItem.priceUSD, count, "USD", 0))
+        : "";
     setRows((current) => [
       ...current,
       {
         localId: `new-${Date.now()}-${Math.random()}`,
         count: String(count),
+        mode: "equal",
         surchargePercent: "0",
-        amountCOP: "",
-        amountUSD: "",
+        amountCOP: defaultCOP,
+        amountUSD: defaultUSD,
+        amountsCOP: Array.from({ length: count }, () => defaultCOP),
+        amountsUSD: Array.from({ length: count }, () => defaultUSD),
         label: "",
       },
     ]);
@@ -178,13 +239,30 @@ export function InstallmentConfigManager({
     setFeedback(null);
 
     try {
-      const payloadOptions = rows.map((row) => ({
-        count: Number(row.count),
-        ...(row.surchargePercent === ""
-          ? { amountCOP: Number(row.amountCOP), amountUSD: Number(row.amountUSD) }
-          : { surchargePercent: Number(row.surchargePercent) }),
-        label: row.label.trim() || undefined,
-      }));
+      const payloadOptions = rows.map((row) => {
+        const count = Number(row.count);
+        if (row.mode === "custom") {
+          const parsedCOP = row.amountsCOP.slice(0, count).map((v) => Number(v || 0));
+          const parsedUSD = row.amountsUSD.slice(0, count).map((v) => Number(v || 0));
+          const hasCOP = parsedCOP.some((v) => v > 0);
+          const hasUSD = parsedUSD.some((v) => v > 0);
+          return {
+            count,
+            amountCOP: hasCOP ? parsedCOP[0] : 0,
+            amountUSD: hasUSD ? parsedUSD[0] : 0,
+            ...(hasCOP ? { amountsCOP: parsedCOP } : {}),
+            ...(hasUSD ? { amountsUSD: parsedUSD } : {}),
+            label: row.label.trim() || undefined,
+          };
+        }
+        return {
+          count,
+          ...(row.surchargePercent === ""
+            ? { amountCOP: Number(row.amountCOP), amountUSD: Number(row.amountUSD) }
+            : { surchargePercent: Number(row.surchargePercent) }),
+          label: row.label.trim() || undefined,
+        };
+      });
 
       const response = await fetch("/api/admin/installments/config", {
         method: "PUT",
@@ -342,21 +420,35 @@ export function InstallmentConfigManager({
 
                   {item.config.enabled && item.config.options.length > 0 && (
                     <div className="space-y-1 text-xs text-gray-700 font-dm-sans">
-                      {item.config.options.map((opt) => (
-                        <div
-                          key={opt.count}
-                          className="flex flex-wrap items-center justify-between gap-1 border-b border-gray-100 last:border-0 pb-1 last:pb-0"
-                        >
-                          <span className="font-medium text-gray-800">
-                            {opt.label || `${opt.count} cuotas`}
-                          </span>
-                          <span className="text-gray-600">
-                            {opt.amountCOP > 0 ? `${opt.count} × ${formatCOP(opt.amountCOP)}` : ""}
-                            {opt.amountCOP > 0 && opt.amountUSD > 0 ? " · " : ""}
-                            {opt.amountUSD > 0 ? `${opt.count} × ${formatUSD(opt.amountUSD)}` : ""}
-                          </span>
-                        </div>
-                      ))}
+                      {item.config.options.map((opt) => {
+                        let copText = "";
+                        if (Array.isArray(opt.amountsCOP) && opt.amountsCOP.length === opt.count) {
+                          copText = summarizeInstallmentAmounts(opt.amountsCOP, formatCOP);
+                        } else if (opt.amountCOP > 0) {
+                          copText = `${opt.count} × ${formatCOP(opt.amountCOP)}`;
+                        }
+                        let usdText = "";
+                        if (Array.isArray(opt.amountsUSD) && opt.amountsUSD.length === opt.count) {
+                          usdText = summarizeInstallmentAmounts(opt.amountsUSD, formatUSD);
+                        } else if (opt.amountUSD > 0) {
+                          usdText = `${opt.count} × ${formatUSD(opt.amountUSD)}`;
+                        }
+                        return (
+                          <div
+                            key={opt.count}
+                            className="flex flex-wrap items-center justify-between gap-1 border-b border-gray-100 last:border-0 pb-1 last:pb-0"
+                          >
+                            <span className="font-medium text-gray-800">
+                              {opt.label || `${opt.count} cuotas`}
+                            </span>
+                            <span className="text-gray-600 text-right">
+                              {copText}
+                              {copText && usdText ? " · " : ""}
+                              {usdText}
+                            </span>
+                          </div>
+                        );
+                      })}
                       <p className="text-[11px] text-gray-500 pt-1">
                         Cada {item.config.intervalDays} días · {item.config.graceDays} días de
                         gracia
@@ -502,9 +594,10 @@ export function InstallmentConfigManager({
                   </div>
 
                   <p className="text-xs text-gray-600 font-dm-sans">
-                    Por defecto las cuotas se calculan sin recargo (0 %). Puedes dejarlo en 0,
-                    indicar un recargo opcional o dejar el porcentaje vacío para introducir los
-                    importes manualmente. Los importes calculados se redondean hacia arriba.
+                    Puedes configurar cuotas iguales (sin recargo o con porcentaje opcional) o
+                    elegir <strong>Importes por cuota</strong> para definir un importe distinto en
+                    cada pago. Para planes exclusivos de un alumno concreto, usa «Crear plan
+                    personalizado» en la pestaña Planes.
                   </p>
 
                   {rows.length === 0 ? (
@@ -516,7 +609,11 @@ export function InstallmentConfigManager({
                     <div className="space-y-3">
                       {rows.map((row) => {
                         const countNum = Number(row.count);
-                        const hasSurcharge = row.surchargePercent !== "";
+                        const validCount =
+                          Number.isInteger(countNum) &&
+                          countNum >= MIN_INSTALLMENTS &&
+                          countNum <= MAX_INSTALLMENTS;
+                        const hasSurcharge = row.mode === "equal" && row.surchargePercent !== "";
                         const surcharge = Number(row.surchargePercent);
                         const copNum = hasSurcharge
                           ? suggestInstallmentAmount(
@@ -534,16 +631,39 @@ export function InstallmentConfigManager({
                               surcharge
                             )
                           : Number(row.amountUSD);
-                        const totalCOP =
-                          Number.isInteger(countNum) && countNum >= 2 && copNum > 0
-                            ? roundInstallmentMoney(countNum * copNum, "COP")
-                            : 0;
-                        const totalUSD =
-                          Number.isInteger(countNum) && countNum >= 2 && usdNum > 0
-                            ? roundInstallmentMoney(countNum * usdNum, "USD")
-                            : 0;
-                        const deltaCOP = describeDelta(totalCOP, editingItem.priceCOP, "COP");
-                        const deltaUSD = describeDelta(totalUSD, editingItem.priceUSD, "USD");
+
+                        const customCOPNums = validCount
+                          ? row.amountsCOP.slice(0, countNum).map((v) => Number(v || 0))
+                          : [];
+                        const customUSDNums = validCount
+                          ? row.amountsUSD.slice(0, countNum).map((v) => Number(v || 0))
+                          : [];
+
+                        let totalCOP = 0;
+                        if (row.mode === "custom") {
+                          totalCOP = sumInstallmentAmounts(customCOPNums, "COP");
+                        } else if (validCount && copNum > 0) {
+                          totalCOP = roundInstallmentMoney(countNum * copNum, "COP");
+                        }
+                        let totalUSD = 0;
+                        if (row.mode === "custom") {
+                          totalUSD = sumInstallmentAmounts(customUSDNums, "USD");
+                        } else if (validCount && usdNum > 0) {
+                          totalUSD = roundInstallmentMoney(countNum * usdNum, "USD");
+                        }
+                        const exact = row.mode === "custom";
+                        const deltaCOP = describeDelta(
+                          totalCOP,
+                          editingItem.priceCOP,
+                          "COP",
+                          exact
+                        );
+                        const deltaUSD = describeDelta(
+                          totalUSD,
+                          editingItem.priceUSD,
+                          "USD",
+                          exact
+                        );
 
                         return (
                           <div
@@ -553,17 +673,39 @@ export function InstallmentConfigManager({
                             <div className="flex items-end gap-2">
                               <div className="flex-1 min-w-0">
                                 <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
-                                  N.º de cuotas (2–24)
+                                  N.º de cuotas ({MIN_INSTALLMENTS}–{MAX_INSTALLMENTS})
                                 </label>
                                 <input
                                   type="number"
-                                  min={2}
-                                  max={24}
+                                  min={MIN_INSTALLMENTS}
+                                  max={MAX_INSTALLMENTS}
                                   required
                                   value={row.count}
-                                  onChange={(e) =>
-                                    updateRow(row.localId, { count: e.target.value })
-                                  }
+                                  onChange={(e) => {
+                                    const nextCountStr = e.target.value;
+                                    const nextCount = Number(nextCountStr);
+                                    const canResize =
+                                      Number.isInteger(nextCount) &&
+                                      nextCount >= MIN_INSTALLMENTS &&
+                                      nextCount <= MAX_INSTALLMENTS;
+                                    updateRow(row.localId, {
+                                      count: nextCountStr,
+                                      ...(canResize
+                                        ? {
+                                            amountsCOP: resizeAmountList(
+                                              row.amountsCOP,
+                                              nextCount,
+                                              copNum > 0 ? String(copNum) : ""
+                                            ),
+                                            amountsUSD: resizeAmountList(
+                                              row.amountsUSD,
+                                              nextCount,
+                                              usdNum > 0 ? String(usdNum) : ""
+                                            ),
+                                          }
+                                        : {}),
+                                    });
+                                  }}
                                   className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
                                 />
                               </div>
@@ -578,63 +720,213 @@ export function InstallmentConfigManager({
                               </button>
                             </div>
 
-                            <label className="block text-xs font-medium text-gray-700 font-dm-sans">
-                              Recargo opcional sobre el contado (%)
-                              <input
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={row.surchargePercent}
-                                onChange={(e) => {
-                                  const surchargePercent = e.target.value;
+                            {/* Selector de modalidad: cuotas iguales vs importes por cuota */}
+                            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-gray-100 p-1">
+                              <button
+                                type="button"
+                                onClick={() =>
                                   updateRow(row.localId, {
-                                    surchargePercent,
-                                    ...(surchargePercent === "" && {
-                                      amountCOP: copNum > 0 ? String(copNum) : "",
-                                      amountUSD: usdNum > 0 ? String(usdNum) : "",
-                                    }),
+                                    mode: "equal",
+                                    amountCOP: row.amountsCOP[0] || row.amountCOP,
+                                    amountUSD: row.amountsUSD[0] || row.amountUSD,
+                                  })
+                                }
+                                className={`min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-medium font-dm-sans transition-colors ${
+                                  row.mode === "equal"
+                                    ? "bg-white text-[#654177] shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                Cuotas iguales
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const safeCount = validCount ? countNum : MIN_INSTALLMENTS;
+                                  const seedCOP = copNum > 0 ? String(copNum) : row.amountCOP;
+                                  const seedUSD = usdNum > 0 ? String(usdNum) : row.amountUSD;
+                                  updateRow(row.localId, {
+                                    mode: "custom",
+                                    surchargePercent: "",
+                                    amountsCOP:
+                                      row.amountsCOP.some((v) => v !== "") &&
+                                      row.amountsCOP.length === safeCount
+                                        ? row.amountsCOP
+                                        : Array.from({ length: safeCount }, () => seedCOP),
+                                    amountsUSD:
+                                      row.amountsUSD.some((v) => v !== "") &&
+                                      row.amountsUSD.length === safeCount
+                                        ? row.amountsUSD
+                                        : Array.from({ length: safeCount }, () => seedUSD),
                                   });
                                 }}
-                                className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
-                              />
-                            </label>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
-                                  Importe por cuota (COP)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={1}
-                                  value={hasSurcharge ? copNum || "" : row.amountCOP}
-                                  readOnly={hasSurcharge}
-                                  onChange={(e) =>
-                                    updateRow(row.localId, { amountCOP: e.target.value })
-                                  }
-                                  placeholder="Ej.: 150000"
-                                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
-                                  Importe por cuota (USD)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={hasSurcharge ? usdNum || "" : row.amountUSD}
-                                  readOnly={hasSurcharge}
-                                  onChange={(e) =>
-                                    updateRow(row.localId, { amountUSD: e.target.value })
-                                  }
-                                  placeholder="Ej.: 40"
-                                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
-                                />
-                              </div>
+                                className={`min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-medium font-dm-sans transition-colors ${
+                                  row.mode === "custom"
+                                    ? "bg-white text-[#654177] shadow-sm"
+                                    : "text-gray-600 hover:text-gray-900"
+                                }`}
+                              >
+                                Importes por cuota
+                              </button>
                             </div>
+
+                            {row.mode === "equal" ? (
+                              <>
+                                <label className="block text-xs font-medium text-gray-700 font-dm-sans">
+                                  Recargo opcional sobre el contado (%)
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step="any"
+                                    value={row.surchargePercent}
+                                    onChange={(e) => {
+                                      const surchargePercent = e.target.value;
+                                      updateRow(row.localId, {
+                                        surchargePercent,
+                                        ...(surchargePercent === "" && {
+                                          amountCOP: copNum > 0 ? String(copNum) : "",
+                                          amountUSD: usdNum > 0 ? String(usdNum) : "",
+                                        }),
+                                      });
+                                    }}
+                                    placeholder="Vacío = importe manual"
+                                    className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                                  />
+                                </label>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
+                                      Importe por cuota (COP)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={1}
+                                      value={hasSurcharge ? copNum || "" : row.amountCOP}
+                                      onChange={(e) => {
+                                        const preservedUSD = usdNum > 0 ? String(usdNum) : "";
+                                        updateRow(row.localId, {
+                                          surchargePercent: "",
+                                          amountCOP: e.target.value,
+                                          amountUSD: hasSurcharge ? preservedUSD : row.amountUSD,
+                                        });
+                                      }}
+                                      placeholder="Ej.: 150000"
+                                      className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
+                                      Importe por cuota (USD)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      value={hasSurcharge ? usdNum || "" : row.amountUSD}
+                                      onChange={(e) => {
+                                        const preservedCOP = copNum > 0 ? String(copNum) : "";
+                                        updateRow(row.localId, {
+                                          surchargePercent: "",
+                                          amountCOP: hasSurcharge ? preservedCOP : row.amountCOP,
+                                          amountUSD: e.target.value,
+                                        });
+                                      }}
+                                      placeholder="Ej.: 40"
+                                      className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                                    />
+                                  </div>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="space-y-2">
+                                <p className="text-[11px] text-gray-500 font-dm-sans">
+                                  La suma de las cuotas debe coincidir con el precio al contado. Usa
+                                  «Copiar a siguientes» para rellenar varias cuotas iguales.
+                                </p>
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                  {Array.from(
+                                    { length: validCount ? countNum : MIN_INSTALLMENTS },
+                                    (_, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="rounded-lg border border-gray-200 bg-gray-50/60 p-2.5 space-y-2"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-xs font-semibold text-[#654177] font-dm-sans">
+                                            Cuota {idx + 1}
+                                          </span>
+                                          {idx < (validCount ? countNum : MIN_INSTALLMENTS) - 1 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const nextCOP = [...row.amountsCOP];
+                                                const nextUSD = [...row.amountsUSD];
+                                                const valCOP = nextCOP[idx] ?? "";
+                                                const valUSD = nextUSD[idx] ?? "";
+                                                const totalLen = validCount
+                                                  ? countNum
+                                                  : MIN_INSTALLMENTS;
+                                                for (let j = idx + 1; j < totalLen; j++) {
+                                                  nextCOP[j] = valCOP;
+                                                  nextUSD[j] = valUSD;
+                                                }
+                                                updateRow(row.localId, {
+                                                  amountsCOP: nextCOP,
+                                                  amountsUSD: nextUSD,
+                                                });
+                                              }}
+                                              className="text-[11px] font-medium text-[#4944a4] hover:underline py-1"
+                                            >
+                                              Copiar a siguientes
+                                            </button>
+                                          )}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <div>
+                                            <label className="block text-[11px] text-gray-600 font-dm-sans mb-0.5">
+                                              COP
+                                            </label>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step={1}
+                                              value={row.amountsCOP[idx] ?? ""}
+                                              onChange={(e) => {
+                                                const next = [...row.amountsCOP];
+                                                next[idx] = e.target.value;
+                                                updateRow(row.localId, { amountsCOP: next });
+                                              }}
+                                              placeholder="Ej.: 500000"
+                                              className="w-full min-h-[40px] px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm font-dm-sans bg-white focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="block text-[11px] text-gray-600 font-dm-sans mb-0.5">
+                                              USD
+                                            </label>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step="0.01"
+                                              value={row.amountsUSD[idx] ?? ""}
+                                              onChange={(e) => {
+                                                const next = [...row.amountsUSD];
+                                                next[idx] = e.target.value;
+                                                updateRow(row.localId, { amountsUSD: next });
+                                              }}
+                                              placeholder="Ej.: 100"
+                                              className="w-full min-h-[40px] px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm font-dm-sans bg-white focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+                              </div>
+                            )}
 
                             <div>
                               <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">

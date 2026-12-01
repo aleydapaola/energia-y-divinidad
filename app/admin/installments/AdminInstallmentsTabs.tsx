@@ -11,22 +11,25 @@ import type { ConfigurableCatalogItem } from "@/lib/services/installment-config"
 interface AdminInstallmentsTabsProps {
   initialPlans: AdminInstallmentPlan[];
   initialCatalogItems: ConfigurableCatalogItem[];
-  stats: {
-    active: number;
-    pastDue: number;
-    completed: number;
-    cancelled: number;
-  };
+  users: { id: string; name: string | null; email: string }[];
 }
 
 export function AdminInstallmentsTabs({
   initialPlans,
   initialCatalogItems,
-  stats,
+  users,
 }: AdminInstallmentsTabsProps) {
   const [activeTab, setActiveTab] = useState<"plans" | "config">("plans");
+  const [plans, setPlans] = useState<AdminInstallmentPlan[]>(initialPlans);
   const [catalogItems, setCatalogItems] = useState<ConfigurableCatalogItem[]>(initialCatalogItems);
   const enabledCatalogCount = catalogItems.filter((item) => item.config.enabled).length;
+
+  const stats = {
+    active: plans.filter((p) => p.status === "ACTIVE").length,
+    pastDue: plans.filter((p) => p.status === "PAST_DUE").length,
+    completed: plans.filter((p) => p.status === "COMPLETED").length,
+    cancelled: plans.filter((p) => p.status === "CANCELLED").length,
+  };
 
   function handleCatalogItemUpdated(updated: ConfigurableCatalogItem) {
     setCatalogItems((current) =>
@@ -54,7 +57,7 @@ export function AdminInstallmentsTabs({
           }`}
         >
           <CreditCard className="w-4 h-4 shrink-0" />
-          <span className="truncate">Planes ({initialPlans.length})</span>
+          <span className="truncate">Planes ({plans.length})</span>
         </button>
 
         <button
@@ -94,7 +97,12 @@ export function AdminInstallmentsTabs({
             </div>
           </div>
 
-          <AdminInstallmentsClient initialPlans={initialPlans} />
+          <AdminInstallmentsClient
+            plans={plans}
+            onPlansChange={setPlans}
+            catalogItems={catalogItems}
+            users={users}
+          />
         </div>
       ) : (
         <InstallmentConfigManager items={catalogItems} onItemUpdated={handleCatalogItemUpdated} />

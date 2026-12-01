@@ -2,6 +2,7 @@
 
 import {
   getAvailableInstallmentOptions,
+  summarizeInstallmentAmounts,
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
 
@@ -108,15 +109,26 @@ export function InstallmentSelector({
                 {option.label}
               </span>
               <span className="font-semibold text-sm text-[#654177] font-dm-sans">
-                {formatMoney(option.installmentAmount, currency)} {currency} / cuota
+                {option.hasVariableAmounts
+                  ? `1.ª cuota: ${formatMoney(option.installmentAmount, currency)} ${currency}`
+                  : `${formatMoney(option.installmentAmount, currency)} ${currency} / cuota`}
               </span>
             </div>
             <p className="text-xs text-gray-600 font-dm-sans break-words">
-              Hoy pagas la 1.ª cuota ({formatMoney(option.installmentAmount, currency)} {currency}).
+              Hoy pagas la 1.ª cuota ({formatMoney(option.installmentAmount, currency)} {currency}).{" "}
+              {option.hasVariableAmounts && (
+                <>
+                  Detalle:{" "}
+                  {summarizeInstallmentAmounts(option.installmentAmounts, (value) =>
+                    formatMoney(value, currency)
+                  )}
+                  .{" "}
+                </>
+              )}
               Total financiado: {formatMoney(option.totalAmount, currency)} {currency}
               {option.surchargeAmount > 0
                 ? ` (+${formatMoney(option.surchargeAmount, currency)} / +${option.surchargePercent}%)`
-                : " · Sin recargo"}
+                : " · Sin recargo"}{" "}
               · Cada {option.intervalDays} días.
             </p>
           </div>

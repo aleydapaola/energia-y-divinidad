@@ -5,6 +5,12 @@ import {
   buildInstallmentSchedule,
   computePaidThroughDate,
   addDaysUtc,
+  INSTALLMENT_ITEM_TYPES,
+  MAX_INSTALLMENTS,
+  normalizeGraceDays,
+  roundInstallmentMoney,
+  sumInstallmentAmounts,
+  type InstallmentItemType,
   type InstallmentMetadataPayload,
 } from "@/lib/checkout/installments";
 import { allowOrderInBrowser } from "@/lib/order-access";
@@ -45,10 +51,19 @@ export function extractInstallmentPlanMetadata(
   ) {
     return null;
   }
+  const rawAmounts = Array.isArray(plan.installmentAmounts)
+    ? plan.installmentAmounts.filter(
+        (value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0
+      )
+    : undefined;
+  const installmentAmounts =
+    rawAmounts && rawAmounts.length === plan.totalInstallments ? rawAmounts : undefined;
+
   return {
     totalInstallments: plan.totalInstallments,
     installmentNumber: typeof plan.installmentNumber === "number" ? plan.installmentNumber : 1,
     installmentAmount: plan.installmentAmount,
+    ...(installmentAmounts ? { installmentAmounts } : {}),
     totalAmount: plan.totalAmount,
     baseAmount: plan.baseAmount,
     intervalDays: typeof plan.intervalDays === "number" ? plan.intervalDays : 30,
@@ -121,6 +136,7 @@ export async function createInstallmentPlanFromFirstOrder(
   const schedule = buildInstallmentSchedule({
     count: planMeta.totalInstallments,
     installmentAmount: planMeta.installmentAmount,
+    installmentAmounts: planMeta.installmentAmounts,
     intervalDays: planMeta.intervalDays,
     startedAt,
   });
@@ -183,13 +199,13 @@ export async function createInstallmentPlanFromFirstOrder(
   return transaction ? createPlan(transaction) : prisma.$transaction(createPlan);
 }
 
-export async function recordPaidInstallmentOrder(
+export function recordPaidInstallmentOrder(
   order: { id: string; metadata: unknown },
   transaction?: Prisma.TransactionClient
 ) {
   const paymentMeta = extractInstallmentPaymentMetadata(order.metadata);
   if (!paymentMeta) {
-    return null;
+    return Promise.resolve(null);
   }
 
   const now = new Date();
@@ -257,12 +273,31 @@ export async function recordPaidInstallmentOrder(
     ).length;
     const isCompleted = paidInstallments >= plan.totalInstallments;
     const startedAt = plan.createdAt;
-    const paidThroughAt = computePaidThroughDate({
-      startedAt,
-      paidCount: paidInstallments,
-      totalCount: plan.totalInstallments,
-      intervalDays: plan.intervalDays,
-    });
+    const isPersonalized = Boolean(
+      plan.metadata &&
+      typeof plan.metadata === "object" &&
+      (plan.metadata as Record<string, unknown>).personalized
+    );
+    const remainingUnpaid = plan.installments
+      .filter(
+        (item) =>
+          item.id !== installment.id && (item.status === "PENDING" || item.status === "OVERDUE")
+      )
+      .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+
+    let paidThroughAt: Date | null = null;
+    if (!isCompleted) {
+      if (isPersonalized && remainingUnpaid.length > 0) {
+        paidThroughAt = remainingUnpaid[0].dueDate;
+      } else {
+        paidThroughAt = computePaidThroughDate({
+          startedAt,
+          paidCount: paidInstallments,
+          totalCount: plan.totalInstallments,
+          intervalDays: plan.intervalDays,
+        });
+      }
+    }
 
     const hasRemainingOverdue = plan.installments.some(
       (item) => item.id !== installment.id && item.status === "OVERDUE"
@@ -277,12 +312,43 @@ export async function recordPaidInstallmentOrder(
       nextStatus = "PAST_DUE";
     }
 
+    let entitlementId = plan.entitlementId;
+    if (!entitlementId && plan.orderType === "COURSE" && !plan.personalized) {
+      const existingEntitlement = await tx.entitlement.findFirst({
+        where: {
+          userId: plan.userId,
+          type: "COURSE",
+          resourceId: plan.itemId,
+          revoked: false,
+        },
+        select: { id: true },
+      });
+      if (existingEntitlement) {
+        entitlementId = existingEntitlement.id;
+      } else {
+        const createdEntitlement = await tx.entitlement.create({
+          data: {
+            userId: plan.userId,
+            type: "COURSE",
+            resourceId: plan.itemId,
+            resourceName: plan.itemName,
+            orderId: order.id,
+            expiresAt:
+              !isCompleted && paidThroughAt ? addDaysUtc(paidThroughAt, plan.graceDays) : null,
+          },
+          select: { id: true },
+        });
+        entitlementId = createdEntitlement.id;
+      }
+    }
+
     const updatedPlan = await tx.installmentPlan.update({
       where: { id: plan.id },
       data: {
         paidInstallments,
         paidThroughAt,
         status: nextStatus,
+        ...(entitlementId && entitlementId !== plan.entitlementId ? { entitlementId } : {}),
       },
       include: {
         installments: { orderBy: { installmentNumber: "asc" } },
@@ -316,7 +382,7 @@ export async function recordPaidInstallmentOrder(
       });
     }
 
-    if (plan.entitlementId && !plan.personalized) {
+    if (entitlementId && !plan.personalized) {
       let nextExpiresAt: Date | null = null;
       if (!isCompleted && paidThroughAt) {
         nextExpiresAt =
@@ -324,7 +390,7 @@ export async function recordPaidInstallmentOrder(
       }
 
       await tx.entitlement.update({
-        where: { id: plan.entitlementId },
+        where: { id: entitlementId },
         data: {
           expiresAt: nextExpiresAt,
           revoked: false,
@@ -614,13 +680,15 @@ export async function cancelInstallmentPlan(params: {
 
   const now = new Date();
   const paidThroughAt =
-    plan.paidThroughAt ??
-    computePaidThroughDate({
-      startedAt: plan.createdAt,
-      paidCount: plan.paidInstallments,
-      totalCount: plan.totalInstallments,
-      intervalDays: plan.intervalDays,
-    });
+    plan.paidInstallments === 0
+      ? null
+      : (plan.paidThroughAt ??
+        computePaidThroughDate({
+          startedAt: plan.createdAt,
+          paidCount: plan.paidInstallments,
+          totalCount: plan.totalInstallments,
+          intervalDays: plan.intervalDays,
+        }));
 
   const updated = await prisma.$transaction(async (tx) => {
     const cancelledFuture = await tx.installment.updateMany({
@@ -859,8 +927,12 @@ export async function syncOverdueInstallments(now = new Date()) {
         },
       });
       const oldest = current?.installments[0];
-      if (!current || current.status !== "ACTIVE" || !oldest ||
-          now < addDaysUtc(oldest.dueDate, current.graceDays)) {
+      if (
+        !current ||
+        current.status !== "ACTIVE" ||
+        !oldest ||
+        now < addDaysUtc(oldest.dueDate, current.graceDays)
+      ) {
         return false;
       }
       const updated = await tx.installmentPlan.updateMany({
@@ -887,4 +959,480 @@ export async function syncOverdueInstallments(now = new Date()) {
     overdueInstallments: overdueResult.count,
     markedPastDue,
   };
+}
+
+export interface CustomInstallmentRowInput {
+  amount: number | string;
+  dueDate: string;
+}
+
+export interface ValidatedCustomInstallmentRow {
+  amount: number;
+  dueDate: Date;
+  dueDateKey: string;
+}
+
+function formatMoneyError(amount: number, currency: "COP" | "USD"): string {
+  if (currency === "COP") {
+    return `$${Math.round(amount).toLocaleString("es-CO")} COP`;
+  }
+  return `$${amount.toFixed(2)} USD`;
+}
+
+export function validateCustomInstallmentItems(
+  rawInstallments: unknown,
+  currency: "COP" | "USD",
+  options: { minCount?: number; maxCount?: number } = {}
+): { items: ValidatedCustomInstallmentRow[]; totalAmount: number } {
+  const minCount = options.minCount ?? 1;
+  const maxCount = options.maxCount ?? MAX_INSTALLMENTS;
+
+  if (!Array.isArray(rawInstallments)) {
+    throw new InstallmentError("Debes definir la lista de cuotas.", 400, "INVALID_INSTALLMENTS");
+  }
+  if (rawInstallments.length < minCount || rawInstallments.length > maxCount) {
+    throw new InstallmentError(
+      `El número de cuotas debe estar entre ${minCount} y ${maxCount}.`,
+      400,
+      "INVALID_INSTALLMENT_COUNT"
+    );
+  }
+
+  const items: ValidatedCustomInstallmentRow[] = rawInstallments.map((entry, idx) => {
+    if (!entry || typeof entry !== "object") {
+      throw new InstallmentError(`Formato inválido en la cuota ${idx + 1}.`, 400, "INVALID_ROW");
+    }
+    const rec = entry as Record<string, unknown>;
+    const rawAmount = typeof rec.amount === "number" ? rec.amount : Number(rec.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 99999999.99) {
+      throw new InstallmentError(
+        `El importe de la cuota ${idx + 1} debe ser mayor a 0.`,
+        400,
+        "INVALID_AMOUNT"
+      );
+    }
+    const amount = roundInstallmentMoney(rawAmount, currency);
+    if (amount <= 0) {
+      throw new InstallmentError(
+        `El importe de la cuota ${idx + 1} debe ser mayor a 0.`,
+        400,
+        "INVALID_AMOUNT"
+      );
+    }
+
+    const dueDateKey = typeof rec.dueDate === "string" ? rec.dueDate.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDateKey)) {
+      throw new InstallmentError(
+        `Indica una fecha válida (AAAA-MM-DD) en la cuota ${idx + 1}.`,
+        400,
+        "INVALID_DUE_DATE"
+      );
+    }
+    const calendarCheck = new Date(`${dueDateKey}T12:00:00Z`);
+    if (
+      !Number.isFinite(calendarCheck.getTime()) ||
+      calendarCheck.toISOString().slice(0, 10) !== dueDateKey
+    ) {
+      throw new InstallmentError(
+        `La fecha de la cuota ${idx + 1} no es válida.`,
+        400,
+        "INVALID_DUE_DATE"
+      );
+    }
+    const dueDate = new Date(`${dueDateKey}T23:59:59.999-05:00`);
+    return { amount, dueDate, dueDateKey };
+  });
+
+  const totalAmount = sumInstallmentAmounts(
+    items.map((item) => item.amount),
+    currency
+  );
+
+  return { items, totalAmount };
+}
+
+function mapItemTypeToOrderType(
+  itemType: InstallmentItemType
+): "COURSE" | "SESSION" | "EVENT" | "PRODUCT" {
+  switch (itemType) {
+    case "course":
+      return "COURSE";
+    case "session":
+    case "pack":
+      return "SESSION";
+    case "event":
+      return "EVENT";
+    case "product":
+      return "PRODUCT";
+  }
+}
+
+export async function createCustomInstallmentPlan(params: {
+  userId: string;
+  itemType: unknown;
+  itemKey: unknown;
+  currency: unknown;
+  graceDays?: unknown;
+  notes?: unknown;
+  grantCourseAccess?: unknown;
+  installments: unknown;
+  actorId: string;
+  actorEmail: string;
+  resolveCatalogItem?: (
+    itemType: InstallmentItemType,
+    itemKey: string
+  ) => Promise<{ title: string; priceCOP: number; priceUSD: number } | null>;
+}) {
+  const userId = typeof params.userId === "string" ? params.userId.trim() : "";
+  if (!userId) {
+    throw new InstallmentError("Selecciona un usuario.", 400, "USER_REQUIRED");
+  }
+
+  const itemType = typeof params.itemType === "string" ? params.itemType.trim() : "";
+  if (!INSTALLMENT_ITEM_TYPES.includes(itemType as InstallmentItemType)) {
+    throw new InstallmentError("Tipo de producto/servicio inválido.", 400, "INVALID_ITEM_TYPE");
+  }
+  const typedItemType = itemType as InstallmentItemType;
+
+  const itemKey = typeof params.itemKey === "string" ? params.itemKey.trim() : "";
+  if (!itemKey || itemKey.length > 160) {
+    throw new InstallmentError(
+      "Selecciona un curso, servicio, evento o producto.",
+      400,
+      "INVALID_ITEM"
+    );
+  }
+
+  const currency = params.currency === "COP" || params.currency === "USD" ? params.currency : null;
+  if (!currency) {
+    throw new InstallmentError(
+      "Selecciona una moneda válida (COP o USD).",
+      400,
+      "INVALID_CURRENCY"
+    );
+  }
+
+  const rawGrace =
+    typeof params.graceDays === "number" ? params.graceDays : Number(params.graceDays ?? 5);
+  const graceDays = normalizeGraceDays(Number.isFinite(rawGrace) ? rawGrace : 5);
+  const notes = typeof params.notes === "string" ? params.notes.trim().slice(0, 300) : "";
+  const grantCourseAccess = Boolean(params.grantCourseAccess) && typedItemType === "course";
+
+  const { items, totalAmount } = validateCustomInstallmentItems(params.installments, currency, {
+    minCount: 1,
+    maxCount: MAX_INSTALLMENTS,
+  });
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, deletedAt: true },
+  });
+  if (!user || user.deletedAt) {
+    throw new InstallmentError("Usuario no encontrado o dado de baja.", 404, "USER_NOT_FOUND");
+  }
+
+  const resolver =
+    params.resolveCatalogItem ??
+    (await import("@/lib/services/installment-config")).resolveAuthoritativeCatalogItem;
+  const catalogItem = await resolver(typedItemType, itemKey);
+  if (!catalogItem) {
+    throw new InstallmentError(
+      "No se encontró el curso, servicio o producto en el catálogo.",
+      404,
+      "ITEM_NOT_FOUND"
+    );
+  }
+
+  const catalogPrice = roundInstallmentMoney(
+    currency === "COP" ? catalogItem.priceCOP : catalogItem.priceUSD,
+    currency
+  );
+  if (catalogPrice <= 0) {
+    throw new InstallmentError(
+      `El producto o servicio no tiene un precio establecido en ${currency}.`,
+      400,
+      "CATALOG_PRICE_REQUIRED"
+    );
+  }
+  if (totalAmount !== catalogPrice) {
+    throw new InstallmentError(
+      `La suma de las cuotas (${formatMoneyError(totalAmount, currency)}) debe coincidir con el precio establecido (${formatMoneyError(catalogPrice, currency)}).`,
+      400,
+      "TOTAL_MISMATCH"
+    );
+  }
+
+  const sortedByDueDate = [...items].sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+  const firstDueDate = sortedByDueDate[0].dueDate;
+  const orderType = mapItemTypeToOrderType(typedItemType);
+
+  const created = await prisma.$transaction(async (tx) => {
+    let entitlementId: string | null = null;
+    if (typedItemType === "course") {
+      const existingEntitlement = await tx.entitlement.findFirst({
+        where: {
+          userId: user.id,
+          type: "COURSE",
+          resourceId: itemKey,
+          revoked: false,
+        },
+        select: { id: true },
+      });
+      if (existingEntitlement) {
+        entitlementId = existingEntitlement.id;
+      } else if (grantCourseAccess) {
+        const createdEntitlement = await tx.entitlement.create({
+          data: {
+            userId: user.id,
+            type: "COURSE",
+            resourceId: itemKey,
+            resourceName: catalogItem.title,
+            expiresAt: addDaysUtc(firstDueDate, graceDays),
+          },
+          select: { id: true },
+        });
+        entitlementId = createdEntitlement.id;
+      }
+    }
+
+    const plan = await tx.installmentPlan.create({
+      data: {
+        userId: user.id,
+        orderType,
+        itemId: itemKey,
+        itemName: catalogItem.title,
+        currency,
+        baseAmount: catalogPrice,
+        totalAmount,
+        installmentAmount: items[0].amount,
+        totalInstallments: items.length,
+        paidInstallments: 0,
+        intervalDays: 30,
+        graceDays,
+        status: "ACTIVE",
+        paidThroughAt: grantCourseAccess ? firstDueDate : null,
+        entitlementId,
+        metadata: {
+          personalized: true,
+          itemType: typedItemType,
+          ...(notes ? { notes } : {}),
+          createdBy: params.actorEmail,
+        } as Prisma.InputJsonValue,
+        installments: {
+          create: items.map((item, idx) => ({
+            installmentNumber: idx + 1,
+            amount: item.amount,
+            currency,
+            dueDate: item.dueDate,
+            status: "PENDING",
+          })),
+        },
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, deletedAt: true } },
+        installments: { orderBy: { installmentNumber: "asc" } },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "installment_plan",
+        entityId: plan.id,
+        action: "create_custom_plan",
+        actorId: params.actorId,
+        actorEmail: params.actorEmail,
+        reason: notes || "Plan personalizado de cuotas creado por administración",
+        after: {
+          userId: user.id,
+          itemType: typedItemType,
+          itemKey,
+          itemName: catalogItem.title,
+          currency,
+          baseAmount: catalogPrice,
+          totalAmount,
+          totalInstallments: items.length,
+          grantCourseAccess,
+          installments: items.map((item, idx) => ({
+            installmentNumber: idx + 1,
+            amount: item.amount,
+            dueDate: item.dueDateKey,
+          })),
+        } as Prisma.InputJsonValue,
+      },
+    });
+
+    return plan;
+  });
+
+  return created;
+}
+
+export async function updatePlanPendingInstallments(params: {
+  planId: string;
+  installments: unknown;
+  notes?: unknown;
+  actorId: string;
+  actorEmail: string;
+}) {
+  const plan = await prisma.installmentPlan.findUnique({
+    where: { id: params.planId },
+    include: {
+      user: { select: { id: true, name: true, email: true, deletedAt: true } },
+      installments: { orderBy: { installmentNumber: "asc" } },
+    },
+  });
+
+  if (!plan) {
+    throw new InstallmentError("Plan de cuotas no encontrado.", 404, "PLAN_NOT_FOUND");
+  }
+  if (plan.personalized) {
+    throw new InstallmentError(
+      "Este acuerdo personalizado de curso se renegocia desde la ficha de la formación en Administración → Academia.",
+      409,
+      "COURSE_AGREEMENT_MANAGED_IN_COURSE"
+    );
+  }
+  if (plan.status === "CANCELLED" || plan.status === "COMPLETED") {
+    throw new InstallmentError(
+      "Solo se pueden editar cuotas pendientes de planes activos o en mora.",
+      400,
+      "PLAN_NOT_EDITABLE"
+    );
+  }
+
+  const paidRows = plan.installments.filter((row) => row.status === "PAID");
+  const unpaidRows = plan.installments.filter(
+    (row) => row.status === "PENDING" || row.status === "OVERDUE"
+  );
+
+  if (unpaidRows.some((row) => row.orderId !== null)) {
+    throw new InstallmentError(
+      "Hay una cuota pendiente con un pago en trámite. Confírmalo o espera a que termine antes de editar las cuotas.",
+      409,
+      "PAYMENT_IN_FLIGHT"
+    );
+  }
+
+  const currency = plan.currency === "USD" ? "USD" : "COP";
+  const maxPending = Math.max(1, MAX_INSTALLMENTS - paidRows.length);
+  const { items: nextPendingItems, totalAmount: pendingTotal } = validateCustomInstallmentItems(
+    params.installments,
+    currency,
+    { minCount: 1, maxCount: maxPending }
+  );
+
+  const paidTotal = sumInstallmentAmounts(
+    paidRows.map((row) => Number(row.amount)),
+    currency
+  );
+  const nextTotalAmount = roundInstallmentMoney(paidTotal + pendingTotal, currency);
+  const agreedTotal = roundInstallmentMoney(Number(plan.totalAmount), currency);
+
+  if (nextTotalAmount !== agreedTotal) {
+    throw new InstallmentError(
+      `Lo pagado más las cuotas pendientes (${formatMoneyError(nextTotalAmount, currency)}) debe coincidir con el total acordado (${formatMoneyError(agreedTotal, currency)}).`,
+      400,
+      "TOTAL_MISMATCH"
+    );
+  }
+
+  const existingMeta =
+    plan.metadata && typeof plan.metadata === "object"
+      ? (plan.metadata as Record<string, unknown>)
+      : {};
+  let nextNotes = typeof existingMeta.notes === "string" ? existingMeta.notes : "";
+  if (typeof params.notes === "string") {
+    nextNotes = params.notes.trim().slice(0, 300);
+  }
+
+  const nonUnpaidMaxNumber = plan.installments
+    .filter((row) => row.status !== "PENDING" && row.status !== "OVERDUE")
+    .reduce((max, row) => Math.max(max, row.installmentNumber), 0);
+
+  const earliestNextDueDate = [...nextPendingItems].sort(
+    (a, b) => a.dueDate.getTime() - b.dueDate.getTime()
+  )[0].dueDate;
+  const nextPaidThroughAt = paidRows.length > 0 ? earliestNextDueDate : plan.paidThroughAt;
+  const firstInstallmentAmount =
+    paidRows.length > 0 ? Number(paidRows[0].amount) : nextPendingItems[0].amount;
+  const nextTotalInstallments = paidRows.length + nextPendingItems.length;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.installment.deleteMany({
+      where: {
+        planId: plan.id,
+        status: { in: ["PENDING", "OVERDUE"] },
+        orderId: null,
+      },
+    });
+
+    await tx.installment.createMany({
+      data: nextPendingItems.map((item, idx) => ({
+        planId: plan.id,
+        installmentNumber: nonUnpaidMaxNumber + idx + 1,
+        amount: item.amount,
+        currency: plan.currency,
+        dueDate: item.dueDate,
+        status: "PENDING",
+      })),
+    });
+
+    const refreshed = await tx.installmentPlan.update({
+      where: { id: plan.id },
+      data: {
+        totalInstallments: nextTotalInstallments,
+        installmentAmount: firstInstallmentAmount,
+        paidThroughAt: nextPaidThroughAt,
+        status: "ACTIVE",
+        metadata: {
+          ...existingMeta,
+          personalized: true,
+          ...(nextNotes ? { notes: nextNotes } : {}),
+          updatedBy: params.actorEmail,
+        } as Prisma.InputJsonValue,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, deletedAt: true } },
+        installments: { orderBy: { installmentNumber: "asc" } },
+      },
+    });
+
+    if (plan.entitlementId && nextPaidThroughAt) {
+      await tx.entitlement.update({
+        where: { id: plan.entitlementId },
+        data: {
+          expiresAt: addDaysUtc(nextPaidThroughAt, plan.graceDays),
+        },
+      });
+    }
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "installment_plan",
+        entityId: plan.id,
+        action: "update_custom_plan",
+        actorId: params.actorId,
+        actorEmail: params.actorEmail,
+        reason: nextNotes || "Cuotas pendientes ajustadas por administración",
+        before: {
+          totalAmount: Number(plan.totalAmount),
+          totalInstallments: plan.totalInstallments,
+          unpaidCount: unpaidRows.length,
+        } as Prisma.InputJsonValue,
+        after: {
+          totalAmount: nextTotalAmount,
+          totalInstallments: nextTotalInstallments,
+          pendingInstallments: nextPendingItems.map((item, idx) => ({
+            installmentNumber: nonUnpaidMaxNumber + idx + 1,
+            amount: item.amount,
+            dueDate: item.dueDateKey,
+          })),
+        } as Prisma.InputJsonValue,
+      },
+    });
+
+    return refreshed;
+  });
+
+  return updated;
 }
