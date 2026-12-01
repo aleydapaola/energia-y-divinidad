@@ -1,5 +1,7 @@
 import { defineType, defineField } from 'sanity'
 
+import { presentationField, presentationGroup } from './objects/catalogPresentation'
+
 export default defineType({
   name: 'sessionConfig',
   title: 'Sesiones',
@@ -11,8 +13,11 @@ export default defineType({
     { name: 'holidays', title: 'Festivos y Vacaciones' },
     { name: 'timezones', title: 'Husos Horarios' },
     { name: 'advanced', title: 'Avanzado' },
+    presentationGroup,
   ],
   fields: [
+    presentationField({ group: 'presentation' }),
+    presentationField({ name: 'packPresentation', label: 'Página de presentación del bono', group: 'presentation' }),
     // ==========================================
     // INFORMACIÓN DE LA SESIÓN
     // ==========================================
@@ -33,7 +38,7 @@ export default defineType({
         source: 'title',
         maxLength: 96,
       },
-      validation: (Rule) => Rule.required(),
+      validation: (Rule) => Rule.required().custom((value) => value?.current !== 'pack' || 'La URL pack está reservada para el bono.'),
     }),
     defineField({
       name: 'description',

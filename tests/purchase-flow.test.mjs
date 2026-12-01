@@ -780,6 +780,9 @@ test("digital product pages display the same nested or legacy CMS price that che
       },
       "next/link": { default: "a" },
       "@portabletext/react": { PortableText: "section" },
+      "@/components/catalog/CatalogPresentation": {},
+      "@/lib/catalog-presentation": load("lib/catalog-presentation.ts"),
+      "@/sanity/lib/catalog-presentation": load("sanity/lib/catalog-presentation.ts"),
       "@/components/layout/Header": { Header: () => null },
       "@/components/layout/Footer": { Footer: () => null },
       "@/lib/auth": { auth: async () => null },
@@ -800,6 +803,7 @@ test("digital product pages display the same nested or legacy CMS price that che
       params: Promise.resolve({ slug: doc.slug.current }),
     });
     const form = detail.props.children.props.children
+      .flatMap((node) => node?.props?.children || [])
       .flatMap((node) => node?.props?.children || [])
       .find((node) => node?.props?.products);
     assert.equal(form.props.products[0].priceUSD, quote.amount);

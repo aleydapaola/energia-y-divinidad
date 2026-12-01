@@ -1,3 +1,4 @@
+import { catalogPresentationProjection } from "@/sanity/lib/catalog-presentation";
 import { sanityFetch } from '@/sanity/lib/fetch'
 import {
   pricingProjection,
@@ -8,6 +9,7 @@ import {
 
 import { client } from '../client'
 
+import type { CatalogPresentation } from "@/lib/catalog-presentation";
 import type { EventPerk } from '@/types/events'
 
 export { formatEventDate } from '@/lib/event-time'
@@ -268,9 +270,9 @@ export async function getEventsByType(
 /**
  * Get event by slug
  */
-export async function getEventBySlug(slug: string): Promise<Event | null> {
+export async function getEventBySlug(slug: string, includePresentation = false): Promise<(Event & { presentation?: CatalogPresentation }) | null> {
   const query = `*[_type == "event" && slug.current == $slug && published == true][0] {
-    ${eventFields}
+    ${eventFields}${includePresentation ? `,${catalogPresentationProjection()}` : ""}
   }`
 
   return sanityFetch({ query, params: { slug }, tags: ['event'] })

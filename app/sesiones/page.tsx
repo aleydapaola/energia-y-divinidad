@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 
+import { PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { auth } from "@/lib/auth";
 import { getBookingSettings, type WeeklySchedule } from "@/lib/sanity/queries/bookingSettings";
+import { getSessionPresentationLinks } from "@/lib/sanity/queries/session-presentations";
 import { getActiveSession } from "@/lib/sanity/queries/sessionConfig";
 import {
   getFeaturedSessions,
@@ -111,10 +113,11 @@ export default async function SesionesPage() {
   const userSession = await auth();
 
   // Cargar datos desde Sanity
-  const [sessions, bookingSettings, activeSession] = await Promise.all([
+  const [sessions, bookingSettings, activeSession, presentations] = await Promise.all([
     getFeaturedSessions(1), // Obtener la sesion destacada principal
     getBookingSettings(),
     getActiveSession(),
+    getSessionPresentationLinks(),
   ]);
 
   // Usar la primera sesion destacada, o intentar por slug, o usar default
@@ -176,6 +179,18 @@ export default async function SesionesPage() {
           <SesionesPageClient
             session={sessionForCalendar}
             sessionDetails={sessionDetails}
+            presentationLinks={
+              <>
+                {presentations?.single && presentations.slug && (
+                  <PresentationAction href={`/sesiones/${encodeURIComponent(presentations.slug)}`}>
+                    Conocer la sesión individual
+                  </PresentationAction>
+                )}
+                {presentations?.pack && presentations.slug !== "pack" && (
+                  <PresentationAction href="/sesiones/pack">Conocer el bono de sesiones</PresentationAction>
+                )}
+              </>
+            }
             holidays={holidays}
             blockedDates={blockedDates}
             timezones={timezones}

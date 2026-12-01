@@ -2,7 +2,7 @@
 
 import { Calendar, Clock, Video, Heart, Sparkles, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { BookingCalendar } from "@/components/booking/booking-calendar";
 import { SessionPolicy } from "@/components/booking/SessionPolicy";
@@ -39,6 +39,7 @@ interface SessionDetails {
 interface SesionesPageClientProps {
   session: SessionForCalendar;
   sessionDetails: SessionDetails;
+  presentationLinks?: ReactNode;
   holidays: Holiday[];
   blockedDates: BlockedDateRange[];
   timezones: Timezone[];
@@ -48,6 +49,7 @@ interface SesionesPageClientProps {
 export function SesionesPageClient({
   session,
   sessionDetails,
+  presentationLinks,
   holidays,
   blockedDates,
   timezones,
@@ -112,9 +114,12 @@ export function SesionesPageClient({
                 {sessionDetails.prices || "Precio disponible en el siguiente paso"}
               </p>
             </div>
+            {presentationLinks && (
+              <div className="mx-auto flex max-w-6xl flex-wrap gap-3 empty:hidden">{presentationLinks}</div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12 max-w-6xl mx-auto">
               {/* Booking calendar */}
-              <div className="lg:self-start">
+              <div id="agenda" className="scroll-mt-24 lg:self-start">
                 <div className="mb-4 sm:mb-6">
                   <h2 className="font-gazeta text-2xl sm:text-3xl md:text-4xl lg:text-5xl text-[#8A4BAF] mb-2 sm:mb-3">
                     Agenda tu sesión
@@ -354,7 +359,7 @@ export function SesionesPageClient({
                   </p>
                 </details>
 
-                <details className="bg-white rounded-xl shadow-md p-6 group">
+                <details id="bono" className="scroll-mt-24 bg-white rounded-xl shadow-md p-6 group">
                   <summary className="font-gazeta text-lg text-[#654177] cursor-pointer list-none flex items-center justify-between">
                     <span>¿Qué incluye el pack de 8 sesiones?</span>
                     <svg

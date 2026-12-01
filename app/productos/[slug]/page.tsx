@@ -3,14 +3,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CatalogPresentation, PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { DigitalCartButton } from "@/components/products/DigitalCartButton";
 import { FreeProductViewer } from "@/components/products/FreeProductViewer";
 import { auth } from "@/lib/auth";
+import { presentationBlocks } from "@/lib/catalog-presentation";
 import { productDeliveryLabel, productDeliveryProjection } from "@/lib/digital-products/catalog";
 import { activeProductEntitlement } from "@/lib/digital-products/drive-delivery";
 import { freeProductFiles } from "@/lib/digital-products/free-product";
 import { prisma } from "@/lib/prisma";
 import { getInstallmentOfferConfig } from "@/lib/services/installment-config";
+import { catalogPresentationProjection } from "@/sanity/lib/catalog-presentation";
 import { client } from "@/sanity/lib/client";
 import { pricingProjection } from "@/sanity/lib/projections";
 
@@ -19,7 +22,7 @@ export const dynamic = "force-dynamic";
 export default async function Product({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = await client.fetch(
-    `*[_type == "product" && (slug.current == $slug || _id == $slug) && published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]{_id,title,shortDescription,description,${productDeliveryProjection},"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet}`,
+    `*[_type == "product" && (slug.current == $slug || _id == $slug) && published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]{_id,title,shortDescription,description,${productDeliveryProjection},"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet,${catalogPresentationProjection()}}`,
     { slug }
   );
   if (!product) {
@@ -35,6 +38,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
       where: activeProductEntitlement(session.user.id, product._id),
       select: { id: true },
     }));
+  const hasPresentation = presentationBlocks(product.presentation).length > 0;
   const delivery = productDeliveryLabel(product);
   const cartItem = {
     id: product._id,
@@ -63,6 +67,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
           )}
           <h1 className="font-gazeta text-3xl text-[#654177]">{product.title}</h1>
           <p>{product.shortDescription}</p>
+          {hasPresentation && <PresentationAction href="#opciones-del-producto">Ver opciones del producto</PresentationAction>}
           {delivery && <p className="text-sm text-gray-700">{delivery}</p>}
           {product.description && <PortableText value={product.description} />}
           {product.whatYouGet?.length > 0 && (
@@ -73,6 +78,8 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
             </ul>
           )}
         </section>
+        {hasPresentation && <CatalogPresentation presentation={product.presentation} />}
+        <div id={hasPresentation ? "opciones-del-producto" : undefined} className={hasPresentation ? "scroll-mt-24 space-y-6" : "contents"}>
         {product.isFree ? (
           <FreeProductViewer productId={product._id} files={await freeProductFiles(product._id)} />
         ) : owned ? (
@@ -85,6 +92,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
             <DigitalProductCheckout driveDelivery={cartItem.driveDelivery} products={[cartItem]} />
           </>
         )}
+        </div>
       </div>
     </main>
   );

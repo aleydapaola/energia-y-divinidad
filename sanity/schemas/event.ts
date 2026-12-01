@@ -1,5 +1,7 @@
 import { defineType, defineField } from 'sanity'
 
+import { presentationField, presentationGroup } from './objects/catalogPresentation'
+
 export default defineType({
   name: 'event',
   title: 'Eventos Grupales',
@@ -16,9 +18,11 @@ export default defineType({
     { name: 'membership', title: 'Membresía' },
     { name: 'perks', title: 'Perks y Bonos' },
     { name: 'seo', title: 'SEO (Opcional)' },
+    presentationGroup,
   ],
 
   fields: [
+    presentationField({ group: 'presentation' }),
     // ============================================
     // GRUPO: Información Básica
     // ============================================

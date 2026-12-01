@@ -1,5 +1,7 @@
 import { defineType, defineField } from 'sanity'
 
+import { presentationField } from './objects/catalogPresentation'
+
 export default defineType({
   name: 'product',
   title: 'Productos digitales',
@@ -15,6 +17,7 @@ export default defineType({
       ? true : 'Configura al menos un precio mayor que cero en COP o USD.'
   }),
   fields: [
+    presentationField(),
     defineField({ name: 'digitalDeliveryVersion', type: 'number', hidden: true, readOnly: true }),
     defineField({
       name: 'pricing', title: 'Acceso gratuito', type: 'object',

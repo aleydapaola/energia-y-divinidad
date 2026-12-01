@@ -38,10 +38,10 @@ const DOCUMENT_TAG_MAP: Record<string, string[]> = {
 const DOCUMENT_PATH_MAP: Record<string, string[]> = {
   event: ['/', '/eventos'],
   course: ['/', '/academia'],
-  sessionConfig: ['/sesiones'],
+  sessionConfig: ['/sesiones', '/sesiones/pack'],
   membershipTier: ['/membresia'],
   blogPost: ['/blog'],
-  product: ['/tienda'],
+  product: ['/tienda', '/productos'],
 }
 
 /**
@@ -61,8 +61,12 @@ function getSlugPaths(documentType: string, slug: string): string[] {
       return [`/${slug}`]
     case 'blogPost':
       return [`/blog/${slug}`]
+    case 'sessionConfig':
+      return [`/sesiones/${slug}`]
+    case 'membershipTier':
+      return [`/membresia/${slug}`]
     case 'product':
-      return [`/tienda/${slug}`]
+      return [`/tienda/${slug}`, `/productos/${slug}`]
     default:
       return []
   }

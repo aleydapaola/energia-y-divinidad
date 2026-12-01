@@ -5,8 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CatalogPresentation, PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { EventPerksSection } from "@/components/eventos/EventPerksSection";
 import WaitlistButton from "@/components/eventos/WaitlistButton";
+import { presentationBlocks } from "@/lib/catalog-presentation";
 import { features } from "@/lib/config/features";
 import { withEventAvailability } from "@/lib/events/capacity";
 import { prisma } from "@/lib/prisma";
@@ -31,7 +33,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: EventPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const event = await getEventBySlug(slug);
+  const event = features.events ? await getEventBySlug(slug) : null;
 
   if (!event) {
     return {
@@ -71,7 +73,7 @@ export default async function EventDetailPage({ params }: EventPageProps) {
     notFound();
   }
 
-  const catalogEvent = await getEventBySlug(slug);
+  const catalogEvent = await getEventBySlug(slug, true);
 
   if (!catalogEvent) {
     notFound();
@@ -83,6 +85,7 @@ export default async function EventDetailPage({ params }: EventPageProps) {
   const isPast = event.status === "completed";
   const isCancelled = event.status === "cancelled";
   const canBook = canBookEvent(event);
+  const hasPresentation = presentationBlocks(catalogEvent.presentation).length > 0;
   const earlyBird = isEarlyBirdActive(event);
   const timeUntil = getTimeUntilEvent(event);
 
@@ -319,9 +322,7 @@ export default async function EventDetailPage({ params }: EventPageProps) {
               {/* Recording available */}
               {isPast && event.recording?.url && (
                 <a
-                  href={event.recording.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`/eventos/${event.slug.current}/replay`}
                   className="mt-4 block w-full py-4 bg-[#4944a4] text-white rounded-xl text-lg font-medium text-center hover:bg-[#3d3a8a] transition-colors"
                 >
                   Ver Grabación
@@ -343,6 +344,13 @@ export default async function EventDetailPage({ params }: EventPageProps) {
           </div>
         </div>
       </section>
+
+      {hasPresentation && (
+        <div className="mx-auto max-w-3xl space-y-6 px-4 pb-12">
+          <CatalogPresentation presentation={catalogEvent.presentation} />
+          {canBook && <PresentationAction href={`/eventos/${event.slug.current}/checkout`}>Reservar mi cupo</PresentationAction>}
+        </div>
+      )}
 
       {/* Event Perks */}
       {event.perks && event.perks.length > 0 && (

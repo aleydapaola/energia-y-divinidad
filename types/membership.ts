@@ -11,6 +11,7 @@ export interface MembershipTier {
   name: string;
   slug: { current: string };
   tierLevel: number;
+  hasPresentation?: boolean;
   tagline?: string;
   description: PortableTextBlock[];
   icon?: {

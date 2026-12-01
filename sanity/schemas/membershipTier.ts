@@ -1,11 +1,16 @@
 import { defineType, defineField } from 'sanity'
 
+import { presentationField } from './objects/catalogPresentation'
+import { membershipPresentationHref } from '../../lib/catalog-presentation'
+
+
 export default defineType({
   name: 'membershipTier',
   title: 'Niveles de Membresía',
   type: 'document',
   icon: () => '💎',
   fields: [
+    presentationField(),
     defineField({
       name: 'name',
       title: 'Nombre del Nivel',
@@ -20,7 +25,9 @@ export default defineType({
         source: 'name',
         maxLength: 96,
       },
-      validation: (Rule) => Rule.required(),
+      validation: (Rule) => Rule.required().custom((value) =>
+        !value?.current || !!membershipPresentationHref(value.current) || 'Esta URL está reservada.'
+      ),
     }),
     defineField({
       name: 'tierLevel',
@@ -371,10 +378,10 @@ export default defineType({
     prepare(selection) {
       const { name, tierLevel, monthlyPrice, active, featured, popularityBadge } = selection
       let prefix = ''
-      if (featured) prefix += '⭐ '
-      if (popularityBadge === 'popular') prefix += '🔥 '
-      if (popularityBadge === 'best_value') prefix += '💎 '
-      if (!active) prefix += '⏸️ '
+      if (featured) {prefix += '⭐ '}
+      if (popularityBadge === 'popular') {prefix += '🔥 '}
+      if (popularityBadge === 'best_value') {prefix += '💎 '}
+      if (!active) {prefix += '⏸️ '}
 
       return {
         title: `${prefix}${name} (Nivel ${tierLevel})`,

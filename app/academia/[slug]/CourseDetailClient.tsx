@@ -2,7 +2,7 @@
 
 import { PortableText } from "@portabletext/react";
 import { useSession } from "next-auth/react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 
 import { CourseHero, CourseContent, CourseSidebar } from "@/components/academia";
 import { getCoursePlayerHref, type CourseSlug } from "@/lib/course-slug";
@@ -26,7 +26,9 @@ interface Module {
   lessons: Lesson[];
 }
 
-interface CourseDetailClientProps {
+export interface CourseDetailClientProps {
+  presentation?: ReactNode;
+  action?: ReactNode;
   course: {
     _id: string;
     title: string;
@@ -56,7 +58,7 @@ interface CourseDetailClientProps {
   };
 }
 
-export function CourseDetailClient({ course }: CourseDetailClientProps) {
+export function CourseDetailClient({ course, presentation, action }: CourseDetailClientProps) {
   const { data: session, status } = useSession();
   const currency = useCartStore((state) => state.currency);
   const coursePlayerHref = getCoursePlayerHref(course.slug);
@@ -111,6 +113,8 @@ export function CourseDetailClient({ course }: CourseDetailClientProps) {
         }}
       />
 
+      {action && <div className="container mx-auto px-4 pt-6">{action}</div>}
+
       {/* Content */}
       <section className="py-12 lg:py-16">
         <div className="container mx-auto px-4">
@@ -126,6 +130,8 @@ export function CourseDetailClient({ course }: CourseDetailClientProps) {
                   </div>
                 </div>
               )}
+
+              {presentation}
 
               {/* Requirements */}
               {course.requirements && course.requirements.length > 0 && (
@@ -164,7 +170,7 @@ export function CourseDetailClient({ course }: CourseDetailClientProps) {
             </div>
 
             {/* Sidebar */}
-            <div className="lg:col-span-1">
+            <div id={action ? "opciones-del-curso" : undefined} className="scroll-mt-24 lg:col-span-1">
               <CourseSidebar
                 course={course}
                 currency={currency}

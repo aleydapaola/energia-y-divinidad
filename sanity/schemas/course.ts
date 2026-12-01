@@ -1,5 +1,6 @@
 import { defineField, defineType } from 'sanity'
 
+import { presentationField, presentationGroup } from './objects/catalogPresentation'
 import { InstallmentStatusInput } from '../components/InstallmentStatusInput'
 import { validatePrivateCourseMedia } from '../lib/course-private-media'
 
@@ -26,9 +27,11 @@ export default defineType({
     { name: 'details', title: 'Detalles' },
     { name: 'membership', title: 'Membresía' },
     { name: 'seo', title: 'SEO (Opcional)' },
+    presentationGroup,
   ],
 
   fields: [
+    presentationField({ group: 'presentation' }),
     // ============================================
     // GRUPO: Información Básica
     // ============================================
@@ -680,8 +683,8 @@ export default defineType({
       const priceText = displayPrice ? `$${displayPrice.toLocaleString('es-CO')} COP` : 'Sin precio'
 
       let prefix = ''
-      if (!published) prefix += '🔒 '
-      if (featured) prefix += '⭐ '
+      if (!published) {prefix += '🔒 '}
+      if (featured) {prefix += '⭐ '}
 
       return {
         title: `${prefix}${statusEmoji[status] || ''} ${title}`,

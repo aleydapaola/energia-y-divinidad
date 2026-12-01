@@ -10,10 +10,11 @@ import type { MembershipTier } from "@/types/membership";
 interface PricingSectionProps {
   tiers: MembershipTier[];
   isAuthenticated: boolean;
+  currentTierLevel?: number;
   currentTierId?: string; // ID del tier actual si el usuario ya tiene membresía
 }
 
-export function PricingSection({ tiers, isAuthenticated, currentTierId }: PricingSectionProps) {
+export function PricingSection({ tiers, isAuthenticated, currentTierId, currentTierLevel }: PricingSectionProps) {
   const router = useRouter();
   const [currency, setCurrency] = useState<"USD" | "EUR">("USD");
   const [billingInterval, setBillingInterval] = useState<"monthly" | "yearly">("monthly");
@@ -70,7 +71,7 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
             type="button"
             aria-pressed={billingInterval === "monthly"}
             onClick={() => setBillingInterval("monthly")}
-            className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
+            className={`min-h-11 px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
               billingInterval === "monthly"
                 ? "bg-[#4944a4] text-white shadow-sm"
                 : "text-[#654177] hover:text-[#8A4BAF]"
@@ -82,7 +83,7 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
             type="button"
             aria-pressed={billingInterval === "yearly"}
             onClick={() => setBillingInterval("yearly")}
-            className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all relative ${
+            className={`min-h-11 px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all relative ${
               billingInterval === "yearly"
                 ? "bg-[#4944a4] text-white shadow-sm"
                 : "text-[#654177] hover:text-[#8A4BAF]"
@@ -101,7 +102,7 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
             type="button"
             aria-pressed={currency === "USD"}
             onClick={() => setCurrency("USD")}
-            className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
+            className={`min-h-11 px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
               currency === "USD"
                 ? "bg-[#4944a4] text-white shadow-sm"
                 : "text-[#654177] hover:text-[#8A4BAF]"
@@ -114,7 +115,7 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
               type="button"
               aria-pressed={currency === "EUR"}
               onClick={() => setCurrency("EUR")}
-              className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
+              className={`min-h-11 px-4 sm:px-6 py-2 sm:py-2.5 rounded-md font-dm-sans font-medium text-xs sm:text-sm transition-all ${
                 currency === "EUR"
                   ? "bg-[#4944a4] text-white shadow-sm"
                   : "text-[#654177] hover:text-[#8A4BAF]"
@@ -134,7 +135,7 @@ export function PricingSection({ tiers, isAuthenticated, currentTierId }: Pricin
         {sortedTiers.map((tier) => {
           // Obtener el tierLevel del plan actual del usuario
           const currentTier = currentTierId ? tiers.find((t) => t._id === currentTierId) : null;
-          const currentTierOrder = currentTier?.tierLevel;
+          const currentTierOrder = currentTierLevel ?? currentTier?.tierLevel;
 
           return (
             <PricingCard

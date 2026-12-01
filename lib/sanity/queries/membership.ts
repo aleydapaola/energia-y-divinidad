@@ -1,5 +1,7 @@
+import { catalogPresentationProjection } from '@/sanity/lib/catalog-presentation'
 import { sanityFetch } from '@/sanity/lib/fetch'
 
+import type { CatalogPresentation } from '@/lib/catalog-presentation'
 import type { MembershipTier, MembershipPostSanity } from '@/types/membership'
 // Nota: Las proyecciones de membership son específicas y no usan las genéricas
 // porque los schemas de membershipTier y membershipPost tienen campos propios
@@ -43,7 +45,8 @@ const membershipTierProjection = `
  */
 export async function getAllMembershipTiers(): Promise<MembershipTier[]> {
   const query = `*[_type == "membershipTier" && active == true] | order(displayOrder asc) {
-    ${membershipTierProjection}
+    ${membershipTierProjection},
+    "hasPresentation": presentation.enabled == true && count(presentation.blocks) > 0
   }`
 
   return sanityFetch({ query, tags: ['membership'] })
@@ -69,6 +72,16 @@ export async function getMembershipTierBySlug(slug: string): Promise<MembershipT
   }`
 
   return sanityFetch({ query, params: { slug }, tags: ['membership'] })
+}
+
+export function getMembershipPresentation(slug: string) {
+  return sanityFetch<(MembershipTier & { presentation?: CatalogPresentation | null }) | null>({
+    query: `*[_type == "membershipTier" && slug.current == $slug && active == true][0]{
+      ${membershipTierProjection}, ${catalogPresentationProjection()}
+    }`,
+    params: { slug },
+    tags: ['membership'],
+  })
 }
 
 /**

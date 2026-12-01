@@ -3,17 +3,19 @@ import { Clock, MapPin, Video, Phone, ArrowLeft, Calendar as CalendarIcon, Check
 import { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 
+import { CatalogPresentation, PresentationAction } from '@/components/catalog/CatalogPresentation'
 import { Footer } from '@/components/layout/Footer'
 import { Header } from '@/components/layout/Header'
 import { SessionBookingSection } from '@/components/sesiones/SessionBookingSection'
+import { presentationBlocks } from '@/lib/catalog-presentation'
 import { getBookingSettings } from '@/lib/sanity/queries/bookingSettings'
+import { getSessionPresentation } from '@/lib/sanity/queries/session-presentations'
 import { getSessionBySlug ,
   getSessionTypeLabel,
   getDeliveryMethodLabel,
   formatDuration,
-  getMemberPrice,
 } from '@/lib/sanity/queries/sessions'
 
 interface SessionPageProps {
@@ -24,7 +26,7 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
   const { slug } = await params
   const session = await getSessionBySlug(slug)
 
-  if (!session) {
+  if (!session || (session.slug?.current && session.slug.current !== slug)) {
     return {
       title: 'Sesión no encontrada | Energía y Divinidad',
     }
@@ -36,6 +38,7 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
     `${getSessionTypeLabel(session.sessionType)} - ${formatDuration(session.duration)}`
 
   return {
+    alternates: session.slug?.current ? { canonical: `/sesiones/${encodeURIComponent(session.slug.current)}` } : undefined,
     title: metaTitle,
     description: metaDescription,
     openGraph: {
@@ -56,15 +59,25 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
 
 export default async function SessionDetailPage({ params }: SessionPageProps) {
   const { slug } = await params
-  const [session, bookingSettings] = await Promise.all([
+  const [session, bookingSettings, editorial] = await Promise.all([
     getSessionBySlug(slug),
     getBookingSettings(),
+    getSessionPresentation('presentation'),
   ])
 
   if (!session) {
     notFound()
   }
 
+  if (session.slug?.current && slug !== session.slug.current) {
+    if (slug === 'canalizacion' || slug === 'sesion-acompanamiento') {
+      redirect(`/sesiones/${encodeURIComponent(session.slug.current)}`)
+    }
+    notFound()
+  }
+
+  const presentation = editorial?.slug === slug ? editorial.presentation : undefined
+  const hasPresentation = presentationBlocks(presentation).length > 0
   const hasDiscount = (session.memberDiscount || 0) > 0
 
   return (
@@ -121,6 +134,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
               <h1 className="font-gazeta text-4xl sm:text-5xl text-[#654177] mb-6">
                 {session.title}
               </h1>
+              {hasPresentation && <PresentationAction href="/sesiones#agenda">Elegir fecha y hora</PresentationAction>}
 
               {/* Key Details */}
               <div className="space-y-4 mb-8">
@@ -247,6 +261,13 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
             </div>
           </div>
         </section>
+      )}
+
+      {hasPresentation && (
+        <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+          <CatalogPresentation presentation={presentation} />
+          <PresentationAction href="/sesiones#agenda">Elegir fecha y hora</PresentationAction>
+        </div>
       )}
 
       {/* Booking Section */}

@@ -1,16 +1,19 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { CatalogPresentation, PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { auth } from "@/lib/auth";
+import { presentationBlocks, type CatalogPresentation as Presentation } from "@/lib/catalog-presentation";
 import { canViewPrivateCourse } from "@/lib/services/course-invitations";
 import { getInstallmentOfferConfig } from "@/lib/services/installment-config";
 import { client } from "@/sanity/lib/client";
+import { COURSE_PRESENTATION_QUERY } from "@/sanity/lib/course-presentation-query";
 import { sanityFetch } from "@/sanity/lib/fetch";
-import { COURSE_BY_SLUG_QUERY, COURSES_QUERY } from "@/sanity/lib/queries";
+import { COURSES_QUERY } from "@/sanity/lib/queries";
 
-import { CourseDetailClient } from "./CourseDetailClient";
+import { CourseDetailClient, type CourseDetailClientProps } from "./CourseDetailClient";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +30,11 @@ async function authorizedCourse(slug: string, userId?: string) {
   }
   return client
     .withConfig({ useCdn: false })
-    .fetch<any>(COURSE_BY_SLUG_QUERY, { slug }, { cache: "no-store" });
+    .fetch<CourseDetailClientProps["course"] & { presentation?: Presentation }>(
+      COURSE_PRESENTATION_QUERY,
+      { id: head._id, visibility: head.visibility ?? "public" },
+      { cache: "no-store" }
+    );
 }
 
 interface CoursePageProps {
@@ -59,7 +66,7 @@ export async function generateMetadata({ params }: CoursePageProps): Promise<Met
   }
   return {
     title: `${course.title} | Academia`,
-    description: course.shortDescription || course.description?.slice(0, 160),
+    description: course.shortDescription,
     openGraph: {
       title: course.title,
       description: course.shortDescription || "",
@@ -98,6 +105,8 @@ export default async function CoursePage({ params }: CoursePageProps) {
     notFound();
   }
 
+  const { presentation, ...detail } = course;
+  const hasPresentation = presentationBlocks(presentation).length > 0;
   const installments = await getInstallmentOfferConfig("course", course._id);
 
   // Calculate lesson count
@@ -105,14 +114,18 @@ export default async function CoursePage({ params }: CoursePageProps) {
   if (course.courseType === "simple" && course.simpleLesson) {
     lessonCount = 1;
   } else if (course.modules) {
-    lessonCount = course.modules.reduce((acc: number, m: any) => acc + (m.lessons?.length || 0), 0);
+    lessonCount = course.modules.reduce((acc, m) => acc + (m.lessons?.length || 0), 0);
   }
 
   return (
     <>
       <Header session={session} />
       <main className="min-h-screen bg-white">
-        <CourseDetailClient course={{ ...course, installments, lessonCount }} />
+        <CourseDetailClient
+          course={{ ...detail, installments, lessonCount }}
+          presentation={hasPresentation ? <CatalogPresentation presentation={presentation} /> : undefined}
+          action={hasPresentation ? <PresentationAction href="#opciones-del-curso">Ver opciones del curso</PresentationAction> : undefined}
+        />
       </main>
       <Footer />
     </>

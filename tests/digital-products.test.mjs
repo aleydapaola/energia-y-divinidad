@@ -56,6 +56,7 @@ test("products with COP only, USD only or both expose exactly the payable method
 test("new product defaults do not require Academia and validation allows one positive currency", () => {
   const schema = load("sanity/schemas/product.ts", {
     sanity: { defineType: (x) => x, defineField: (x) => x },
+    "./objects/catalogPresentation": { presentationField: () => ({ name: "presentation" }) },
   }).default;
   assert.equal(schema.initialValue.productType, "digital");
   assert.equal(schema.initialValue.status, "active");

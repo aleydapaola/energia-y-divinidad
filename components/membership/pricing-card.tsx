@@ -1,6 +1,9 @@
 "use client";
 
 import { Check, Crown, ArrowUp, Sparkles } from "lucide-react";
+import Link from "next/link";
+
+import { membershipPresentationHref } from "@/lib/catalog-presentation";
 
 import type { MembershipTier } from "@/types/membership";
 
@@ -23,6 +26,8 @@ export function PricingCard({
   isCurrentPlan,
   currentTierOrder,
 }: PricingCardProps) {
+  const presentationHref = tier.hasPresentation ? membershipPresentationHref(tier.slug?.current) : undefined;
+
   // Determinar si es upgrade o downgrade (solo si el usuario tiene membresía)
   const userHasMembership = currentTierOrder !== undefined;
   const isUpgrade = userHasMembership && !isCurrentPlan && (tier.tierLevel || 0) > currentTierOrder;
@@ -178,6 +183,12 @@ export function PricingCard({
         >
           {tier.ctaButtonText || "Comenzar Ahora"}
         </button>
+      )}
+
+      {presentationHref && (
+        <Link href={presentationHref} className="mb-4 inline-flex min-h-11 items-center self-start text-[#4944a4] underline">
+          Ver detalles de {tier.name}
+        </Link>
       )}
 
       {/* Features */}
