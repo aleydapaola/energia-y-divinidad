@@ -18,11 +18,33 @@ import { client } from "@/sanity/lib/client";
 import { pricingProjection } from "@/sanity/lib/projections";
 
 import { DigitalProductCheckout } from "./DigitalProductCheckout";
+const productDetail = `*[_type == "product" && (slug.current == $slug || _id == $slug) &&
+  published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]`;
+
+type ProductPageProps = { params: Promise<{ slug: string }> };
+
 export const dynamic = "force-dynamic";
-export default async function Product({ params }: { params: Promise<{ slug: string }> }) {
+
+export async function generateMetadata({ params }: ProductPageProps) {
+  const { slug } = await params;
+  const product = await client.fetch<{ title: string; slug: string | null; shortDescription?: string } | null>(
+    `${productDetail}{title,"slug": slug.current,shortDescription}`,
+    { slug }
+  );
+  if (!product) {
+    return { robots: { index: false, follow: false } };
+  }
+  return {
+    title: `${product.title} | Energía y Divinidad`,
+    description: product.shortDescription,
+    alternates: product.slug ? { canonical: `/productos/${encodeURIComponent(product.slug)}` } : undefined,
+  };
+}
+
+export default async function Product({ params }: ProductPageProps) {
   const { slug } = await params;
   const product = await client.fetch(
-    `*[_type == "product" && (slug.current == $slug || _id == $slug) && published == true && status == "active" && productType in ["digital","ebook","audio","course"]][0]{_id,title,shortDescription,description,${productDeliveryProjection},"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet,${catalogPresentationProjection()}}`,
+    `${productDetail}{_id,title,shortDescription,description,${productDeliveryProjection},"coverUrl": images[0].asset->url,"coverAlt": images[0].alt,${pricingProjection},whatYouGet,${catalogPresentationProjection()}}`,
     { slug }
   );
   if (!product) {
@@ -80,18 +102,18 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
         </section>
         {hasPresentation && <CatalogPresentation presentation={product.presentation} />}
         <div id={hasPresentation ? "opciones-del-producto" : undefined} className={hasPresentation ? "scroll-mt-24 space-y-6" : "contents"}>
-        {product.isFree ? (
-          <FreeProductViewer productId={product._id} files={await freeProductFiles(product._id)} />
-        ) : owned ? (
-          <Link href="/mi-cuenta/compras" className="inline-block min-h-11 py-3 underline">
-            Ya tienes este producto en Mis compras
-          </Link>
-        ) : (
-          <>
-            <DigitalCartButton product={cartItem} />
-            <DigitalProductCheckout driveDelivery={cartItem.driveDelivery} products={[cartItem]} />
-          </>
-        )}
+          {product.isFree ? (
+            <FreeProductViewer productId={product._id} files={await freeProductFiles(product._id)} />
+          ) : owned ? (
+            <Link href="/mi-cuenta/compras" className="inline-block min-h-11 py-3 underline">
+              Ya tienes este producto en Mis compras
+            </Link>
+          ) : (
+            <>
+              <DigitalCartButton product={cartItem} />
+              <DigitalProductCheckout driveDelivery={cartItem.driveDelivery} products={[cartItem]} />
+            </>
+          )}
         </div>
       </div>
     </main>

@@ -80,3 +80,27 @@ test("editorial links accept web and local destinations and reject unsafe protoc
   assert.equal(membershipPresentationHref("pendiente"), undefined);
   assert.equal(membershipPresentationHref("plan-premium"), "/membresia/plan-premium");
 });
+
+test("commercial event queries hide recordings, meeting links and fulfillment files", async () => {
+  const event = {
+    _id: "event", _type: "event", published: true, slug: { current: "event" },
+    zoom: { meetingUrl: "private-meeting" }, recording: { url: "private-recording" },
+    perks: [{ title: "Material", assetUrl: "private-asset" }],
+    presentation: { enabled: true, blocks: [first] },
+  };
+  const fetch = (source, params) => query(source, [event], params);
+  const eventQueries = load("lib/sanity/queries/events.ts", {
+    "@/sanity/lib/catalog-presentation": { catalogPresentationProjection },
+    "@/sanity/lib/projections": load("sanity/lib/projections.ts"),
+    "@/lib/event-time": {},
+    "@/sanity/lib/fetch": { sanityFetch: ({ query: source, params }) => fetch(source, params) },
+    "../client": { client: { withConfig: () => ({ fetch }), fetch } },
+  });
+  const result = await eventQueries.getEventBySlug("event", true);
+  assert.equal(result.hasRecording, true);
+  assert.equal(result.presentation.blocks[0].title, "Programa");
+  assert.doesNotMatch(JSON.stringify(result), /private-recording|private-meeting|private-asset/);
+  const delivery = await eventQueries.getEventById("event");
+  assert.equal(delivery.recording.url, "private-recording");
+  assert.equal(delivery.perks[0].assetUrl, "private-asset");
+});

@@ -54,6 +54,7 @@ export interface Event {
     meetingId?: string
     password?: string
   }
+  hasRecording?: boolean
   recording?: {
     url?: string
     availableUntil?: string
@@ -104,6 +105,14 @@ export interface Event {
 
 // Query fields comunes
 // Usa proyecciones reutilizables para soportar tanto campos nuevos como legacy
+function eventPerksProjection(includeDelivery = false) {
+  return `perks[]{
+    type, title, description, cap,
+    priorityPlans[]->{ _id, name },
+    deliveryMode${includeDelivery ? ", assetUrl" : ""}
+  }`;
+}
+
 const eventFields = `
   _id,
   _type,
@@ -125,20 +134,7 @@ const eventFields = `
     country,
     instructions
   },
-  zoom {
-    meetingUrl,
-    meetingId,
-    password
-  },
-  recording {
-    url,
-    availableUntil,
-    replayDurationDays,
-    replayByPlan[] {
-      tier-> { _id, name },
-      durationDays
-    }
-  },
+  "hasRecording": defined(recording.url) && recording.url != "",
   // Precios - usa proyección reutilizable
   ${pricingProjection},
   earlyBirdPrice,
@@ -155,19 +151,26 @@ const eventFields = `
   eventSeries,
   // Membresía - usa proyección reutilizable
   ${membershipAccessProjection},
-  perks[] {
-    type,
-    title,
-    description,
-    cap,
-    priorityPlans[]-> {
-      _id,
-      name
-    },
-    deliveryMode,
-    assetUrl
-  },
+  ${eventPerksProjection()},
   ${seoProjection}
+`
+
+const eventDeliveryFields = `
+  zoom {
+    meetingUrl,
+    meetingId,
+    password
+  },
+  recording {
+    url,
+    availableUntil,
+    replayDurationDays,
+    replayByPlan[] {
+      tier-> { _id, name },
+      durationDays
+    }
+  },
+  ${eventPerksProjection(true)}
 `
 
 /**
@@ -284,7 +287,8 @@ export async function getEventBySlug(slug: string, includePresentation = false):
  */
 export async function getEventById(id: string): Promise<Event | null> {
   const query = `*[_type == "event" && _id == $id][0] {
-    ${eventFields}
+    ${eventFields},
+    ${eventDeliveryFields}
   }`
 
   // Use client directly for booking operations that need real-time data

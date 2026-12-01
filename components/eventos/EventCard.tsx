@@ -178,7 +178,7 @@ export default function EventCard({ event }: EventCardProps) {
             </span>
           )}
 
-          {isPast && event.recording?.url && (
+          {isPast && event.hasRecording && (
             <span className="px-5 py-2 rounded-lg text-sm font-medium bg-[#4944a4] text-white">
               Ver Grabación
             </span>

@@ -189,7 +189,7 @@ export default function ListView({ events, showPastEvents = false }: ListViewPro
               </span>
             )}
 
-            {isPast && event.recording?.url && (
+            {isPast && event.hasRecording && (
               <span className="px-4 py-2 bg-[#4944a4] text-white rounded-lg text-sm font-medium">
                 Ver Grabación
               </span>

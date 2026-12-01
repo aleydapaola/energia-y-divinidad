@@ -320,7 +320,7 @@ export default async function EventDetailPage({ params }: EventPageProps) {
               )}
 
               {/* Recording available */}
-              {isPast && event.recording?.url && (
+              {isPast && event.hasRecording && (
                 <a
                   href={`/eventos/${event.slug.current}/replay`}
                   className="mt-4 block w-full py-4 bg-[#4944a4] text-white rounded-xl text-lg font-medium text-center hover:bg-[#3d3a8a] transition-colors"
