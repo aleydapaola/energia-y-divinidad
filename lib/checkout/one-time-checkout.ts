@@ -44,7 +44,7 @@ const inputSchema = z.object({
   seats: z.number().int().min(1).max(100).optional(),
   notes: z.string().max(2000).optional(),
   discountCode: z.string().max(100).optional(),
-  installmentCount: z.number().int().min(1).max(24).optional(),
+  installmentCount: z.number().int().min(1).max(60).optional(),
   currency: z.enum(["COP", "USD"]).optional(),
   amount: z.number().nonnegative().finite().optional(),
 });

@@ -2,6 +2,9 @@ export interface SanityInstallmentOption {
   count?: number | null;
   amountCOP?: number | null;
   amountUSD?: number | null;
+  amountsCOP?: number[] | null;
+  amountsUSD?: number[] | null;
+  surchargePercent?: number | null;
   label?: string | null;
 }
 
@@ -18,6 +21,8 @@ export interface ResolvedInstallmentOption {
   currency: "COP" | "USD";
   baseAmount: number;
   installmentAmount: number;
+  installmentAmounts: number[];
+  hasVariableAmounts: boolean;
   totalAmount: number;
   surchargeAmount: number;
   surchargePercent: number;
@@ -29,16 +34,17 @@ export interface InstallmentMetadataPayload {
   totalInstallments: number;
   installmentNumber: number;
   installmentAmount: number;
+  installmentAmounts?: number[];
   totalAmount: number;
   baseAmount: number;
   intervalDays: number;
   graceDays: number;
 }
 
+export const MIN_INSTALLMENTS = 2;
+export const MAX_INSTALLMENTS = 60;
 const DEFAULT_INTERVAL_DAYS = 30;
 const DEFAULT_GRACE_DAYS = 5;
-const MIN_INSTALLMENTS = 2;
-const MAX_INSTALLMENTS = 24;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function roundInstallmentMoney(value: number, currency: "COP" | "USD"): number {
@@ -46,6 +52,77 @@ export function roundInstallmentMoney(value: number, currency: "COP" | "USD"): n
     return Math.round(value);
   }
   return Math.round(value * 100) / 100;
+}
+
+export function sumInstallmentAmounts(amounts: number[], currency: "COP" | "USD"): number {
+  return roundInstallmentMoney(
+    amounts.reduce((sum, item) => sum + item, 0),
+    currency
+  );
+}
+
+export function hasDifferentInstallmentAmounts(amounts: number[]): boolean {
+  if (amounts.length <= 1) {
+    return false;
+  }
+  const first = amounts[0];
+  return amounts.some((value) => value !== first);
+}
+
+export function summarizeInstallmentAmounts(
+  amounts: number[],
+  formatAmount: (value: number) => string
+): string {
+  if (amounts.length === 0) {
+    return "";
+  }
+  const groups: { amount: number; count: number }[] = [];
+  for (const amount of amounts) {
+    const last = groups[groups.length - 1];
+    if (last && last.amount === amount) {
+      last.count++;
+    } else {
+      groups.push({ amount, count: 1 });
+    }
+  }
+  return groups.map((group) => `${group.count} × ${formatAmount(group.amount)}`).join(" + ");
+}
+
+export function resolveOptionAmounts(
+  option: SanityInstallmentOption | null | undefined,
+  currency: "COP" | "USD",
+  count: number,
+  multiplier = 1
+): number[] | null {
+  if (!option || !Number.isInteger(count) || count < MIN_INSTALLMENTS || count > MAX_INSTALLMENTS) {
+    return null;
+  }
+  const safeMultiplier = Number.isInteger(multiplier) && multiplier > 0 ? multiplier : 1;
+  const rawList = currency === "COP" ? option.amountsCOP : option.amountsUSD;
+  if (Array.isArray(rawList) && rawList.length === count) {
+    const resolved: number[] = [];
+    for (const entry of rawList) {
+      if (typeof entry !== "number" || !Number.isFinite(entry) || entry <= 0) {
+        return null;
+      }
+      const rounded = roundInstallmentMoney(entry * safeMultiplier, currency);
+      if (rounded <= 0) {
+        return null;
+      }
+      resolved.push(rounded);
+    }
+    return resolved;
+  }
+
+  const rawPerUnit = currency === "COP" ? option.amountCOP : option.amountUSD;
+  if (typeof rawPerUnit !== "number" || !Number.isFinite(rawPerUnit) || rawPerUnit <= 0) {
+    return null;
+  }
+  const rounded = roundInstallmentMoney(rawPerUnit * safeMultiplier, currency);
+  if (rounded <= 0) {
+    return null;
+  }
+  return Array.from({ length: count }, () => rounded);
 }
 
 export function normalizeIntervalDays(intervalDays?: number | null): number {
@@ -90,19 +167,15 @@ export function getAvailableInstallmentOptions(
       continue;
     }
 
-    const rawPerUnit = currency === "COP" ? option.amountCOP : option.amountUSD;
-    if (typeof rawPerUnit !== "number" || !Number.isFinite(rawPerUnit) || rawPerUnit <= 0) {
+    const installmentAmounts = resolveOptionAmounts(option, currency, count, safeMultiplier);
+    if (!installmentAmounts || installmentAmounts.length !== count) {
       continue;
     }
 
-    const installmentAmount = roundInstallmentMoney(rawPerUnit * safeMultiplier, currency);
-    if (installmentAmount <= 0) {
-      continue;
-    }
-
-    const totalAmount = roundInstallmentMoney(installmentAmount * count, currency);
+    const installmentAmount = installmentAmounts[0];
+    const totalAmount = sumInstallmentAmounts(installmentAmounts, currency);
     if (totalAmount < baseAmount) {
-      // Regla comercial: pagar en cuotas nunca puede quedar por debajo del precio al contado.
+      // Regla comercial del checkout público: el total en cuotas no puede quedar por debajo del contado.
       continue;
     }
     const surchargeAmount = roundInstallmentMoney(totalAmount - baseAmount, currency);
@@ -115,6 +188,8 @@ export function getAvailableInstallmentOptions(
       currency,
       baseAmount,
       installmentAmount,
+      installmentAmounts,
+      hasVariableAmounts: hasDifferentInstallmentAmounts(installmentAmounts),
       totalAmount,
       surchargeAmount,
       surchargePercent,
@@ -162,15 +237,17 @@ export function addDaysUtc(date: Date, days: number): Date {
 export function buildInstallmentSchedule(params: {
   count: number;
   installmentAmount: number;
+  installmentAmounts?: number[];
   intervalDays: number;
   startedAt: Date;
 }) {
-  const { count, installmentAmount, intervalDays, startedAt } = params;
+  const { count, installmentAmount, installmentAmounts, intervalDays, startedAt } = params;
+  const hasCustom = Array.isArray(installmentAmounts) && installmentAmounts.length === count;
   return Array.from({ length: count }, (_, index) => {
     const installmentNumber = index + 1;
     return {
       installmentNumber,
-      amount: installmentAmount,
+      amount: hasCustom ? installmentAmounts[index] : installmentAmount,
       dueDate: addDaysUtc(startedAt, index * intervalDays),
       status: installmentNumber === 1 ? ("PAID" as const) : ("PENDING" as const),
       paidAt: installmentNumber === 1 ? startedAt : null,
@@ -204,6 +281,8 @@ export interface NormalizedInstallmentOptionInput {
   count: number;
   amountCOP: number;
   amountUSD: number;
+  amountsCOP?: number[];
+  amountsUSD?: number[];
   surchargePercent?: number;
   label?: string;
 }
@@ -305,14 +384,60 @@ export function validateInstallmentConfigInput(raw: {
       throw new Error(`El recargo para ${count} cuotas debe ser 0 o mayor.`);
     }
 
-    const parsedCOP =
-      surchargePercent === undefined
-        ? Number(rec.amountCOP ?? 0)
-        : suggestInstallmentAmount(baseCOP, count, "COP", surchargePercent);
-    const parsedUSD =
-      surchargePercent === undefined
-        ? Number(rec.amountUSD ?? 0)
-        : suggestInstallmentAmount(baseUSD, count, "USD", surchargePercent);
+    const parsePerInstallmentList = (
+      rawList: unknown,
+      currency: "COP" | "USD"
+    ): number[] | undefined => {
+      if (rawList === undefined || rawList === null) {
+        return undefined;
+      }
+      if (!Array.isArray(rawList)) {
+        throw new Error(`Lista de importes ${currency} inválida para ${count} cuotas.`);
+      }
+      if (rawList.length === 0) {
+        return undefined;
+      }
+      if (rawList.length !== count) {
+        throw new Error(
+          `Debes indicar exactamente ${count} importes en ${currency} (uno por cada cuota).`
+        );
+      }
+      const parsed = rawList.map((entry, idx) => {
+        const value = typeof entry === "number" ? entry : Number(entry);
+        if (!Number.isFinite(value) || value < 0) {
+          throw new Error(`Importe ${currency} inválido en la cuota ${idx + 1}.`);
+        }
+        return roundInstallmentMoney(value, currency);
+      });
+      if (parsed.every((value) => value === 0)) {
+        return undefined;
+      }
+      if (parsed.some((value) => value <= 0)) {
+        throw new Error(
+          `Todas las cuotas en ${currency} deben tener un importe mayor a 0 para la opción de ${count} cuotas.`
+        );
+      }
+      return parsed;
+    };
+
+    const customAmountsCOP =
+      surchargePercent === undefined ? parsePerInstallmentList(rec.amountsCOP, "COP") : undefined;
+    const customAmountsUSD =
+      surchargePercent === undefined ? parsePerInstallmentList(rec.amountsUSD, "USD") : undefined;
+
+    let parsedCOP = Number(rec.amountCOP ?? 0);
+    if (customAmountsCOP !== undefined) {
+      parsedCOP = customAmountsCOP[0];
+    } else if (surchargePercent !== undefined) {
+      parsedCOP = suggestInstallmentAmount(baseCOP, count, "COP", surchargePercent);
+    }
+
+    let parsedUSD = Number(rec.amountUSD ?? 0);
+    if (customAmountsUSD !== undefined) {
+      parsedUSD = customAmountsUSD[0];
+    } else if (surchargePercent !== undefined) {
+      parsedUSD = suggestInstallmentAmount(baseUSD, count, "USD", surchargePercent);
+    }
 
     if (!Number.isFinite(parsedCOP) || parsedCOP < 0) {
       throw new Error(`Importe COP inválido para la opción de ${count} cuotas.`);
@@ -324,15 +449,24 @@ export function validateInstallmentConfigInput(raw: {
     const amountCOP = roundInstallmentMoney(parsedCOP, "COP");
     const amountUSD = roundInstallmentMoney(parsedUSD, "USD");
 
-    if (amountCOP <= 0 && amountUSD <= 0 && (surchargePercent === undefined || hasCatalogPrices)) {
+    const effectiveAmountsCOP =
+      customAmountsCOP ?? (amountCOP > 0 ? Array.from({ length: count }, () => amountCOP) : null);
+    const effectiveAmountsUSD =
+      customAmountsUSD ?? (amountUSD > 0 ? Array.from({ length: count }, () => amountUSD) : null);
+
+    if (
+      !effectiveAmountsCOP &&
+      !effectiveAmountsUSD &&
+      (surchargePercent === undefined || hasCatalogPrices)
+    ) {
       throw new Error(
         `Define al menos un importe mayor a 0 (COP o USD) para la opción de ${count} cuotas.`
       );
     }
 
     if (enabled) {
-      if (baseCOP > 0 && amountCOP > 0) {
-        const totalCOP = roundInstallmentMoney(amountCOP * count, "COP");
+      if (baseCOP > 0 && effectiveAmountsCOP) {
+        const totalCOP = sumInstallmentAmounts(effectiveAmountsCOP, "COP");
         if (totalCOP < baseCOP) {
           throw new Error(
             `El total en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) no puede ser menor que el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
@@ -340,8 +474,8 @@ export function validateInstallmentConfigInput(raw: {
         }
       }
 
-      if (baseUSD > 0 && amountUSD > 0) {
-        const totalUSD = roundInstallmentMoney(amountUSD * count, "USD");
+      if (baseUSD > 0 && effectiveAmountsUSD) {
+        const totalUSD = sumInstallmentAmounts(effectiveAmountsUSD, "USD");
         if (totalUSD < baseUSD) {
           throw new Error(
             `El total en ${count} cuotas ($${totalUSD.toFixed(2)} USD) no puede ser menor que el precio al contado ($${baseUSD.toFixed(2)} USD).`
@@ -355,10 +489,21 @@ export function validateInstallmentConfigInput(raw: {
       throw new Error("La etiqueta de cuota no puede superar los 60 caracteres.");
     }
 
+    const storeAmountsCOP =
+      customAmountsCOP && hasDifferentInstallmentAmounts(customAmountsCOP)
+        ? customAmountsCOP
+        : undefined;
+    const storeAmountsUSD =
+      customAmountsUSD && hasDifferentInstallmentAmounts(customAmountsUSD)
+        ? customAmountsUSD
+        : undefined;
+
     normalizedOptions.push({
       count,
       amountCOP,
       amountUSD,
+      ...(storeAmountsCOP ? { amountsCOP: storeAmountsCOP } : {}),
+      ...(storeAmountsUSD ? { amountsUSD: storeAmountsUSD } : {}),
       ...(surchargePercent !== undefined ? { surchargePercent } : {}),
       ...(rawLabel ? { label: rawLabel } : {}),
     });
@@ -391,23 +536,23 @@ export function computeInstallmentPriceWarning(
 
   for (const option of config.options) {
     const count = option?.count;
-    if (typeof count !== "number" || count < 2) {
+    if (typeof count !== "number" || count < MIN_INSTALLMENTS) {
       continue;
     }
-    const amountCOP = typeof option.amountCOP === "number" ? option.amountCOP : 0;
-    const amountUSD = typeof option.amountUSD === "number" ? option.amountUSD : 0;
+    const amountsCOP = resolveOptionAmounts(option, "COP", count);
+    const amountsUSD = resolveOptionAmounts(option, "USD", count);
 
     if (
       priceCOP > 0 &&
-      amountCOP > 0 &&
-      roundInstallmentMoney(amountCOP * count, "COP") < roundInstallmentMoney(priceCOP, "COP")
+      amountsCOP &&
+      sumInstallmentAmounts(amountsCOP, "COP") < roundInstallmentMoney(priceCOP, "COP")
     ) {
       return "Alguna opción queda por debajo del precio contado actual en COP y quedará oculta en checkout hasta actualizar el importe.";
     }
     if (
       priceUSD > 0 &&
-      amountUSD > 0 &&
-      roundInstallmentMoney(amountUSD * count, "USD") < roundInstallmentMoney(priceUSD, "USD")
+      amountsUSD &&
+      sumInstallmentAmounts(amountsUSD, "USD") < roundInstallmentMoney(priceUSD, "USD")
     ) {
       return "Alguna opción queda por debajo del precio contado actual en USD y quedará oculta en checkout hasta actualizar el importe.";
     }

@@ -604,3 +604,327 @@ test("admin installment config service saves offer config, records audit log and
   assert.equal(effective.options[0].amountCOP, 650000);
   assert.equal(effective.options[0].amountUSD, 160);
 });
+
+test("variable per-installment amounts work in offer config, checkout calculation and schedule generation", () => {
+  // Aleyda's exact case: 9,000,000 COP in 11 installments (1x 3.5M + 1x 1M + 9x 500k)
+  const aleydaAmounts = [
+    3500000, 1000000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000,
+  ];
+
+  const normalized = calc.validateInstallmentConfigInput({
+    itemType: "course",
+    itemKey: "course-paola",
+    enabled: true,
+    intervalDays: 30,
+    graceDays: 5,
+    basePriceCOP: 9000000,
+    basePriceUSD: 0,
+    options: [
+      {
+        count: 11,
+        amountCOP: 3500000,
+        amountsCOP: aleydaAmounts,
+        label: "Plan flexible 11 cuotas",
+      },
+    ],
+  });
+
+  assert.equal(normalized.options.length, 1);
+  assert.equal(normalized.options[0].amountCOP, 3500000);
+  assert.deepEqual(normalized.options[0].amountsCOP, aleydaAmounts);
+
+  const available = calc.getAvailableInstallmentOptions(
+    { enabled: true, intervalDays: 30, graceDays: 5, options: normalized.options },
+    "COP",
+    9000000
+  );
+  assert.equal(available.length, 1);
+  assert.equal(available[0].installmentAmount, 3500000);
+  assert.equal(available[0].totalAmount, 9000000);
+  assert.equal(available[0].surchargeAmount, 0);
+  assert.equal(available[0].hasVariableAmounts, true);
+  assert.deepEqual(available[0].installmentAmounts, aleydaAmounts);
+
+  const summary = calc.summarizeInstallmentAmounts(aleydaAmounts, (n) => `$${n}`);
+  assert.equal(summary, "1 × $3500000 + 1 × $1000000 + 9 × $500000");
+
+  const schedule = calc.buildInstallmentSchedule({
+    count: 11,
+    installmentAmount: 3500000,
+    installmentAmounts: aleydaAmounts,
+    intervalDays: 30,
+    startedAt: new Date("2026-12-01T12:00:00.000Z"),
+  });
+  assert.equal(schedule.length, 11);
+  assert.equal(schedule[0].amount, 3500000);
+  assert.equal(schedule[0].status, "PAID");
+  assert.equal(schedule[1].amount, 1000000);
+  assert.equal(schedule[1].status, "PENDING");
+  assert.equal(schedule[2].amount, 500000);
+  assert.equal(schedule[10].amount, 500000);
+
+  // Rejects variable list summing below cash price
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "course",
+        itemKey: "course-paola",
+        enabled: true,
+        basePriceCOP: 9000000,
+        options: [
+          {
+            count: 10,
+            amountsCOP: [
+              3000000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000,
+            ],
+          },
+        ],
+      }),
+    /no puede ser menor que el precio al contado/
+  );
+
+  // Rejects mismatched length
+  assert.throws(
+    () =>
+      calc.validateInstallmentConfigInput({
+        itemType: "course",
+        itemKey: "course-paola",
+        enabled: true,
+        basePriceCOP: 9000000,
+        options: [{ count: 3, amountsCOP: [5000000, 4000000] }],
+      }),
+    /exactamente 3 importes/
+  );
+});
+
+test("custom per-user plans support arbitrary counts, per-installment amounts and editing pending installments", async () => {
+  const users = new Map([
+    ["u_paola", { id: "u_paola", name: "Paola Zea", email: "paola@example.test", deletedAt: null }],
+    [
+      "u_deleted",
+      { id: "u_deleted", name: "Baja", email: "baja@example.test", deletedAt: new Date() },
+    ],
+  ]);
+  const plans = new Map();
+  const installments = new Map();
+  const entitlements = new Map();
+  const auditLogs = [];
+  let seq = 1;
+
+  const prisma = {
+    user: {
+      findUnique: async ({ where }) => users.get(where.id) ?? null,
+    },
+    entitlement: {
+      findFirst: async ({ where }) => {
+        for (const ent of entitlements.values()) {
+          if (
+            ent.userId === where.userId &&
+            ent.type === where.type &&
+            ent.resourceId === where.resourceId &&
+            !ent.revoked
+          ) {
+            return ent;
+          }
+        }
+        return null;
+      },
+      create: async ({ data }) => {
+        const ent = { id: `ent_${seq++}`, revoked: false, ...data };
+        entitlements.set(ent.id, ent);
+        return ent;
+      },
+      update: async ({ where, data }) => {
+        const next = { ...entitlements.get(where.id), ...data };
+        entitlements.set(where.id, next);
+        return next;
+      },
+    },
+    installmentPlan: {
+      create: async ({ data }) => {
+        const planId = `cplan_${seq++}`;
+        const rows = data.installments.create.map((inst) => {
+          const row = {
+            id: `cinst_${seq++}`,
+            planId,
+            orderId: null,
+            paidAt: null,
+            ...inst,
+          };
+          installments.set(row.id, row);
+          return row;
+        });
+        const plan = {
+          id: planId,
+          ...data,
+          createdAt: new Date("2026-12-01T12:00:00.000Z"),
+          user: users.get(data.userId),
+          installments: rows,
+        };
+        plans.set(planId, plan);
+        return plan;
+      },
+      findUnique: async ({ where }) => {
+        const plan = plans.get(where.id);
+        if (!plan) {
+          return null;
+        }
+        const rows = Array.from(installments.values())
+          .filter((r) => r.planId === plan.id)
+          .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        return { ...plan, user: users.get(plan.userId), installments: rows };
+      },
+      update: async ({ where, data }) => {
+        const next = { ...plans.get(where.id), ...data };
+        plans.set(where.id, next);
+        const rows = Array.from(installments.values())
+          .filter((r) => r.planId === next.id)
+          .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        return { ...next, user: users.get(next.userId), installments: rows };
+      },
+    },
+    installment: {
+      deleteMany: async ({ where }) => {
+        for (const [id, row] of installments.entries()) {
+          if (
+            row.planId === where.planId &&
+            where.status.in.includes(row.status) &&
+            row.orderId === null
+          ) {
+            installments.delete(id);
+          }
+        }
+        return { count: 1 };
+      },
+      createMany: async ({ data }) => {
+        for (const item of data) {
+          const row = { id: `cinst_${seq++}`, orderId: null, paidAt: null, ...item };
+          installments.set(row.id, row);
+        }
+        return { count: data.length };
+      },
+    },
+    auditLog: {
+      create: async ({ data }) => {
+        auditLogs.push(data);
+        return data;
+      },
+    },
+    $transaction: async (fn) => fn(prisma),
+  };
+
+  const service = load("lib/services/installments.ts", {
+    "@/lib/checkout/installments": calc,
+    "@/lib/breb": { getBrebConfiguration: () => ({ enabled: true, simulation: true }) },
+    "@/lib/order-access": { allowOrderInBrowser: async () => {} },
+    "@/lib/paypal": {
+      createPayPalOrder: async () => ({ success: false }),
+      isPayPalConfigured: () => true,
+    },
+    "@/lib/prisma": { prisma },
+    "@/lib/utils": { getAppUrl: () => "https://preview.energiaydivinidad.com" },
+  });
+
+  const resolveCatalogItem = async () => ({
+    title: "Formación Avanzada de Canalización Profesional",
+    priceCOP: 9000000,
+    priceUSD: 0,
+  });
+
+  // Rejects sum below catalog price
+  await assert.rejects(
+    () =>
+      service.createCustomInstallmentPlan({
+        userId: "u_paola",
+        itemType: "course",
+        itemKey: "course_1",
+        currency: "COP",
+        installments: [
+          { amount: 3000000, dueDate: "2026-12-05" },
+          { amount: 4500000, dueDate: "2027-01-05" },
+        ],
+        actorId: "admin_1",
+        actorEmail: "aleyda@example.test",
+        resolveCatalogItem,
+      }),
+    /no puede ser menor que el precio establecido/
+  );
+
+  // Rejects soft-deleted user
+  await assert.rejects(
+    () =>
+      service.createCustomInstallmentPlan({
+        userId: "u_deleted",
+        itemType: "course",
+        itemKey: "course_1",
+        currency: "COP",
+        installments: [{ amount: 9000000, dueDate: "2026-12-05" }],
+        actorId: "admin_1",
+        actorEmail: "aleyda@example.test",
+        resolveCatalogItem,
+      }),
+    /no encontrado o dado de baja/
+  );
+
+  // Creates Aleyda's exact 11-installment plan totaling 9,000,000 COP
+  const created = await service.createCustomInstallmentPlan({
+    userId: "u_paola",
+    itemType: "course",
+    itemKey: "course_1",
+    currency: "COP",
+    notes: "Acuerdo 8 meses personalizado",
+    grantCourseAccess: true,
+    installments: [
+      { amount: 3500000, dueDate: "2026-12-05" },
+      { amount: 1000000, dueDate: "2027-01-05" },
+      { amount: 500000, dueDate: "2027-01-25" },
+      { amount: 500000, dueDate: "2027-02-15" },
+      { amount: 500000, dueDate: "2027-03-05" },
+      { amount: 500000, dueDate: "2027-03-25" },
+      { amount: 500000, dueDate: "2027-04-15" },
+      { amount: 500000, dueDate: "2027-05-05" },
+      { amount: 500000, dueDate: "2027-05-25" },
+      { amount: 500000, dueDate: "2027-06-15" },
+      { amount: 500000, dueDate: "2027-07-05" },
+    ],
+    actorId: "admin_1",
+    actorEmail: "aleyda@example.test",
+    resolveCatalogItem,
+  });
+
+  assert.equal(created.totalInstallments, 11);
+  assert.equal(created.totalAmount, 9000000);
+  assert.equal(created.installmentAmount, 3500000);
+  assert.equal(created.installments.length, 11);
+  assert.equal(created.installments[0].amount, 3500000);
+  assert.equal(created.installments[1].amount, 1000000);
+  assert.equal(created.installments[10].amount, 500000);
+  assert.ok(created.entitlementId, "Course access granted immediately");
+  assert.equal(auditLogs[0].action, "create_custom_plan");
+
+  // Simulate installment 1 paid, then edit remaining 10 installments into 2 larger payments
+  const firstRow = created.installments[0];
+  installments.set(firstRow.id, { ...firstRow, status: "PAID", paidAt: new Date() });
+  plans.set(created.id, { ...plans.get(created.id), paidInstallments: 1 });
+
+  const updated = await service.updatePlanPendingInstallments({
+    planId: created.id,
+    installments: [
+      { amount: 2500000, dueDate: "2027-02-01" },
+      { amount: 3000000, dueDate: "2027-03-01" },
+    ],
+    notes: "Reprogramado a 2 pagos restantes",
+    actorId: "admin_1",
+    actorEmail: "aleyda@example.test",
+  });
+
+  assert.equal(updated.totalInstallments, 3);
+  assert.equal(updated.totalAmount, 9000000);
+  assert.equal(updated.installments.length, 3);
+  assert.equal(updated.installments[0].status, "PAID");
+  assert.equal(updated.installments[0].amount, 3500000);
+  assert.equal(updated.installments[1].status, "PENDING");
+  assert.equal(updated.installments[1].amount, 2500000);
+  assert.equal(updated.installments[2].amount, 3000000);
+  assert.equal(auditLogs[1].action, "update_custom_plan");
+});

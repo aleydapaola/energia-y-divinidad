@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
           totalInstallments: number;
           installmentNumber: number;
           installmentAmount: number;
+          installmentAmounts: number[];
           totalAmount: number;
           baseAmount: number;
           intervalDays: number;
@@ -193,6 +194,7 @@ export async function POST(request: NextRequest) {
             totalInstallments: selected.count,
             installmentNumber: 1,
             installmentAmount: selected.installmentAmount,
+            installmentAmounts: selected.installmentAmounts,
             totalAmount: selected.totalAmount,
             baseAmount: selected.baseAmount,
             intervalDays: selected.intervalDays,

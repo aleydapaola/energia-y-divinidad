@@ -2,6 +2,8 @@ import { revalidatePath } from "next/cache";
 
 import {
   computeInstallmentPriceWarning,
+  MAX_INSTALLMENTS,
+  MIN_INSTALLMENTS,
   normalizeGraceDays,
   normalizeIntervalDays,
   validateInstallmentConfigInput,
@@ -35,6 +37,17 @@ export interface ConfigurableCatalogItem {
   updatedAt: string | null;
 }
 
+function parseStoredAmounts(raw: unknown, count: number): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== count) {
+    return undefined;
+  }
+  const parsed = raw.map((entry) => (typeof entry === "number" ? entry : Number(entry)));
+  if (parsed.some((value) => !Number.isFinite(value) || value <= 0)) {
+    return undefined;
+  }
+  return parsed;
+}
+
 function parseOptionsJson(raw: unknown): NormalizedInstallmentOptionInput[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -52,13 +65,19 @@ function parseOptionsJson(raw: unknown): NormalizedInstallmentOptionInput[] {
       typeof rec.amountUSD === "number" ? rec.amountUSD : Number(rec.amountUSD ?? 0);
     const surchargePercent = rec.surchargePercent;
     const label = typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : undefined;
-    if (!Number.isInteger(count) || count < 2 || count > 24) {
+    if (!Number.isInteger(count) || count < MIN_INSTALLMENTS || count > MAX_INSTALLMENTS) {
       continue;
     }
+    const amountsCOP = parseStoredAmounts(rec.amountsCOP, count);
+    const amountsUSD = parseStoredAmounts(rec.amountsUSD, count);
+    const fallbackCOP = Number.isFinite(amountCOP) && amountCOP > 0 ? amountCOP : 0;
+    const fallbackUSD = Number.isFinite(amountUSD) && amountUSD > 0 ? amountUSD : 0;
     result.push({
       count,
-      amountCOP: Number.isFinite(amountCOP) && amountCOP > 0 ? amountCOP : 0,
-      amountUSD: Number.isFinite(amountUSD) && amountUSD > 0 ? amountUSD : 0,
+      amountCOP: amountsCOP ? amountsCOP[0] : fallbackCOP,
+      amountUSD: amountsUSD ? amountsUSD[0] : fallbackUSD,
+      ...(amountsCOP ? { amountsCOP } : {}),
+      ...(amountsUSD ? { amountsUSD } : {}),
       ...(typeof surchargePercent === "number" &&
       Number.isFinite(surchargePercent) &&
       surchargePercent >= 0
@@ -80,6 +99,8 @@ export function rowToInstallmentsConfig(row: {
     count: opt.count,
     amountCOP: opt.amountCOP > 0 ? opt.amountCOP : null,
     amountUSD: opt.amountUSD > 0 ? opt.amountUSD : null,
+    ...(opt.amountsCOP ? { amountsCOP: opt.amountsCOP } : {}),
+    ...(opt.amountsUSD ? { amountsUSD: opt.amountsUSD } : {}),
     label: opt.label ?? null,
   }));
 
@@ -330,31 +351,64 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
   return items;
 }
 
-async function resolveAuthoritativeBasePrices(
+export async function resolveAuthoritativeCatalogItem(
   itemType: InstallmentItemType,
   itemKey: string
-): Promise<{ priceCOP: number; priceUSD: number } | null> {
+): Promise<{ title: string; priceCOP: number; priceUSD: number } | null> {
   if (itemType === "pack") {
-    return { priceCOP: SESSION_PACK_PRICES.COP, priceUSD: SESSION_PACK_PRICES.USD };
+    return {
+      title: "Pack de 8 Sesiones",
+      priceCOP: SESSION_PACK_PRICES.COP,
+      priceUSD: SESSION_PACK_PRICES.USD,
+    };
   }
 
   const liveSanity = sanityClient.withConfig({ useCdn: false });
 
   if (itemType === "session") {
-    const doc = await liveSanity.fetch<{ price?: number; priceUSD?: number } | null>(
-      `*[_type == "sessionConfig" && published == true && !(_id in path("drafts.**"))][0]{ price, priceUSD }`
+    const doc = await liveSanity.fetch<{
+      title?: string;
+      price?: number;
+      priceUSD?: number;
+    } | null>(
+      `*[_type == "sessionConfig" && published == true && !(_id in path("drafts.**"))][0]{ title, price, priceUSD }`
     );
-    return doc ? { priceCOP: Number(doc.price || 0), priceUSD: Number(doc.priceUSD || 0) } : null;
+    return doc
+      ? {
+          title: doc.title || "Sesión Individual de Canalización",
+          priceCOP: Number(doc.price || 0),
+          priceUSD: Number(doc.priceUSD || 0),
+        }
+      : null;
   }
 
-  const doc = await liveSanity.fetch<{ price?: number; priceUSD?: number } | null>(
+  const doc = await liveSanity.fetch<{
+    title?: string;
+    price?: number;
+    priceUSD?: number;
+  } | null>(
     `*[_type == $type && _id == $id && !(_id in path("drafts.**"))][0]{
+      title,
       "price": coalesce(pricing.price, price, 0),
       "priceUSD": coalesce(pricing.priceUSD, priceUSD, 0)
     }`,
     { type: itemType, id: itemKey }
   );
-  return doc ? { priceCOP: Number(doc.price || 0), priceUSD: Number(doc.priceUSD || 0) } : null;
+  return doc
+    ? {
+        title: doc.title || itemKey,
+        priceCOP: Number(doc.price || 0),
+        priceUSD: Number(doc.priceUSD || 0),
+      }
+    : null;
+}
+
+async function resolveAuthoritativeBasePrices(
+  itemType: InstallmentItemType,
+  itemKey: string
+): Promise<{ priceCOP: number; priceUSD: number } | null> {
+  const item = await resolveAuthoritativeCatalogItem(itemType, itemKey);
+  return item ? { priceCOP: item.priceCOP, priceUSD: item.priceUSD } : null;
 }
 
 export async function saveInstallmentOfferConfig(params: {
