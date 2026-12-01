@@ -128,6 +128,9 @@ export async function quoteCatalogItem(input: {
     if (isFreeEvent) {
       throw new Error("Las cuotas no aplican a eventos gratuitos.");
     }
+    if (productType === "course" && doc.visibility === "private") {
+      throw new Error("Las formaciones privadas utilizan acuerdos personalizados de cuotas.");
+    }
     const [{ resolveSelectedInstallmentOption }, { getInstallmentOfferConfig }] = await Promise.all(
       [import("@/lib/checkout/installments"), import("@/lib/services/installment-config")]
     );

@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   computeInstallmentPriceWarning,
@@ -113,9 +113,11 @@ function describeDelta(total: number, base: number, currency: "COP" | "USD", exa
 export function InstallmentConfigManager({
   items,
   onItemUpdated,
+  initialOpenItemKey,
 }: {
   items: ConfigurableCatalogItem[];
   onItemUpdated: (updated: ConfigurableCatalogItem) => void;
+  initialOpenItemKey?: string;
 }) {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [search, setSearch] = useState("");
@@ -127,6 +129,18 @@ export function InstallmentConfigManager({
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const openedInitialRef = useRef(false);
+
+  useEffect(() => {
+    if (!initialOpenItemKey || openedInitialRef.current) {
+      return;
+    }
+    const target = items.find((item) => `${item.itemType}:${item.itemKey}` === initialOpenItemKey);
+    if (target) {
+      openedInitialRef.current = true;
+      openEditor(target);
+    }
+  }, [initialOpenItemKey, items]);
 
   const filtered = items.filter((item) => {
     let matchesType = true;

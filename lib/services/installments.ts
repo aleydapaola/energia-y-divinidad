@@ -274,9 +274,10 @@ export function recordPaidInstallmentOrder(
     const isCompleted = paidInstallments >= plan.totalInstallments;
     const startedAt = plan.createdAt;
     const isPersonalized = Boolean(
-      plan.metadata &&
-      typeof plan.metadata === "object" &&
-      (plan.metadata as Record<string, unknown>).personalized
+      plan.personalized ||
+      (plan.metadata &&
+        typeof plan.metadata === "object" &&
+        (plan.metadata as Record<string, unknown>).personalized)
     );
     const remainingUnpaid = plan.installments
       .filter(
@@ -372,6 +373,17 @@ export function recordPaidInstallmentOrder(
             resourceId: plan.itemId,
             resourceName: plan.itemName,
             orderId: order.id,
+            expiresAt: null,
+          },
+        });
+      } else if (existing.revoked || existing.expiresAt !== null) {
+        await tx.entitlement.update({
+          where: { id: existing.id },
+          data: {
+            revoked: false,
+            revokedAt: null,
+            revokedReason: null,
+            expiresAt: null,
           },
         });
       }
@@ -836,54 +848,73 @@ export async function markInstallmentPaidManually(params: {
   }
 
   const reference = `MAN-C${installment.installmentNumber}-${randomUUID().slice(0, 8).toUpperCase()}`;
-  const order = await prisma.order.create({
-    data: {
-      userId: installment.plan.userId,
-      orderNumber: reference,
-      orderType: installment.plan.orderType,
-      itemId: installment.plan.itemId,
-      itemName: `${installment.plan.itemName} (Cuota ${installment.installmentNumber}/${installment.plan.totalInstallments})`,
-      amount: installment.amount,
-      currency: installment.currency,
-      paymentMethod: "BREB_MANUAL",
-      paymentStatus: "COMPLETED",
-      metadata: {
-        customerEmail: installment.plan.user.email,
-        customerName: installment.plan.user.name,
-        manualAdminConfirmation: true,
-        confirmedBy: actorEmail,
-        reason,
-        installmentPayment: {
-          planId: installment.planId,
-          installmentId: installment.id,
-          installmentNumber: installment.installmentNumber,
-          totalInstallments: installment.plan.totalInstallments,
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.installment.findUnique({
+      where: { id: installmentId },
+    });
+    if (!current || current.status === "CANCELLED") {
+      throw new InstallmentError("La cuota ha cambiado.", 409, "INSTALLMENT_CHANGED");
+    }
+    if (current.status === "PAID") {
+      return tx.installmentPlan.findUnique({ where: { id: current.planId } });
+    }
+    if (current.orderId) {
+      throw new InstallmentError(
+        "Confirma o concilia la orden existente antes de registrar otro pago.",
+        409,
+        "PAYMENT_IN_FLIGHT"
+      );
+    }
+
+    const order = await tx.order.create({
+      data: {
+        userId: installment.plan.userId,
+        orderNumber: reference,
+        orderType: installment.plan.orderType,
+        itemId: installment.plan.itemId,
+        itemName: `${installment.plan.itemName} (Cuota ${installment.installmentNumber}/${installment.plan.totalInstallments})`,
+        amount: installment.amount,
+        currency: installment.currency,
+        paymentMethod: "BREB_MANUAL",
+        paymentStatus: "COMPLETED",
+        metadata: {
+          customerEmail: installment.plan.user.email,
+          customerName: installment.plan.user.name,
+          manualAdminConfirmation: true,
+          confirmedBy: actorEmail,
+          reason,
+          installmentPayment: {
+            planId: installment.planId,
+            installmentId: installment.id,
+            installmentNumber: installment.installmentNumber,
+            totalInstallments: installment.plan.totalInstallments,
+          },
         },
       },
-    },
-  });
+    });
 
-  const updatedPlan = await recordPaidInstallmentOrder(order);
+    const updatedPlan = await recordPaidInstallmentOrder(order, tx);
 
-  await prisma.auditLog.create({
-    data: {
-      entityType: "installment_plan",
-      entityId: installment.planId,
-      action: "installment_paid_manual",
-      actorId,
-      actorEmail,
-      reason,
-      metadata: {
-        installmentId: installment.id,
-        installmentNumber: installment.installmentNumber,
-        orderId: order.id,
-        amount: Number(installment.amount),
-        currency: installment.currency,
+    await tx.auditLog.create({
+      data: {
+        entityType: "installment_plan",
+        entityId: installment.planId,
+        action: "installment_paid_manual",
+        actorId,
+        actorEmail,
+        reason,
+        metadata: {
+          installmentId: installment.id,
+          installmentNumber: installment.installmentNumber,
+          orderId: order.id,
+          amount: Number(installment.amount),
+          currency: installment.currency,
+        },
       },
-    },
-  });
+    });
 
-  return updatedPlan;
+    return updatedPlan;
+  });
 }
 
 export async function syncOverdueInstallments(now = new Date()) {
@@ -1067,11 +1098,27 @@ function mapItemTypeToOrderType(
   }
 }
 
+function formatDecimalAmountString(amount: number, currency: "COP" | "USD"): string {
+  return currency === "COP" ? String(Math.round(amount)) : amount.toFixed(2);
+}
+
+function parseOptionalAgreedTotal(raw: unknown, currency: "COP" | "USD"): number | undefined {
+  if (raw === undefined || raw === null || raw === "") {
+    return undefined;
+  }
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num) || num <= 0 || num > 99999999.99) {
+    throw new InstallmentError("El total acordado debe ser mayor a 0.", 400, "INVALID_TOTAL");
+  }
+  return roundInstallmentMoney(num, currency);
+}
+
 export async function createCustomInstallmentPlan(params: {
   userId: string;
   itemType: unknown;
   itemKey: unknown;
   currency: unknown;
+  agreedTotal?: unknown;
   graceDays?: unknown;
   notes?: unknown;
   grantCourseAccess?: unknown;
@@ -1081,7 +1128,12 @@ export async function createCustomInstallmentPlan(params: {
   resolveCatalogItem?: (
     itemType: InstallmentItemType,
     itemKey: string
-  ) => Promise<{ title: string; priceCOP: number; priceUSD: number } | null>;
+  ) => Promise<{
+    title: string;
+    priceCOP: number;
+    priceUSD: number;
+    visibility?: "public" | "private";
+  } | null>;
 }) {
   const userId = typeof params.userId === "string" ? params.userId.trim() : "";
   if (!userId) {
@@ -1117,6 +1169,7 @@ export async function createCustomInstallmentPlan(params: {
   const graceDays = normalizeGraceDays(Number.isFinite(rawGrace) ? rawGrace : 5);
   const notes = typeof params.notes === "string" ? params.notes.trim().slice(0, 300) : "";
   const grantCourseAccess = Boolean(params.grantCourseAccess) && typedItemType === "course";
+  const explicitAgreedTotal = parseOptionalAgreedTotal(params.agreedTotal, currency);
 
   const { items, totalAmount } = validateCustomInstallmentItems(params.installments, currency, {
     minCount: 1,
@@ -1147,6 +1200,39 @@ export async function createCustomInstallmentPlan(params: {
     currency === "COP" ? catalogItem.priceCOP : catalogItem.priceUSD,
     currency
   );
+
+  // Courses (public and private) always route through the unified transactional course-agreement
+  // engine (Decimal, advisory lock, revision, uniqueness per user/course, manual access policy).
+  if (typedItemType === "course") {
+    const targetTotal = explicitAgreedTotal ?? (catalogPrice > 0 ? catalogPrice : totalAmount);
+    if (totalAmount !== targetTotal) {
+      throw new InstallmentError(
+        `La suma de las cuotas (${formatMoneyError(totalAmount, currency)}) debe coincidir con el precio establecido (${formatMoneyError(targetTotal, currency)}).`,
+        400,
+        "TOTAL_MISMATCH"
+      );
+    }
+    const { saveCourseAgreement } = await import("./course-agreements");
+    return saveCourseAgreement(
+      {
+        userId: user.id,
+        courseId: itemKey,
+        currency,
+        total: formatDecimalAmountString(targetTotal, currency),
+        installments: items.map((item) => ({
+          amount: formatDecimalAmountString(item.amount, currency),
+          dueDate: item.dueDateKey,
+        })),
+        notes,
+        graceDays,
+        grantCourseAccess,
+        catalogPrice,
+        resolveCourse: () => Promise.resolve(catalogItem),
+      },
+      { id: params.actorId, email: params.actorEmail }
+    );
+  }
+
   if (catalogPrice <= 0) {
     throw new InstallmentError(
       `El producto o servicio no tiene un precio establecido en ${currency}.`,
@@ -1162,39 +1248,9 @@ export async function createCustomInstallmentPlan(params: {
     );
   }
 
-  const sortedByDueDate = [...items].sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
-  const firstDueDate = sortedByDueDate[0].dueDate;
   const orderType = mapItemTypeToOrderType(typedItemType);
 
   const created = await prisma.$transaction(async (tx) => {
-    let entitlementId: string | null = null;
-    if (typedItemType === "course") {
-      const existingEntitlement = await tx.entitlement.findFirst({
-        where: {
-          userId: user.id,
-          type: "COURSE",
-          resourceId: itemKey,
-          revoked: false,
-        },
-        select: { id: true },
-      });
-      if (existingEntitlement) {
-        entitlementId = existingEntitlement.id;
-      } else if (grantCourseAccess) {
-        const createdEntitlement = await tx.entitlement.create({
-          data: {
-            userId: user.id,
-            type: "COURSE",
-            resourceId: itemKey,
-            resourceName: catalogItem.title,
-            expiresAt: addDaysUtc(firstDueDate, graceDays),
-          },
-          select: { id: true },
-        });
-        entitlementId = createdEntitlement.id;
-      }
-    }
-
     const plan = await tx.installmentPlan.create({
       data: {
         userId: user.id,
@@ -1210,8 +1266,8 @@ export async function createCustomInstallmentPlan(params: {
         intervalDays: 30,
         graceDays,
         status: "ACTIVE",
-        paidThroughAt: grantCourseAccess ? firstDueDate : null,
-        entitlementId,
+        paidThroughAt: null,
+        entitlementId: null,
         metadata: {
           personalized: true,
           itemType: typedItemType,
@@ -1270,6 +1326,7 @@ export async function createCustomInstallmentPlan(params: {
 export async function updatePlanPendingInstallments(params: {
   planId: string;
   installments: unknown;
+  agreedTotal?: unknown;
   notes?: unknown;
   actorId: string;
   actorEmail: string;
@@ -1284,13 +1341,6 @@ export async function updatePlanPendingInstallments(params: {
 
   if (!plan) {
     throw new InstallmentError("Plan de cuotas no encontrado.", 404, "PLAN_NOT_FOUND");
-  }
-  if (plan.personalized) {
-    throw new InstallmentError(
-      "Este acuerdo personalizado de curso se renegocia desde la ficha de la formación en Administración → Academia.",
-      409,
-      "COURSE_AGREEMENT_MANAGED_IN_COURSE"
-    );
   }
   if (plan.status === "CANCELLED" || plan.status === "COMPLETED") {
     throw new InstallmentError(
@@ -1327,6 +1377,40 @@ export async function updatePlanPendingInstallments(params: {
   );
   const nextTotalAmount = roundInstallmentMoney(paidTotal + pendingTotal, currency);
   const agreedTotal = roundInstallmentMoney(Number(plan.totalAmount), currency);
+
+  // Course agreements (personalized === true) delegate directly to saveCourseAgreement
+  // so revision, advisory lock, logical cancellation (no DELETE), and optional total renegotiation
+  // share a single transactional engine.
+  if (plan.personalized && plan.orderType === "COURSE") {
+    const explicitTargetTotal = parseOptionalAgreedTotal(params.agreedTotal, currency);
+    const targetTotal = explicitTargetTotal ?? agreedTotal;
+    if (nextTotalAmount !== targetTotal) {
+      throw new InstallmentError(
+        `Lo pagado más las cuotas pendientes (${formatMoneyError(nextTotalAmount, currency)}) debe coincidir con el total acordado (${formatMoneyError(targetTotal, currency)}).`,
+        400,
+        "TOTAL_MISMATCH"
+      );
+    }
+    const { saveCourseAgreement } = await import("./course-agreements");
+    return saveCourseAgreement(
+      {
+        userId: plan.userId,
+        courseId: plan.itemId,
+        currency,
+        total: formatDecimalAmountString(targetTotal, currency),
+        installments: nextPendingItems.map((item) => ({
+          amount: formatDecimalAmountString(item.amount, currency),
+          dueDate: item.dueDateKey,
+        })),
+        planId: plan.id,
+        revision: plan.revision,
+        notes: typeof params.notes === "string" ? params.notes : undefined,
+        catalogPrice: Number(plan.baseAmount),
+        resolveCourse: () => Promise.resolve({ title: plan.itemName }),
+      },
+      { id: params.actorId, email: params.actorEmail }
+    );
+  }
 
   if (nextTotalAmount !== agreedTotal) {
     throw new InstallmentError(

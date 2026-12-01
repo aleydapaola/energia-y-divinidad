@@ -1,5 +1,7 @@
+import { defineField, defineType } from 'sanity'
+
+import { InstallmentStatusInput } from '../components/InstallmentStatusInput'
 import { validatePrivateCourseMedia } from '../lib/course-private-media'
-import { defineType, defineField } from 'sanity'
 
 const slugify = (input: string) =>
   input
@@ -428,6 +430,14 @@ export default defineType({
 
           return true
         }),
+    }),
+    defineField({
+      name: 'installmentAdminStatus',
+      title: 'Pago en cuotas (Panel Admin)',
+      type: 'string',
+      group: 'pricing',
+      readOnly: true,
+      components: { input: InstallmentStatusInput },
     }),
 
     // --- Campos legacy (ocultos, para compatibilidad) ---

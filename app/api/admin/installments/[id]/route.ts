@@ -21,6 +21,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const plan = await updatePlanPendingInstallments({
       planId: id,
       installments: rec.installments,
+      agreedTotal: rec.agreedTotal,
       notes: rec.notes,
       actorId: session.user.id,
       actorEmail: session.user.email || "admin",

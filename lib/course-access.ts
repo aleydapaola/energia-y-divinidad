@@ -511,8 +511,10 @@ export async function grantCourseAccess(params: {
   userId: string;
   courseId: string;
   courseName: string;
+  actorId?: string;
+  actorEmail?: string;
 }): Promise<void> {
-  const { userId, courseId, courseName } = params;
+  const { userId, courseId, courseName, actorId, actorEmail } = params;
 
   const existing = await prisma.entitlement.findFirst({
     where: {
@@ -543,6 +545,19 @@ export async function grantCourseAccess(params: {
     create: { userId, courseId, completionPercentage: 0 },
     update: {},
   });
+
+  if (prisma.auditLog?.create) {
+    await prisma.auditLog.create({
+      data: {
+        actorId: actorId ?? "system",
+        actorEmail: actorEmail ?? "admin",
+        entityType: "course_access",
+        entityId: `${courseId}:${userId}`,
+        action: "grant",
+        after: { userId, courseId, courseName },
+      },
+    });
+  }
 }
 
 /**
@@ -552,10 +567,11 @@ export async function revokeCourseAccess(params: {
   userId: string;
   courseId: string;
   revokedBy: string;
+  actorId?: string;
 }): Promise<void> {
-  const { userId, courseId, revokedBy } = params;
+  const { userId, courseId, revokedBy, actorId } = params;
 
-  await prisma.entitlement.updateMany({
+  const updated = await prisma.entitlement.updateMany({
     where: {
       userId,
       type: EntitlementType.COURSE,
@@ -568,6 +584,19 @@ export async function revokeCourseAccess(params: {
       revokedReason: `Revocado por admin: ${revokedBy}`,
     },
   });
+
+  if (updated.count > 0 && prisma.auditLog?.create) {
+    await prisma.auditLog.create({
+      data: {
+        actorId: actorId ?? "system",
+        actorEmail: revokedBy,
+        entityType: "course_access",
+        entityId: `${courseId}:${userId}`,
+        action: "revoke",
+        after: { userId, courseId, revokedCount: updated.count },
+      },
+    });
+  }
 }
 
 /**
@@ -581,20 +610,29 @@ export async function getCourseAccessList(courseId: string): Promise<
     userImage: string | null;
     grantedAt: Date;
     grantType: string;
+    suspendedAt: Date | null;
   }[]
 > {
-  const entitlements = await prisma.entitlement.findMany({
-    where: {
-      type: EntitlementType.COURSE,
-      resourceId: courseId,
-      revoked: false,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-    },
-    include: {
-      user: { select: { id: true, name: true, email: true, image: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  const [entitlements, enrollments] = await Promise.all([
+    prisma.entitlement.findMany({
+      where: {
+        type: EntitlementType.COURSE,
+        resourceId: courseId,
+        revoked: false,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, image: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.courseEnrollment.findMany({
+      where: { courseId },
+      select: { userId: true, suspendedAt: true },
+    }),
+  ]);
+
+  const suspendedByUser = new Map(enrollments.map((row) => [row.userId, row.suspendedAt]));
 
   return entitlements.map((e) => ({
     userId: e.user.id,
@@ -603,6 +641,7 @@ export async function getCourseAccessList(courseId: string): Promise<
     userImage: e.user.image,
     grantedAt: e.createdAt,
     grantType: e.orderId === null ? "admin" : "compra",
+    suspendedAt: suspendedByUser.get(e.user.id) ?? null,
   }));
 }
 

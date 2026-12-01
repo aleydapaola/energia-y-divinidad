@@ -1,10 +1,23 @@
 import { prisma } from "@/lib/prisma";
-import { listConfigurableCatalogItems } from "@/lib/services/installment-config";
+import {
+  listConfigurableCatalogItems,
+  listCustomPlanCatalogItems,
+} from "@/lib/services/installment-config";
 
 import { AdminInstallmentsTabs } from "./AdminInstallmentsTabs";
 
-export default async function AdminInstallmentsPage() {
-  const [plans, catalogItems, users] = await Promise.all([
+export default async function AdminInstallmentsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{
+    tab?: string;
+    item?: string;
+    courseId?: string;
+    userId?: string;
+  }>;
+}) {
+  const resolvedParams = searchParams ? await searchParams : {};
+  const [plans, catalogItems, customPlanCatalogItems, users] = await Promise.all([
     prisma.installmentPlan.findMany({
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -14,6 +27,7 @@ export default async function AdminInstallmentsPage() {
       },
     }),
     listConfigurableCatalogItems(),
+    listCustomPlanCatalogItems(),
     prisma.user.findMany({
       where: { deletedAt: null },
       orderBy: [{ name: "asc" }, { email: "asc" }],
@@ -78,7 +92,12 @@ export default async function AdminInstallmentsPage() {
       <AdminInstallmentsTabs
         initialPlans={serialized}
         initialCatalogItems={catalogItems}
+        customPlanCatalogItems={customPlanCatalogItems}
         users={users}
+        initialTab={resolvedParams.tab === "config" ? "config" : "plans"}
+        initialConfigItemKey={resolvedParams.item}
+        initialCourseId={resolvedParams.courseId}
+        initialUserId={resolvedParams.userId}
       />
     </div>
   );

@@ -12,6 +12,7 @@ interface AccessEntry {
   userImage: string | null;
   grantedAt: Date;
   grantType: string;
+  suspendedAt?: Date | string | null;
 }
 
 interface CourseAccessManagerProps {
@@ -402,6 +403,11 @@ tercera@email.com`}
                       >
                         {entry.grantType === "admin" ? "Admin" : "Compra"}
                       </span>
+                      {entry.suspendedAt && (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700 border border-red-200">
+                          Acceso suspendido
+                        </span>
+                      )}
                     </div>
                   </div>
 

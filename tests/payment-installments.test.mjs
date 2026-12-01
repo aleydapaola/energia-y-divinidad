@@ -765,7 +765,29 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
         return next;
       },
     },
+    courseEnrollment: {
+      upsert: async ({ create }) => ({ id: `enr_${seq++}`, ...create, suspendedAt: null }),
+    },
+    courseProgress: {
+      upsert: async ({ create }) => ({ id: `prog_${seq++}`, ...create }),
+    },
+    order: {
+      findFirst: async () => null,
+    },
     installmentPlan: {
+      findFirst: async ({ where }) => {
+        for (const plan of plans.values()) {
+          if (
+            plan.userId === where.userId &&
+            plan.itemId === where.itemId &&
+            plan.orderType === where.orderType &&
+            plan.status !== "CANCELLED"
+          ) {
+            return plan;
+          }
+        }
+        return null;
+      },
       create: async ({ data }) => {
         const planId = `cplan_${seq++}`;
         const rows = data.installments.create.map((inst) => {
@@ -774,6 +796,7 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
             planId,
             orderId: null,
             paidAt: null,
+            status: "PENDING",
             ...inst,
           };
           installments.set(row.id, row);
@@ -800,7 +823,21 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
         return { ...plan, user: users.get(plan.userId), installments: rows };
       },
       update: async ({ where, data }) => {
-        const next = { ...plans.get(where.id), ...data };
+        const { installments: nestedInstallments, ...rest } = data;
+        if (nestedInstallments?.create) {
+          for (const inst of nestedInstallments.create) {
+            const row = {
+              id: `cinst_${seq++}`,
+              planId: where.id,
+              orderId: null,
+              paidAt: null,
+              status: "PENDING",
+              ...inst,
+            };
+            installments.set(row.id, row);
+          }
+        }
+        const next = { ...plans.get(where.id), ...rest };
         plans.set(where.id, next);
         const rows = Array.from(installments.values())
           .filter((r) => r.planId === next.id)
@@ -809,6 +846,16 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
       },
     },
     installment: {
+      updateMany: async ({ where, data }) => {
+        let count = 0;
+        for (const [id, row] of installments.entries()) {
+          if (row.planId === where.planId && where.status.in.includes(row.status)) {
+            installments.set(id, { ...row, ...data });
+            count++;
+          }
+        }
+        return { count };
+      },
       deleteMany: async ({ where }) => {
         for (const [id, row] of installments.entries()) {
           if (
@@ -835,6 +882,7 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
         return data;
       },
     },
+    $executeRaw: async () => 1,
     $transaction: async (fn) => fn(prisma),
   };
 
@@ -847,6 +895,7 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
       isPayPalConfigured: () => true,
     },
     "@/lib/prisma": { prisma },
+    "@/sanity/lib/client": { client: { withConfig: () => ({ fetch: async () => null }) } },
     "@/lib/utils": { getAppUrl: () => "https://preview.energiaydivinidad.com" },
   });
 
@@ -916,14 +965,56 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
   });
 
   assert.equal(created.totalInstallments, 11);
-  assert.equal(created.totalAmount, 9000000);
-  assert.equal(created.installmentAmount, 3500000);
+  assert.equal(Number(created.totalAmount), 9000000);
+  assert.equal(Number(created.installmentAmount), 3500000);
+  assert.equal(created.personalized, true);
+  assert.equal(created.revision, 0);
   assert.equal(created.installments.length, 11);
-  assert.equal(created.installments[0].amount, 3500000);
-  assert.equal(created.installments[1].amount, 1000000);
-  assert.equal(created.installments[10].amount, 500000);
+  assert.equal(Number(created.installments[0].amount), 3500000);
+  assert.equal(Number(created.installments[1].amount), 1000000);
+  assert.equal(Number(created.installments[10].amount), 500000);
   assert.ok(created.entitlementId, "Course access granted immediately");
-  assert.equal(auditLogs[0].action, "create_custom_plan");
+  assert.equal(auditLogs[0].action, "create");
+
+  // Duplicate active course plan for the same user/course is rejected (zero split-brain duplicates)
+  await assert.rejects(
+    () =>
+      service.createCustomInstallmentPlan({
+        userId: "u_paola",
+        itemType: "course",
+        itemKey: "course_1",
+        currency: "COP",
+        installments: [{ amount: 9000000, dueDate: "2026-12-05" }],
+        actorId: "admin_1",
+        actorEmail: "aleyda@example.test",
+        resolveCatalogItem,
+      }),
+    /compra o plan anterior/
+  );
+
+  // Private course with 0 catalog price supports negotiated total via agreedTotal
+  const privatePlan = await service.createCustomInstallmentPlan({
+    userId: "u_paola",
+    itemType: "course",
+    itemKey: "academy.private-course-1",
+    currency: "USD",
+    agreedTotal: 250,
+    installments: [
+      { amount: 100, dueDate: "2026-12-10" },
+      { amount: 150, dueDate: "2027-01-10" },
+    ],
+    actorId: "admin_1",
+    actorEmail: "aleyda@example.test",
+    resolveCatalogItem: async () => ({
+      title: "Formación Privada VIP",
+      priceCOP: 0,
+      priceUSD: 0,
+      visibility: "private",
+    }),
+  });
+  assert.equal(privatePlan.personalized, true);
+  assert.equal(Number(privatePlan.baseAmount), 0);
+  assert.equal(Number(privatePlan.totalAmount), 250);
 
   // Simulate installment 1 paid, then edit remaining 10 installments into 2 larger payments
   const firstRow = created.installments[0];
@@ -955,26 +1046,114 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
   });
 
   assert.equal(updated.totalInstallments, 3);
-  assert.equal(updated.totalAmount, 9000000);
-  assert.equal(updated.installments.length, 3);
-  assert.equal(updated.installments[0].status, "PAID");
-  assert.equal(updated.installments[0].amount, 3500000);
-  assert.equal(updated.installments[1].status, "PENDING");
-  assert.equal(updated.installments[1].amount, 2500000);
-  assert.equal(updated.installments[2].amount, 3000000);
-  assert.equal(auditLogs[1].action, "update_custom_plan");
+  assert.equal(Number(updated.totalAmount), 9000000);
+  assert.equal(updated.revision, 1);
+  const activeUpdatedRows = updated.installments.filter((row) => row.status !== "CANCELLED");
+  const cancelledUpdatedRows = updated.installments.filter((row) => row.status === "CANCELLED");
+  assert.equal(cancelledUpdatedRows.length, 10, "Replaced pending rows are preserved as CANCELLED");
+  assert.equal(activeUpdatedRows.length, 3);
+  assert.equal(activeUpdatedRows[0].status, "PAID");
+  assert.equal(Number(activeUpdatedRows[0].amount), 3500000);
+  assert.equal(activeUpdatedRows[1].status, "PENDING");
+  assert.equal(Number(activeUpdatedRows[1].amount), 2500000);
+  assert.equal(Number(activeUpdatedRows[2].amount), 3000000);
+  assert.equal(auditLogs[auditLogs.length - 1].action, "renegotiate");
 
-  // Course agreements managed via /admin/courses (plan.personalized === true) must not be
-  // mutated by the general pending-installment editor, preserving revision/history invariants.
-  plans.get(created.id).personalized = true;
+  // Course agreements also support renegotiating the agreed total from the unified modal
+  const renegotiated = await service.updatePlanPendingInstallments({
+    planId: created.id,
+    agreedTotal: 8000000,
+    installments: [{ amount: 4500000, dueDate: "2027-02-15" }],
+    notes: "Descuento aplicado en saldo restante",
+    actorId: "admin_1",
+    actorEmail: "aleyda@example.test",
+  });
+  assert.equal(Number(renegotiated.totalAmount), 8000000);
+  assert.equal(renegotiated.revision, 2);
+});
+
+test("computeInstallmentPriceWarning alerts when Sanity price drops below stored equal-installment surcharge", () => {
+  const warning = calc.computeInstallmentPriceWarning(
+    {
+      enabled: true,
+      intervalDays: 30,
+      graceDays: 5,
+      options: [{ count: 3, amountCOP: 300000, amountUSD: 0, surchargePercent: 0 }],
+    },
+    800000,
+    0
+  );
+  assert.match(warning || "", /precio al contado en COP bajó/i);
+});
+
+test("private courses are excluded from public checkout installment configs and rejected in saveInstallmentOfferConfig", async () => {
+  const offerRows = [
+    {
+      itemType: "course",
+      itemKey: "course-public-1",
+      enabled: true,
+      intervalDays: 30,
+      graceDays: 5,
+      optionsJson: [{ count: 2, amountCOP: 500000, amountUSD: 100 }],
+    },
+    {
+      itemType: "course",
+      itemKey: "academy.private-secret-id",
+      enabled: true,
+      intervalDays: 30,
+      graceDays: 5,
+      optionsJson: [{ count: 2, amountCOP: 500000, amountUSD: 100 }],
+    },
+  ];
+  const prisma = {
+    installmentOfferConfig: {
+      findMany: async () => offerRows,
+      findUnique: async () => null,
+      upsert: async ({ create }) => ({ id: "cfg_1", updatedAt: new Date(), ...create }),
+    },
+    auditLog: { create: async () => ({}) },
+  };
+  const sanityClient = {
+    withConfig: () => ({
+      fetch: async (query, params) => {
+        if (params?.id === "academy.private-secret-id") {
+          return { title: "Privado", visibility: "private", price: 1000000, priceUSD: 200 };
+        }
+        if (query.includes('coalesce(visibility, "public") != "private"')) {
+          return [{ _id: "course-public-1" }];
+        }
+        return [];
+      },
+    }),
+  };
+
+  const configService = load("lib/services/installment-config.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "@/lib/checkout/installments": calc,
+    "@/lib/prisma": { prisma },
+    "@/sanity/lib/client": { client: sanityClient },
+  });
+
+  const publicConfigs = await configService.getPublicCourseInstallmentOfferConfigs();
+  assert.ok(publicConfigs["course-public-1"], "Public course config included");
+  assert.equal(
+    publicConfigs["academy.private-secret-id"],
+    undefined,
+    "Private course ID never leaks to public checkout"
+  );
+
   await assert.rejects(
     () =>
-      service.updatePlanPendingInstallments({
-        planId: created.id,
-        installments: [{ amount: 5500000, dueDate: "2027-02-01" }],
+      configService.saveInstallmentOfferConfig({
+        itemType: "course",
+        itemKey: "academy.private-secret-id",
+        enabled: true,
+        intervalDays: 30,
+        graceDays: 5,
+        options: [{ count: 2, amountCOP: 500000, amountUSD: 100 }],
         actorId: "admin_1",
         actorEmail: "aleyda@example.test",
       }),
-    /Administración → Academia/
+    /formaciones privadas no usan cuotas generales/i
   );
 });

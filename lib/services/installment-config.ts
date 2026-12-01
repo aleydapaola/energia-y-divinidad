@@ -25,6 +25,7 @@ export interface ConfigurableCatalogItem {
   title: string;
   subtitle: string | null;
   slug: string | null;
+  visibility?: "public" | "private";
   priceCOP: number;
   priceUSD: number;
   config: {
@@ -146,8 +147,40 @@ export async function getInstallmentOfferConfigsByType(
   return map;
 }
 
-export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalogItem[]> {
+/**
+ * Public-safe installment configs for Academy checkout RSC.
+ * Filters strictly to active public courses so private course IDs (academy.<UUID>)
+ * or pricing can never leak into unauthenticated payloads.
+ */
+export async function getPublicCourseInstallmentOfferConfigs(): Promise<
+  Record<string, SanityInstallmentsConfig>
+> {
   const liveSanity = sanityClient.withConfig({ useCdn: false });
+  const [publicCourses, allCourseConfigs] = await Promise.all([
+    liveSanity.fetch<Array<{ _id: string }>>(
+      `*[_type == "course" && published == true && coalesce(status, "active") == "active" && coalesce(visibility, "public") != "private" && !(_id in path("drafts.**"))]{ _id }`
+    ),
+    getInstallmentOfferConfigsByType("course"),
+  ]);
+
+  const publicIds = new Set((publicCourses || []).map((course) => course._id));
+  const filtered: Record<string, SanityInstallmentsConfig> = {};
+  for (const [key, config] of Object.entries(allCourseConfigs)) {
+    if (publicIds.has(key)) {
+      filtered[key] = config;
+    }
+  }
+  return filtered;
+}
+
+export async function listConfigurableCatalogItems(options?: {
+  includePrivateCourses?: boolean;
+}): Promise<ConfigurableCatalogItem[]> {
+  const includePrivateCourses = Boolean(options?.includePrivateCourses);
+  const liveSanity = sanityClient.withConfig({ useCdn: false });
+  const courseVisibilityFilter = includePrivateCourses
+    ? ""
+    : ' && coalesce(visibility, "public") != "private"';
 
   const [sessionDoc, courses, events, products, dbConfigs] = await Promise.all([
     liveSanity.fetch<{
@@ -168,15 +201,17 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
         _id: string;
         title: string;
         slug?: string;
+        visibility?: string;
         price?: number;
         priceUSD?: number;
         isFree?: boolean;
       }>
     >(
-      `*[_type == "course" && published == true && !(_id in path("drafts.**"))] | order(title asc) {
+      `*[_type == "course" && published == true && coalesce(status, "active") == "active"${courseVisibilityFilter} && !(_id in path("drafts.**"))] | order(title asc) {
         _id,
         title,
         "slug": slug.current,
+        "visibility": coalesce(visibility, "public"),
         "price": coalesce(pricing.price, price, 0),
         "priceUSD": coalesce(pricing.priceUSD, priceUSD, 0),
         "isFree": coalesce(pricing.isFree, isFree, false)
@@ -235,6 +270,7 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
     title: string;
     subtitle: string | null;
     slug: string | null;
+    visibility?: "public" | "private";
     priceCOP: number;
     priceUSD: number;
   }): ConfigurableCatalogItem => {
@@ -267,7 +303,11 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
   for (const course of courses || []) {
     const priceCOP = Number(course.price || 0);
     const priceUSD = Number(course.priceUSD || 0);
-    if (course.isFree || (priceCOP <= 0 && priceUSD <= 0)) {
+    const isPrivate = course.visibility === "private";
+    if (!isPrivate && (course.isFree || (priceCOP <= 0 && priceUSD <= 0))) {
+      continue;
+    }
+    if (isPrivate && !includePrivateCourses) {
       continue;
     }
     items.push(
@@ -275,8 +315,9 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
         itemType: "course",
         itemKey: course._id,
         title: course.title,
-        subtitle: "Curso / Formación",
+        subtitle: isPrivate ? "Formación privada" : "Curso / Formación",
         slug: course.slug ?? null,
+        visibility: isPrivate ? "private" : "public",
         priceCOP,
         priceUSD,
       })
@@ -351,10 +392,19 @@ export async function listConfigurableCatalogItems(): Promise<ConfigurableCatalo
   return items;
 }
 
+export function listCustomPlanCatalogItems(): Promise<ConfigurableCatalogItem[]> {
+  return listConfigurableCatalogItems({ includePrivateCourses: true });
+}
+
 export async function resolveAuthoritativeCatalogItem(
   itemType: InstallmentItemType,
   itemKey: string
-): Promise<{ title: string; priceCOP: number; priceUSD: number } | null> {
+): Promise<{
+  title: string;
+  priceCOP: number;
+  priceUSD: number;
+  visibility?: "public" | "private";
+} | null> {
   if (itemType === "pack") {
     return {
       title: "Pack de 8 Sesiones",
@@ -384,11 +434,13 @@ export async function resolveAuthoritativeCatalogItem(
 
   const doc = await liveSanity.fetch<{
     title?: string;
+    visibility?: string;
     price?: number;
     priceUSD?: number;
   } | null>(
     `*[_type == $type && _id == $id && !(_id in path("drafts.**"))][0]{
       title,
+      "visibility": coalesce(visibility, "public"),
       "price": coalesce(pricing.price, price, 0),
       "priceUSD": coalesce(pricing.priceUSD, priceUSD, 0)
     }`,
@@ -399,6 +451,9 @@ export async function resolveAuthoritativeCatalogItem(
         title: doc.title || itemKey,
         priceCOP: Number(doc.price || 0),
         priceUSD: Number(doc.priceUSD || 0),
+        ...(itemType === "course"
+          ? { visibility: doc.visibility === "private" ? "private" : "public" }
+          : {}),
       }
     : null;
 }
@@ -406,9 +461,15 @@ export async function resolveAuthoritativeCatalogItem(
 async function resolveAuthoritativeBasePrices(
   itemType: InstallmentItemType,
   itemKey: string
-): Promise<{ priceCOP: number; priceUSD: number } | null> {
+): Promise<{ priceCOP: number; priceUSD: number; visibility?: "public" | "private" } | null> {
   const item = await resolveAuthoritativeCatalogItem(itemType, itemKey);
-  return item ? { priceCOP: item.priceCOP, priceUSD: item.priceUSD } : null;
+  return item
+    ? {
+        priceCOP: item.priceCOP,
+        priceUSD: item.priceUSD,
+        ...(item.visibility ? { visibility: item.visibility } : {}),
+      }
+    : null;
 }
 
 export async function saveInstallmentOfferConfig(params: {
@@ -427,6 +488,7 @@ export async function saveInstallmentOfferConfig(params: {
   let basePriceUSD = 0;
 
   if (
+    preValidated.itemType === "course" ||
     preValidated.enabled ||
     preValidated.options.some((option) => option.surchargePercent !== undefined)
   ) {
@@ -436,6 +498,11 @@ export async function saveInstallmentOfferConfig(params: {
     );
     if (!authoritativePrices) {
       throw new Error("No se encontró el producto o servicio en el catálogo.");
+    }
+    if (preValidated.itemType === "course" && authoritativePrices.visibility === "private") {
+      throw new Error(
+        "Las formaciones privadas no usan cuotas generales de catálogo público. Crea un plan personalizado por alumno."
+      );
     }
     basePriceCOP = authoritativePrices.priceCOP;
     basePriceUSD = authoritativePrices.priceUSD;

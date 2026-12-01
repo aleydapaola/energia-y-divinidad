@@ -25,6 +25,7 @@ export function CourseInvitations({ courseId }: { courseId: string }) {
   const [email, setEmail] = useState("");
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const reload = useCallback(async () => {
@@ -57,6 +58,7 @@ export function CourseInvitations({ courseId }: { courseId: string }) {
       }
       if (data.path) {
         setLink(new URL(data.path, window.location.origin).href);
+        setCopied(false);
       }
       await reload();
     } catch (error) {
@@ -88,15 +90,34 @@ export function CourseInvitations({ courseId }: { courseId: string }) {
         Generar invitación
       </button>
       {link && (
-        <label className="block">
-          Enlace para compartir
-          <input
-            readOnly
-            className="w-full min-h-11 rounded-lg border p-2"
-            value={link}
-            onFocus={(event) => event.target.select()}
-          />
-        </label>
+        <div className="space-y-2">
+          <label className="block text-sm font-medium text-gray-700 font-dm-sans">
+            Enlace para compartir
+            <input
+              readOnly
+              className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm font-dm-sans"
+              value={link}
+              onFocus={(event) => event.target.select()}
+            />
+          </label>
+          <button
+            type="button"
+            className="min-h-11 inline-flex items-center justify-center rounded-lg bg-[#8A4BAF] hover:bg-[#654177] px-4 text-sm font-medium text-white font-dm-sans transition-colors"
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(link)
+                .then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2500);
+                })
+                .catch(() => {
+                  setMessage("Selecciona y copia el enlace manualmente.");
+                });
+            }}
+          >
+            {copied ? "Enlace copiado" : "Copiar enlace"}
+          </button>
+        </div>
       )}
       {message && <p role="status">{message}</p>}
       <ul className="space-y-3">

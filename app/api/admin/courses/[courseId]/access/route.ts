@@ -75,8 +75,10 @@ async function grantAccessToEmail(params: {
   name?: unknown;
   courseId: string;
   course: CourseAccessCourse;
+  actorId?: string;
+  actorEmail?: string;
 }): Promise<GrantAccessResult> {
-  const { email, name, courseId, course } = params;
+  const { email, name, courseId, course, actorId, actorEmail } = params;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!emailRegex.test(email)) {
@@ -135,6 +137,8 @@ async function grantAccessToEmail(params: {
     userId: user.id,
     courseId,
     courseName: course.title,
+    actorId,
+    actorEmail,
   });
 
   const emailResult = await sendCourseAccessEmail({
@@ -216,7 +220,16 @@ export async function POST(
 
   const results: GrantAccessResult[] = [];
   for (const emailAddress of emailList) {
-    results.push(await grantAccessToEmail({ email: emailAddress, name, courseId, course }));
+    results.push(
+      await grantAccessToEmail({
+        email: emailAddress,
+        name,
+        courseId,
+        course,
+        actorId: session.user?.id,
+        actorEmail: session.user?.email ?? "admin",
+      })
+    );
   }
 
   const failed = results.filter((result) => !result.ok);
@@ -290,7 +303,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ cour
   const results: GrantAccessResult[] = [];
 
   for (const emailAddress of emailList) {
-    results.push(await grantAccessToEmail({ email: emailAddress, courseId, course }));
+    results.push(
+      await grantAccessToEmail({
+        email: emailAddress,
+        courseId,
+        course,
+        actorId: session.user?.id,
+        actorEmail: session.user?.email ?? "admin",
+      })
+    );
   }
 
   const revokedUsers = [];
@@ -304,6 +325,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ cour
       userId: entry.userId,
       courseId,
       revokedBy: session.user?.email ?? "admin",
+      actorId: session.user?.id,
     });
     revokedUsers.push(currentEmail);
   }
@@ -341,6 +363,7 @@ export async function DELETE(
     userId,
     courseId,
     revokedBy: session.user?.email ?? "admin",
+    actorId: session.user?.id,
   });
 
   return NextResponse.json({ ok: true });

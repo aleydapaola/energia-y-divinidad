@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Row = {
@@ -92,6 +93,15 @@ export function CourseAgreements({ courseId }: { courseId: string }) {
   }
 
   async function submit(method: "POST" | "PATCH") {
+    if (
+      method === "PATCH" &&
+      !suspended &&
+      !window.confirm(
+        "¿Suspender el acceso de este alumno al curso? Se pausará su entrada a las lecciones conservando matrícula, progreso y cuotas."
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -125,10 +135,90 @@ export function CourseAgreements({ courseId }: { courseId: string }) {
     }
   }
 
+  const pendingSum = rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const parsedTotal = Number(total) || 0;
+  const remainingDelta =
+    parsedTotal > 0 ? Math.round((parsedTotal - (paidAmount + pendingSum)) * 100) / 100 : 0;
+  let balanceMessage = "";
+  if (parsedTotal > 0) {
+    const decimals = currency === "USD" ? 2 : 0;
+    if (remainingDelta === 0) {
+      balanceMessage = "La suma de lo abonado + cuotas pendientes coincide con el total acordado.";
+    } else if (remainingDelta > 0) {
+      balanceMessage = `Faltan ${remainingDelta.toFixed(decimals)} ${currency} para completar el total acordado.`;
+    } else {
+      balanceMessage = `Sobran ${Math.abs(remainingDelta).toFixed(decimals)} ${currency} sobre el total acordado.`;
+    }
+  }
+
   return (
-    <section className="space-y-4 rounded-xl border bg-white p-4 sm:p-6">
-      <h2 className="text-xl font-semibold">Acuerdos de pago y acceso</h2>
-      <label className="block">
+    <section className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-gazeta text-xl text-[#654177]">
+            Acuerdos de pago y control de acceso
+          </h2>
+          <p className="text-xs text-gray-500 font-dm-sans mt-0.5">
+            Suspender pausa el acceso temporalmente sin borrar matrícula, progreso ni cuotas.
+            Revocar en la lista inferior elimina el acceso por completo.
+          </p>
+        </div>
+        <Link
+          href={`/admin/installments?courseId=${encodeURIComponent(courseId)}`}
+          className="min-h-10 inline-flex items-center rounded-lg border border-[#8A4BAF] px-3 py-1.5 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] font-dm-sans"
+        >
+          Ver en Gestión de Cuotas →
+        </Link>
+      </div>
+
+      {data.plans.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-gray-700 font-dm-sans">
+            Acuerdos registrados en esta formación ({data.plans.length})
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {data.plans.map((existing) => {
+              const student = data.students.find((s) => s.id === existing.userId);
+              const existingPaid = existing.installments
+                .filter((r) => r.status === "PAID")
+                .reduce((acc, r) => acc + Number(r.amount), 0);
+              const isSuspended = Boolean(
+                data.enrollments.find((e) => e.userId === existing.userId)?.suspendedAt
+              );
+              const decimals = existing.currency === "USD" ? 2 : 0;
+              return (
+                <button
+                  key={existing.id}
+                  type="button"
+                  onClick={() => setUserId(existing.userId)}
+                  className={`text-left rounded-lg border p-3 transition-colors font-dm-sans ${
+                    userId === existing.userId
+                      ? "border-[#8A4BAF] bg-[#f8f0f5]/60"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-sm font-medium text-gray-900 break-all">
+                      {student?.name || student?.email || existing.userId}
+                    </span>
+                    {isSuspended && (
+                      <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 border border-red-200">
+                        Suspendido
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    Abonado {existingPaid.toFixed(decimals)} /{" "}
+                    {Number(existing.totalAmount).toFixed(decimals)} {existing.currency}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <label className="block text-sm font-medium text-gray-700 font-dm-sans">
         Alumno
         <select
           className={field}
@@ -145,14 +235,30 @@ export function CourseAgreements({ courseId }: { courseId: string }) {
       </label>
       {userId && (
         <>
-          <button
-            className="min-h-11 rounded-lg border px-4"
-            disabled={busy}
-            onClick={() => void submit("PATCH")}
-          >
-            {suspended ? "Restablecer acceso" : "Suspender acceso"}
-          </button>
-          <p className="text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`min-h-11 rounded-lg border px-4 text-sm font-medium font-dm-sans ${
+                suspended
+                  ? "border-green-600 text-green-700 hover:bg-green-50"
+                  : "border-red-300 text-red-700 hover:bg-red-50"
+              }`}
+              disabled={busy}
+              onClick={() => void submit("PATCH")}
+            >
+              {suspended ? "Restablecer acceso" : "Suspender acceso"}
+            </button>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-medium font-dm-sans ${
+                suspended
+                  ? "bg-red-50 text-red-700 border border-red-200"
+                  : "bg-green-50 text-green-700 border border-green-200"
+              }`}
+            >
+              {suspended ? "Estado actual: Acceso suspendido" : "Estado actual: Acceso activo"}
+            </span>
+          </div>
+          <p className="text-sm text-gray-600 font-dm-sans">
             El acceso se gestiona independientemente de los pagos. Las fechas corresponden a
             Colombia.
           </p>
@@ -179,6 +285,15 @@ export function CourseAgreements({ courseId }: { courseId: string }) {
               />
             </label>
           </div>
+          {parsedTotal > 0 && (
+            <p
+              className={`text-xs font-medium font-dm-sans ${
+                remainingDelta === 0 ? "text-green-700" : "text-amber-700"
+              }`}
+            >
+              {balanceMessage}
+            </p>
+          )}
           {plan && (
             <p>
               Abonado {paidAmount.toFixed(currency === "USD" ? 2 : 0)} {currency} · Saldo{" "}

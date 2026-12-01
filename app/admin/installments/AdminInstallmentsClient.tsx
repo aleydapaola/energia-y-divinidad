@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   formatInstallmentDate,
@@ -130,11 +130,15 @@ export function AdminInstallmentsClient({
   onPlansChange,
   catalogItems,
   users,
+  initialCourseId,
+  initialUserId,
 }: {
   plans: AdminInstallmentPlan[];
   onPlansChange: (updater: (current: AdminInstallmentPlan[]) => AdminInstallmentPlan[]) => void;
   catalogItems: ConfigurableCatalogItem[];
   users: { id: string; name: string | null; email: string }[];
+  initialCourseId?: string;
+  initialUserId?: string;
 }) {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -150,6 +154,7 @@ export function AdminInstallmentsClient({
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedCatalogKey, setSelectedCatalogKey] = useState("");
   const [currency, setCurrency] = useState<"COP" | "USD">("COP");
+  const [agreedTotalInput, setAgreedTotalInput] = useState("");
   const [graceDays, setGraceDays] = useState("5");
   const [grantCourseAccess, setGrantCourseAccess] = useState(false);
   const [notes, setNotes] = useState("");
@@ -162,6 +167,7 @@ export function AdminInstallmentsClient({
 
   // Estado del modal "Editar cuotas pendientes"
   const [editingPlan, setEditingPlan] = useState<AdminInstallmentPlan | null>(null);
+  const [editAgreedTotalInput, setEditAgreedTotalInput] = useState("");
   const [editRows, setEditRows] = useState<EditableInstallmentRow[]>([]);
   const [editNotes, setEditNotes] = useState("");
   const [editBulkCount, setEditBulkCount] = useState("3");
@@ -169,6 +175,7 @@ export function AdminInstallmentsClient({
   const [editBulkIntervalDays, setEditBulkIntervalDays] = useState("30");
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const openedDeepLinkRef = useRef(false);
 
   const selectedCatalogItem =
     catalogItems.find((item) => `${item.itemType}:${item.itemKey}` === selectedCatalogKey) ?? null;
@@ -192,14 +199,24 @@ export function AdminInstallmentsClient({
     return matchesStatus && matchesSearch;
   });
 
-  function openCreateModal() {
-    const defaultItem = catalogItems[0] ?? null;
+  function openCreateModal(preset?: { courseId?: string; userId?: string }) {
+    const presetItem = preset?.courseId
+      ? (catalogItems.find(
+          (item) => item.itemType === "course" && item.itemKey === preset.courseId
+        ) ?? null)
+      : null;
+    const defaultItem = presetItem ?? catalogItems[0] ?? null;
     const defaultCurrency: "COP" | "USD" =
       defaultItem && defaultItem.priceCOP <= 0 && defaultItem.priceUSD > 0 ? "USD" : "COP";
+    let defaultCatalogPrice = 0;
+    if (defaultItem) {
+      defaultCatalogPrice = defaultCurrency === "COP" ? defaultItem.priceCOP : defaultItem.priceUSD;
+    }
     setUserSearch("");
-    setSelectedUserId("");
+    setSelectedUserId(preset?.userId ?? "");
     setSelectedCatalogKey(defaultItem ? `${defaultItem.itemType}:${defaultItem.itemKey}` : "");
     setCurrency(defaultCurrency);
+    setAgreedTotalInput(defaultCatalogPrice > 0 ? String(defaultCatalogPrice) : "");
     setGraceDays("5");
     setGrantCourseAccess(false);
     setNotes("");
@@ -217,15 +234,40 @@ export function AdminInstallmentsClient({
     setShowCreateModal(true);
   }
 
+  useEffect(() => {
+    if ((!initialCourseId && !initialUserId) || openedDeepLinkRef.current) {
+      return;
+    }
+    openedDeepLinkRef.current = true;
+    openCreateModal({ courseId: initialCourseId, userId: initialUserId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCourseId, initialUserId]);
+
   function handleSelectCatalogItem(nextKey: string) {
     setSelectedCatalogKey(nextKey);
     const item = catalogItems.find((entry) => `${entry.itemType}:${entry.itemKey}` === nextKey);
     if (item) {
+      let nextCurrency = currency;
       if (currency === "COP" && item.priceCOP <= 0 && item.priceUSD > 0) {
+        nextCurrency = "USD";
         setCurrency("USD");
       } else if (currency === "USD" && item.priceUSD <= 0 && item.priceCOP > 0) {
+        nextCurrency = "COP";
         setCurrency("COP");
       }
+      const nextPrice = nextCurrency === "COP" ? item.priceCOP : item.priceUSD;
+      setAgreedTotalInput(nextPrice > 0 ? String(nextPrice) : "");
+    } else {
+      setAgreedTotalInput("");
+    }
+  }
+
+  function handleSelectCurrency(nextCurrency: "COP" | "USD") {
+    setCurrency(nextCurrency);
+    if (selectedCatalogItem) {
+      const nextPrice =
+        nextCurrency === "COP" ? selectedCatalogItem.priceCOP : selectedCatalogItem.priceUSD;
+      setAgreedTotalInput(nextPrice > 0 ? String(nextPrice) : "");
     }
   }
 
@@ -315,6 +357,9 @@ export function AdminInstallmentsClient({
           itemType: selectedCatalogItem.itemType,
           itemKey: selectedCatalogItem.itemKey,
           currency,
+          ...(selectedCatalogItem.itemType === "course" && agreedTotalInput.trim()
+            ? { agreedTotal: Number(agreedTotalInput) }
+            : {}),
           graceDays: Number(graceDays),
           notes: notes.trim() || undefined,
           grantCourseAccess: selectedCatalogItem.itemType === "course" ? grantCourseAccess : false,
@@ -350,6 +395,7 @@ export function AdminInstallmentsClient({
       (item) => item.status === "PENDING" || item.status === "OVERDUE"
     );
     setEditingPlan(plan);
+    setEditAgreedTotalInput(String(plan.totalAmount));
     setEditRows(
       unpaid.length > 0
         ? unpaid.map((item) => ({
@@ -389,6 +435,9 @@ export function AdminInstallmentsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           notes: editNotes.trim(),
+          ...(editingPlan.courseAgreement && editAgreedTotalInput.trim()
+            ? { agreedTotal: Number(editAgreedTotalInput) }
+            : {}),
           installments: editRows.map((row) => ({
             amount: Number(row.amount),
             dueDate: row.dueDate,
@@ -524,12 +573,20 @@ export function AdminInstallmentsClient({
     createRows.map((row) => Number(row.amount || 0)),
     currency
   );
-  const createTarget = selectedCatalogItem
+  const catalogTarget = selectedCatalogItem
     ? roundInstallmentMoney(
         currency === "COP" ? selectedCatalogItem.priceCOP : selectedCatalogItem.priceUSD,
         currency
       )
     : 0;
+  const parsedCourseAgreedTotal =
+    selectedCatalogItem?.itemType === "course" && Number(agreedTotalInput) > 0
+      ? roundInstallmentMoney(Number(agreedTotalInput), currency)
+      : 0;
+  const createTarget =
+    selectedCatalogItem?.itemType === "course"
+      ? parsedCourseAgreedTotal || catalogTarget
+      : catalogTarget;
   const createRemaining =
     createTarget > 0 ? roundInstallmentMoney(createTarget - createSum, currency) : 0;
 
@@ -547,7 +604,14 @@ export function AdminInstallmentsClient({
     editCurrency
   );
   const editCombinedTotal = roundInstallmentMoney(editPaidTotal + editPendingTotal, editCurrency);
-  const editTarget = editingPlan ? roundInstallmentMoney(editingPlan.totalAmount, editCurrency) : 0;
+  let editTarget = 0;
+  if (editingPlan) {
+    if (editingPlan.courseAgreement && Number(editAgreedTotalInput) > 0) {
+      editTarget = roundInstallmentMoney(Number(editAgreedTotalInput), editCurrency);
+    } else {
+      editTarget = roundInstallmentMoney(editingPlan.totalAmount, editCurrency);
+    }
+  }
   const editRemaining =
     editTarget > 0 ? roundInstallmentMoney(editTarget - editCombinedTotal, editCurrency) : 0;
 
@@ -579,7 +643,7 @@ export function AdminInstallmentsClient({
           </select>
           <button
             type="button"
-            onClick={openCreateModal}
+            onClick={() => openCreateModal()}
             className="min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#8A4BAF] hover:bg-[#654177] text-white text-sm font-medium font-dm-sans transition-colors shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -644,7 +708,7 @@ export function AdminInstallmentsClient({
                       </h2>
                       {plan.personalized && (
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#f8f0f5] text-[#654177] border border-[#e8d5e5]">
-                          Personalizado
+                          {plan.courseAgreement ? "Acuerdo de curso" : "Personalizado"}
                         </span>
                       )}
                     </div>
@@ -685,41 +749,40 @@ export function AdminInstallmentsClient({
                     </span>
                     {(plan.status === "ACTIVE" || plan.status === "PAST_DUE") && (
                       <>
+                        <button
+                          type="button"
+                          disabled={hasInFlightPayment}
+                          title={
+                            hasInFlightPayment
+                              ? "Hay una cuota con pago en trámite pendiente de confirmación"
+                              : "Ajustar importes, fechas o número de cuotas pendientes"
+                          }
+                          onClick={() => openEditModal(plan)}
+                          className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-[#8A4BAF] px-3 py-1.5 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] disabled:opacity-50"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Editar cuotas pendientes
+                        </button>
                         {plan.courseAgreement && plan.itemId ? (
                           <Link
                             href={`/admin/courses/${plan.itemId}`}
-                            className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-[#8A4BAF] px-3 py-1.5 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5]"
+                            className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Gestionar en curso
+                            Alumnos y acceso
                           </Link>
                         ) : (
                           <button
                             type="button"
-                            disabled={hasInFlightPayment}
-                            title={
-                              hasInFlightPayment
-                                ? "Hay una cuota con pago en trámite pendiente de confirmación"
-                                : "Ajustar importes, fechas o número de cuotas pendientes"
-                            }
-                            onClick={() => openEditModal(plan)}
-                            className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-[#8A4BAF] px-3 py-1.5 text-xs font-medium text-[#654177] hover:bg-[#f8f0f5] disabled:opacity-50"
+                            disabled={busyCancelPlanId === plan.id}
+                            onClick={() => handleCancelPlan(plan)}
+                            className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Editar cuotas pendientes
+                            {busyCancelPlanId === plan.id && (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            )}
+                            Dar de baja
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={busyCancelPlanId === plan.id}
-                          onClick={() => handleCancelPlan(plan)}
-                          className="min-h-10 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                        >
-                          {busyCancelPlanId === plan.id && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          )}
-                          Dar de baja
-                        </button>
                       </>
                     )}
                   </div>
@@ -866,7 +929,11 @@ export function AdminInstallmentsClient({
                         key={`${item.itemType}:${item.itemKey}`}
                         value={`${item.itemType}:${item.itemKey}`}
                       >
-                        [{TYPE_LABELS[item.itemType]}] {item.title}
+                        [
+                        {item.visibility === "private"
+                          ? "Formación privada"
+                          : TYPE_LABELS[item.itemType]}
+                        ] {item.title}
                         {item.priceCOP > 0 ? ` · ${formatMoney(item.priceCOP, "COP")}` : ""}
                         {item.priceUSD > 0 ? ` · ${formatMoney(item.priceUSD, "USD")}` : ""}
                       </option>
@@ -887,11 +954,12 @@ export function AdminInstallmentsClient({
                           type="button"
                           disabled={
                             !selectedCatalogItem ||
-                            (code === "COP"
-                              ? selectedCatalogItem.priceCOP
-                              : selectedCatalogItem.priceUSD) <= 0
+                            (selectedCatalogItem.itemType !== "course" &&
+                              (code === "COP"
+                                ? selectedCatalogItem.priceCOP
+                                : selectedCatalogItem.priceUSD) <= 0)
                           }
-                          onClick={() => setCurrency(code)}
+                          onClick={() => handleSelectCurrency(code)}
                           className={`min-h-[44px] rounded-md text-xs font-semibold font-dm-sans transition-colors disabled:opacity-40 ${
                             currency === code
                               ? "bg-white text-[#654177] shadow-sm"
@@ -917,6 +985,32 @@ export function AdminInstallmentsClient({
                     />
                   </div>
                 </div>
+
+                {selectedCatalogItem?.itemType === "course" && (
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
+                      Total acordado ({currency}) — editable para cursos públicos o privados
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={currency === "COP" ? 1 : 0.01}
+                      value={agreedTotalInput}
+                      onChange={(e) => setAgreedTotalInput(e.target.value)}
+                      placeholder={
+                        catalogTarget > 0
+                          ? String(catalogTarget)
+                          : `Ej.: ${currency === "COP" ? "9000000" : "500"}`
+                      }
+                      className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                    />
+                    <p className="mt-1 text-[11px] text-gray-500 font-dm-sans">
+                      {catalogTarget > 0
+                        ? `Precio de catálogo: ${formatMoney(catalogTarget, currency)}. Puedes mantenerlo o ajustar un total pactado a medida.`
+                        : "Esta formación no tiene precio fijo en esta moneda: indica el total acordado con el alumno."}
+                    </p>
+                  </div>
+                )}
 
                 {/* Atajo rápido: añadir bloque de cuotas iguales */}
                 <div className="rounded-xl border border-[#e8d5e5] bg-[#f8f0f5]/70 p-3 space-y-2.5">
@@ -1199,6 +1293,26 @@ export function AdminInstallmentsClient({
                       {formatMoney(editPaidTotal, editCurrency)}):
                     </strong>{" "}
                     permanecen intactas. Solo se modifican las cuotas pendientes.
+                  </div>
+                )}
+
+                {editingPlan.courseAgreement && (
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 font-dm-sans mb-1">
+                      Total acordado del curso ({editCurrency})
+                    </label>
+                    <input
+                      type="number"
+                      min={editPaidTotal > 0 ? editPaidTotal : 0}
+                      step={editCurrency === "COP" ? 1 : 0.01}
+                      value={editAgreedTotalInput}
+                      onChange={(e) => setEditAgreedTotalInput(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-dm-sans focus:outline-none focus:ring-2 focus:ring-[#8A4BAF]"
+                    />
+                    <p className="mt-1 text-[11px] text-gray-500 font-dm-sans">
+                      Las cuotas pagadas permanecen intactas y las sustituidas se conservan en el
+                      historial.
+                    </p>
                   </div>
                 )}
 

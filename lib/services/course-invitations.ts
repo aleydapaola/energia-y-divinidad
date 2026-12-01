@@ -127,6 +127,21 @@ export async function acceptCourseInvitation(token: string, userId: string) {
         update: {},
       });
     }
+    if (tx.auditLog?.create) {
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          actorEmail: invitation.email,
+          entityType: "course_invitation",
+          entityId: invitation.id,
+          action: "accept",
+          after: {
+            courseId: invitation.courseId,
+            freeEnrollment: Boolean(course.isFree || course.price === 0),
+          },
+        },
+      });
+    }
     return { courseId: invitation.courseId };
   });
 }
@@ -142,12 +157,24 @@ export async function canViewPrivateCourse(userId: string, courseId: string) {
   if (user.role === "ADMIN") {
     return true;
   }
+  const now = new Date();
   const [enrollment, entitlement, invitation] = await Promise.all([
     prisma.courseEnrollment.findUnique({ where: { userId_courseId: { userId, courseId } } }),
-    prisma.entitlement.findFirst({ where: { userId, resourceId: courseId, type: "COURSE" } }),
+    prisma.entitlement.findFirst({
+      where: {
+        userId,
+        resourceId: courseId,
+        type: "COURSE",
+        revoked: false,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+    }),
     prisma.courseInvitation.findFirst({
       where: { courseId, acceptedBy: userId, revokedAt: null, acceptedAt: { not: null } },
     }),
   ]);
+  if (enrollment?.suspendedAt) {
+    return false;
+  }
   return Boolean(enrollment || entitlement || (user.emailVerified && invitation));
 }

@@ -78,3 +78,67 @@ test("manual suspension takes precedence before any entitlement or membership lo
     reason: "no_access",
   });
 });
+test("canViewPrivateCourse blocks suspended enrollments and ignores revoked/expired entitlements", async () => {
+  const make = ({ enrollment, entitlement, invitation }) =>
+    load("lib/services/course-invitations.ts", {
+      "@/lib/prisma": {
+        prisma: {
+          user: {
+            findUnique: async () => ({
+              deletedAt: null,
+              emailVerified: new Date(),
+              role: "USER",
+            }),
+          },
+          courseEnrollment: { findUnique: async () => enrollment },
+          entitlement: {
+            findFirst: async ({ where }) => {
+              if (!entitlement) {
+                return null;
+              }
+              if (where.revoked === false && entitlement.revoked) {
+                return null;
+              }
+              if (entitlement.expiresAt && entitlement.expiresAt <= new Date()) {
+                return null;
+              }
+              return entitlement;
+            },
+          },
+          courseInvitation: { findFirst: async () => invitation },
+        },
+      },
+      "@/sanity/lib/client": {},
+      "./installment-error": { InstallmentError: InvitationError },
+    });
+
+  // Suspended enrollment blocks even if invitation and active entitlement exist
+  assert.equal(
+    await make({
+      enrollment: { suspendedAt: new Date() },
+      entitlement: { revoked: false, expiresAt: null },
+      invitation: { acceptedAt: new Date(), revokedAt: null },
+    }).canViewPrivateCourse("student", "academy.private-1"),
+    false
+  );
+
+  // Revoked entitlement without enrollment/invitation is blocked
+  assert.equal(
+    await make({
+      enrollment: null,
+      entitlement: { revoked: true, expiresAt: null },
+      invitation: null,
+    }).canViewPrivateCourse("student", "academy.private-1"),
+    false
+  );
+
+  // Active non-suspended enrollment is allowed
+  assert.equal(
+    await make({
+      enrollment: { suspendedAt: null },
+      entitlement: null,
+      invitation: null,
+    }).canViewPrivateCourse("student", "academy.private-1"),
+    true
+  );
+});

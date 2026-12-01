@@ -11,15 +11,25 @@ import type { ConfigurableCatalogItem } from "@/lib/services/installment-config"
 interface AdminInstallmentsTabsProps {
   initialPlans: AdminInstallmentPlan[];
   initialCatalogItems: ConfigurableCatalogItem[];
+  customPlanCatalogItems: ConfigurableCatalogItem[];
   users: { id: string; name: string | null; email: string }[];
+  initialTab?: "plans" | "config";
+  initialConfigItemKey?: string;
+  initialCourseId?: string;
+  initialUserId?: string;
 }
 
 export function AdminInstallmentsTabs({
   initialPlans,
   initialCatalogItems,
+  customPlanCatalogItems,
   users,
+  initialTab = "plans",
+  initialConfigItemKey,
+  initialCourseId,
+  initialUserId,
 }: AdminInstallmentsTabsProps) {
-  const [activeTab, setActiveTab] = useState<"plans" | "config">("plans");
+  const [activeTab, setActiveTab] = useState<"plans" | "config">(initialTab);
   const [plans, setPlans] = useState<AdminInstallmentPlan[]>(initialPlans);
   const [catalogItems, setCatalogItems] = useState<ConfigurableCatalogItem[]>(initialCatalogItems);
   const enabledCatalogCount = catalogItems.filter((item) => item.config.enabled).length;
@@ -100,12 +110,18 @@ export function AdminInstallmentsTabs({
           <AdminInstallmentsClient
             plans={plans}
             onPlansChange={setPlans}
-            catalogItems={catalogItems}
+            catalogItems={customPlanCatalogItems}
             users={users}
+            initialCourseId={initialCourseId}
+            initialUserId={initialUserId}
           />
         </div>
       ) : (
-        <InstallmentConfigManager items={catalogItems} onItemUpdated={handleCatalogItemUpdated} />
+        <InstallmentConfigManager
+          items={catalogItems}
+          onItemUpdated={handleCatalogItemUpdated}
+          initialOpenItemKey={initialConfigItemKey}
+        />
       )}
     </div>
   );

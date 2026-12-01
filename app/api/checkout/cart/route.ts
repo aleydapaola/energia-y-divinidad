@@ -169,6 +169,12 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      if (courses[0].visibility === "private") {
+        return NextResponse.json(
+          { error: "Las formaciones privadas utilizan acuerdos personalizados de cuotas." },
+          { status: 400 }
+        );
+      }
       if (discountCode) {
         return NextResponse.json(
           { error: "Los códigos de descuento aplican solo al pago único." },

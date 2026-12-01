@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 
-import { getInstallmentOfferConfigsByType } from "@/lib/services/installment-config";
+import { getPublicCourseInstallmentOfferConfigs } from "@/lib/services/installment-config";
 
 import { AcademiaCheckoutClient } from "./AcademiaCheckoutClient";
 
@@ -12,6 +12,6 @@ export const metadata: Metadata = {
 };
 
 export default async function AcademiaCheckoutPage() {
-  const courseInstallmentConfigs = await getInstallmentOfferConfigsByType("course");
+  const courseInstallmentConfigs = await getPublicCourseInstallmentOfferConfigs();
   return <AcademiaCheckoutClient courseInstallmentConfigs={courseInstallmentConfigs} />;
 }

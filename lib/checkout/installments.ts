@@ -576,6 +576,30 @@ export function computeInstallmentPriceWarning(
     ) {
       return "Alguna opción queda por debajo del precio contado actual en USD y quedará oculta en checkout hasta actualizar el importe.";
     }
+    if (
+      !Array.isArray(option.amountsCOP) &&
+      typeof option.surchargePercent === "number" &&
+      priceCOP > 0 &&
+      amountsCOP
+    ) {
+      const totalCOP = sumInstallmentAmounts(amountsCOP, "COP");
+      const effectivePct = ((totalCOP - priceCOP) / priceCOP) * 100;
+      if (effectivePct > option.surchargePercent + 1.5) {
+        return "El precio al contado en COP bajó y las cuotas guardadas aplican un recargo mayor al configurado; revísalas para actualizarlas.";
+      }
+    }
+    if (
+      !Array.isArray(option.amountsUSD) &&
+      typeof option.surchargePercent === "number" &&
+      priceUSD > 0 &&
+      amountsUSD
+    ) {
+      const totalUSD = sumInstallmentAmounts(amountsUSD, "USD");
+      const effectivePct = ((totalUSD - priceUSD) / priceUSD) * 100;
+      if (effectivePct > option.surchargePercent + 1.5) {
+        return "El precio al contado en USD bajó y las cuotas guardadas aplican un recargo mayor al configurado; revísalas para actualizarlas.";
+      }
+    }
   }
 
   return null;

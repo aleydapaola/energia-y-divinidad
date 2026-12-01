@@ -130,6 +130,7 @@ export async function POST(request: NextRequest) {
       itemType: rec.itemType,
       itemKey: rec.itemKey,
       currency: rec.currency,
+      agreedTotal: rec.agreedTotal,
       graceDays: rec.graceDays,
       notes: rec.notes,
       grantCourseAccess: rec.grantCourseAccess,
