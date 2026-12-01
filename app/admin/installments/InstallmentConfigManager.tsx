@@ -14,7 +14,6 @@ import { useState } from "react";
 
 import {
   computeInstallmentPriceWarning,
-  hasDifferentInstallmentAmounts,
   MAX_INSTALLMENTS,
   MIN_INSTALLMENTS,
   roundInstallmentMoney,
@@ -84,7 +83,7 @@ function nextDefaultCount(rows: EditableOptionRow[]): number {
   return MIN_INSTALLMENTS;
 }
 
-function describeDelta(total: number, base: number, currency: "COP" | "USD") {
+function describeDelta(total: number, base: number, currency: "COP" | "USD", exact: boolean) {
   if (base <= 0 || total <= 0) {
     return null;
   }
@@ -102,6 +101,12 @@ function describeDelta(total: number, base: number, currency: "COP" | "USD") {
   }
   const pct = Math.round((diff / base) * 1000) / 10;
   const formatted = currency === "COP" ? formatCOP(diff) : formatUSD(diff);
+  if (exact) {
+    return {
+      text: `Sobran ${formatted} para igualar el precio al contado`,
+      tone: "warning" as const,
+    };
+  }
   return { text: `+${formatted} (+${pct}%)`, tone: "surcharge" as const };
 }
 
@@ -146,12 +151,7 @@ export function InstallmentConfigManager({
     setRows(
       item.config.options.map((opt, idx) => {
         const isCustom =
-          (Array.isArray(opt.amountsCOP) &&
-            opt.amountsCOP.length === opt.count &&
-            hasDifferentInstallmentAmounts(opt.amountsCOP)) ||
-          (Array.isArray(opt.amountsUSD) &&
-            opt.amountsUSD.length === opt.count &&
-            hasDifferentInstallmentAmounts(opt.amountsUSD));
+          opt.amountsCOP?.length === opt.count || opt.amountsUSD?.length === opt.count;
         const amountsCOP =
           Array.isArray(opt.amountsCOP) && opt.amountsCOP.length === opt.count
             ? opt.amountsCOP.map(String)
@@ -651,8 +651,19 @@ export function InstallmentConfigManager({
                         } else if (validCount && usdNum > 0) {
                           totalUSD = roundInstallmentMoney(countNum * usdNum, "USD");
                         }
-                        const deltaCOP = describeDelta(totalCOP, editingItem.priceCOP, "COP");
-                        const deltaUSD = describeDelta(totalUSD, editingItem.priceUSD, "USD");
+                        const exact = row.mode === "custom";
+                        const deltaCOP = describeDelta(
+                          totalCOP,
+                          editingItem.priceCOP,
+                          "COP",
+                          exact
+                        );
+                        const deltaUSD = describeDelta(
+                          totalUSD,
+                          editingItem.priceUSD,
+                          "USD",
+                          exact
+                        );
 
                         return (
                           <div
@@ -831,8 +842,8 @@ export function InstallmentConfigManager({
                             ) : (
                               <div className="space-y-2">
                                 <p className="text-[11px] text-gray-500 font-dm-sans">
-                                  Indica el importe exacto de cada cuota. Usa «Copiar a siguientes»
-                                  para rellenar varias cuotas iguales en un toque.
+                                  La suma de las cuotas debe coincidir con el precio al contado. Usa
+                                  «Copiar a siguientes» para rellenar varias cuotas iguales.
                                 </p>
                                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                                   {Array.from(

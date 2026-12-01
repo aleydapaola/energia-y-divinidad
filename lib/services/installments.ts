@@ -963,15 +963,21 @@ export async function createCustomInstallmentPlan(params: {
     currency === "COP" ? catalogItem.priceCOP : catalogItem.priceUSD,
     currency
   );
-  if (catalogPrice > 0 && totalAmount < catalogPrice) {
+  if (catalogPrice <= 0) {
     throw new InstallmentError(
-      `La suma de las cuotas (${formatMoneyError(totalAmount, currency)}) no puede ser menor que el precio establecido (${formatMoneyError(catalogPrice, currency)}).`,
+      `El producto o servicio no tiene un precio establecido en ${currency}.`,
       400,
-      "TOTAL_BELOW_BASE_PRICE"
+      "CATALOG_PRICE_REQUIRED"
+    );
+  }
+  if (totalAmount !== catalogPrice) {
+    throw new InstallmentError(
+      `La suma de las cuotas (${formatMoneyError(totalAmount, currency)}) debe coincidir con el precio establecido (${formatMoneyError(catalogPrice, currency)}).`,
+      400,
+      "TOTAL_MISMATCH"
     );
   }
 
-  const baseAmount = catalogPrice > 0 ? catalogPrice : totalAmount;
   const sortedByDueDate = [...items].sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
   const firstDueDate = sortedByDueDate[0].dueDate;
   const orderType = mapItemTypeToOrderType(typedItemType);
@@ -1012,7 +1018,7 @@ export async function createCustomInstallmentPlan(params: {
         itemId: itemKey,
         itemName: catalogItem.title,
         currency,
-        baseAmount,
+        baseAmount: catalogPrice,
         totalAmount,
         installmentAmount: items[0].amount,
         totalInstallments: items.length,
@@ -1058,7 +1064,7 @@ export async function createCustomInstallmentPlan(params: {
           itemKey,
           itemName: catalogItem.title,
           currency,
-          baseAmount,
+          baseAmount: catalogPrice,
           totalAmount,
           totalInstallments: items.length,
           grantCourseAccess,
@@ -1129,13 +1135,13 @@ export async function updatePlanPendingInstallments(params: {
     currency
   );
   const nextTotalAmount = roundInstallmentMoney(paidTotal + pendingTotal, currency);
-  const baseAmount = roundInstallmentMoney(Number(plan.baseAmount), currency);
+  const agreedTotal = roundInstallmentMoney(Number(plan.totalAmount), currency);
 
-  if (baseAmount > 0 && nextTotalAmount < baseAmount) {
+  if (nextTotalAmount !== agreedTotal) {
     throw new InstallmentError(
-      `Lo pagado más las cuotas pendientes (${formatMoneyError(nextTotalAmount, currency)}) no puede ser menor que el precio establecido (${formatMoneyError(baseAmount, currency)}).`,
+      `Lo pagado más las cuotas pendientes (${formatMoneyError(nextTotalAmount, currency)}) debe coincidir con el total acordado (${formatMoneyError(agreedTotal, currency)}).`,
       400,
-      "TOTAL_BELOW_BASE_PRICE"
+      "TOTAL_MISMATCH"
     );
   }
 
@@ -1183,7 +1189,6 @@ export async function updatePlanPendingInstallments(params: {
     const refreshed = await tx.installmentPlan.update({
       where: { id: plan.id },
       data: {
-        totalAmount: nextTotalAmount,
         totalInstallments: nextTotalInstallments,
         installmentAmount: firstInstallmentAmount,
         paidThroughAt: nextPaidThroughAt,

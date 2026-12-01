@@ -550,7 +550,7 @@ export function AdminInstallmentsClient({
     editCurrency
   );
   const editCombinedTotal = roundInstallmentMoney(editPaidTotal + editPendingTotal, editCurrency);
-  const editTarget = editingPlan ? roundInstallmentMoney(editingPlan.baseAmount, editCurrency) : 0;
+  const editTarget = editingPlan ? roundInstallmentMoney(editingPlan.totalAmount, editCurrency) : 0;
   const editRemaining =
     editTarget > 0 ? roundInstallmentMoney(editTarget - editCombinedTotal, editCurrency) : 0;
 
@@ -878,8 +878,14 @@ export function AdminInstallmentsClient({
                         <button
                           key={code}
                           type="button"
+                          disabled={
+                            !selectedCatalogItem ||
+                            (code === "COP"
+                              ? selectedCatalogItem.priceCOP
+                              : selectedCatalogItem.priceUSD) <= 0
+                          }
                           onClick={() => setCurrency(code)}
-                          className={`min-h-[38px] rounded-md text-xs font-semibold font-dm-sans transition-colors ${
+                          className={`min-h-[44px] rounded-md text-xs font-semibold font-dm-sans transition-colors disabled:opacity-40 ${
                             currency === code
                               ? "bg-white text-[#654177] shadow-sm"
                               : "text-gray-600 hover:text-gray-900"
@@ -1078,9 +1084,9 @@ export function AdminInstallmentsClient({
                     </p>
                   )}
                   {createTarget > 0 && createRemaining < 0 && (
-                    <p className="text-gray-600">
-                      +{formatMoney(Math.abs(createRemaining), currency)} sobre el precio de
-                      catálogo.
+                    <p className="text-amber-700 font-medium">
+                      Sobran {formatMoney(Math.abs(createRemaining), currency)} para igualar el
+                      precio establecido.
                     </p>
                   )}
                 </div>
@@ -1126,7 +1132,7 @@ export function AdminInstallmentsClient({
                 </button>
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={creating || createTarget <= 0 || createRemaining !== 0}
                   className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg bg-[#8A4BAF] hover:bg-[#654177] text-white text-sm font-medium font-dm-sans disabled:opacity-50"
                 >
                   {creating && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -1344,19 +1350,25 @@ export function AdminInstallmentsClient({
                     </span>
                     {editTarget > 0 && (
                       <span className="text-gray-600">
-                        Precio establecido: <strong>{formatMoney(editTarget, editCurrency)}</strong>
+                        Total acordado: <strong>{formatMoney(editTarget, editCurrency)}</strong>
                       </span>
                     )}
                   </div>
                   {editTarget > 0 && editRemaining > 0 && (
                     <p className="text-amber-700 font-medium">
-                      Faltan {formatMoney(editRemaining, editCurrency)} para completar el precio
-                      establecido.
+                      Faltan {formatMoney(editRemaining, editCurrency)} para completar el total
+                      acordado.
                     </p>
                   )}
                   {editTarget > 0 && editRemaining === 0 && (
                     <p className="text-green-700 font-medium">
-                      La suma coincide exactamente con el importe establecido.
+                      La suma coincide exactamente con el total acordado.
+                    </p>
+                  )}
+                  {editTarget > 0 && editRemaining < 0 && (
+                    <p className="text-amber-700 font-medium">
+                      Sobran {formatMoney(Math.abs(editRemaining), editCurrency)} para igualar el
+                      total acordado.
                     </p>
                   )}
                 </div>
@@ -1386,7 +1398,7 @@ export function AdminInstallmentsClient({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingEdit}
+                  disabled={savingEdit || editRemaining !== 0}
                   className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg bg-[#8A4BAF] hover:bg-[#654177] text-white text-sm font-medium font-dm-sans disabled:opacity-50"
                 >
                   {savingEdit && <Loader2 className="w-4 h-4 animate-spin" />}

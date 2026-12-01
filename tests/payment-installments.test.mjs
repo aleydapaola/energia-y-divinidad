@@ -663,25 +663,35 @@ test("variable per-installment amounts work in offer config, checkout calculatio
   assert.equal(schedule[2].amount, 500000);
   assert.equal(schedule[10].amount, 500000);
 
-  // Rejects variable list summing below cash price
-  assert.throws(
-    () =>
-      calc.validateInstallmentConfigInput({
-        itemType: "course",
-        itemKey: "course-paola",
-        enabled: true,
-        basePriceCOP: 9000000,
-        options: [
-          {
-            count: 10,
-            amountsCOP: [
-              3000000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000, 500000,
-            ],
-          },
-        ],
-      }),
-    /no puede ser menor que el precio al contado/
-  );
+  for (const basePriceCOP of [8999999, 9000001]) {
+    assert.throws(
+      () =>
+        calc.validateInstallmentConfigInput({
+          itemType: "course",
+          itemKey: "course-paola",
+          enabled: true,
+          basePriceCOP,
+          options: normalized.options,
+        }),
+      /debe coincidir con el precio al contado/
+    );
+    assert.deepEqual(calc.getAvailableInstallmentOptions(normalized, "COP", basePriceCOP), []);
+    assert.match(
+      calc.computeInstallmentPriceWarning(normalized, basePriceCOP, 0),
+      /no coincide con el precio al contado/
+    );
+  }
+
+  const usdConfig = calc.validateInstallmentConfigInput({
+    itemType: "course",
+    itemKey: "course-paola",
+    enabled: true,
+    basePriceUSD: 99.99,
+    options: [{ count: 3, amountsUSD: [33.33, 33.33, 33.33] }],
+  });
+  assert.deepEqual(usdConfig.options[0].amountsUSD, [33.33, 33.33, 33.33]);
+  assert.equal(calc.getAvailableInstallmentOptions(usdConfig, "USD", 99.99)[0].totalAmount, 99.99);
+  assert.deepEqual(calc.getAvailableInstallmentOptions(usdConfig, "USD", 99.98), []);
 
   // Rejects mismatched length
   assert.throws(
@@ -831,24 +841,22 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
     priceUSD: 0,
   });
 
-  // Rejects sum below catalog price
-  await assert.rejects(
-    () =>
-      service.createCustomInstallmentPlan({
-        userId: "u_paola",
-        itemType: "course",
-        itemKey: "course_1",
-        currency: "COP",
-        installments: [
-          { amount: 3000000, dueDate: "2026-12-05" },
-          { amount: 4500000, dueDate: "2027-01-05" },
-        ],
-        actorId: "admin_1",
-        actorEmail: "aleyda@example.test",
-        resolveCatalogItem,
-      }),
-    /no puede ser menor que el precio establecido/
-  );
+  for (const amount of [8999999, 9000001]) {
+    await assert.rejects(
+      () =>
+        service.createCustomInstallmentPlan({
+          userId: "u_paola",
+          itemType: "course",
+          itemKey: "course_1",
+          currency: "COP",
+          installments: [{ amount, dueDate: "2026-12-05" }],
+          actorId: "admin_1",
+          actorEmail: "aleyda@example.test",
+          resolveCatalogItem,
+        }),
+      /debe coincidir con el precio establecido/
+    );
+  }
 
   // Rejects soft-deleted user
   await assert.rejects(
@@ -906,6 +914,19 @@ test("custom per-user plans support arbitrary counts, per-installment amounts an
   const firstRow = created.installments[0];
   installments.set(firstRow.id, { ...firstRow, status: "PAID", paidAt: new Date() });
   plans.set(created.id, { ...plans.get(created.id), paidInstallments: 1 });
+
+  for (const amount of [5499999, 5500001]) {
+    await assert.rejects(
+      () =>
+        service.updatePlanPendingInstallments({
+          planId: created.id,
+          installments: [{ amount, dueDate: "2027-02-01" }],
+          actorId: "admin_1",
+          actorEmail: "aleyda@example.test",
+        }),
+      /debe coincidir con el total acordado/
+    );
+  }
 
   const updated = await service.updatePlanPendingInstallments({
     planId: created.id,

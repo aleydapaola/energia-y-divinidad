@@ -99,7 +99,10 @@ export function resolveOptionAmounts(
   }
   const safeMultiplier = Number.isInteger(multiplier) && multiplier > 0 ? multiplier : 1;
   const rawList = currency === "COP" ? option.amountsCOP : option.amountsUSD;
-  if (Array.isArray(rawList) && rawList.length === count) {
+  if (Array.isArray(rawList)) {
+    if (rawList.length !== count) {
+      return null;
+    }
     const resolved: number[] = [];
     for (const entry of rawList) {
       if (typeof entry !== "number" || !Number.isFinite(entry) || entry <= 0) {
@@ -174,8 +177,8 @@ export function getAvailableInstallmentOptions(
 
     const installmentAmount = installmentAmounts[0];
     const totalAmount = sumInstallmentAmounts(installmentAmounts, currency);
-    if (totalAmount < baseAmount) {
-      // Regla comercial del checkout público: el total en cuotas no puede quedar por debajo del contado.
+    const configuredAmounts = currency === "COP" ? option.amountsCOP : option.amountsUSD;
+    if (Array.isArray(configuredAmounts) ? totalAmount !== baseAmount : totalAmount < baseAmount) {
       continue;
     }
     const surchargeAmount = roundInstallmentMoney(totalAmount - baseAmount, currency);
@@ -467,6 +470,11 @@ export function validateInstallmentConfigInput(raw: {
     if (enabled) {
       if (baseCOP > 0 && effectiveAmountsCOP) {
         const totalCOP = sumInstallmentAmounts(effectiveAmountsCOP, "COP");
+        if (customAmountsCOP && totalCOP !== baseCOP) {
+          throw new Error(
+            `La suma en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) debe coincidir con el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
+          );
+        }
         if (totalCOP < baseCOP) {
           throw new Error(
             `El total en ${count} cuotas ($${totalCOP.toLocaleString("es-CO")} COP) no puede ser menor que el precio al contado ($${baseCOP.toLocaleString("es-CO")} COP).`
@@ -476,6 +484,11 @@ export function validateInstallmentConfigInput(raw: {
 
       if (baseUSD > 0 && effectiveAmountsUSD) {
         const totalUSD = sumInstallmentAmounts(effectiveAmountsUSD, "USD");
+        if (customAmountsUSD && totalUSD !== baseUSD) {
+          throw new Error(
+            `La suma en ${count} cuotas ($${totalUSD.toFixed(2)} USD) debe coincidir con el precio al contado ($${baseUSD.toFixed(2)} USD).`
+          );
+        }
         if (totalUSD < baseUSD) {
           throw new Error(
             `El total en ${count} cuotas ($${totalUSD.toFixed(2)} USD) no puede ser menor que el precio al contado ($${baseUSD.toFixed(2)} USD).`
@@ -489,21 +502,12 @@ export function validateInstallmentConfigInput(raw: {
       throw new Error("La etiqueta de cuota no puede superar los 60 caracteres.");
     }
 
-    const storeAmountsCOP =
-      customAmountsCOP && hasDifferentInstallmentAmounts(customAmountsCOP)
-        ? customAmountsCOP
-        : undefined;
-    const storeAmountsUSD =
-      customAmountsUSD && hasDifferentInstallmentAmounts(customAmountsUSD)
-        ? customAmountsUSD
-        : undefined;
-
     normalizedOptions.push({
       count,
       amountCOP,
       amountUSD,
-      ...(storeAmountsCOP ? { amountsCOP: storeAmountsCOP } : {}),
-      ...(storeAmountsUSD ? { amountsUSD: storeAmountsUSD } : {}),
+      ...(customAmountsCOP ? { amountsCOP: customAmountsCOP } : {}),
+      ...(customAmountsUSD ? { amountsUSD: customAmountsUSD } : {}),
       ...(surchargePercent !== undefined ? { surchargePercent } : {}),
       ...(rawLabel ? { label: rawLabel } : {}),
     });
@@ -542,6 +546,22 @@ export function computeInstallmentPriceWarning(
     const amountsCOP = resolveOptionAmounts(option, "COP", count);
     const amountsUSD = resolveOptionAmounts(option, "USD", count);
 
+    if (
+      priceCOP > 0 &&
+      amountsCOP &&
+      Array.isArray(option.amountsCOP) &&
+      sumInstallmentAmounts(amountsCOP, "COP") !== roundInstallmentMoney(priceCOP, "COP")
+    ) {
+      return "Alguna opción de importes por cuota en COP no coincide con el precio al contado y quedará oculta en checkout hasta actualizarla.";
+    }
+    if (
+      priceUSD > 0 &&
+      amountsUSD &&
+      Array.isArray(option.amountsUSD) &&
+      sumInstallmentAmounts(amountsUSD, "USD") !== roundInstallmentMoney(priceUSD, "USD")
+    ) {
+      return "Alguna opción de importes por cuota en USD no coincide con el precio al contado y quedará oculta en checkout hasta actualizarla.";
+    }
     if (
       priceCOP > 0 &&
       amountsCOP &&
