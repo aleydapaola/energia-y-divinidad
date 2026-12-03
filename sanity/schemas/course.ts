@@ -2,7 +2,7 @@ import { defineField, defineType } from 'sanity'
 
 import { presentationField, presentationGroup } from './objects/catalogPresentation'
 import { InstallmentStatusInput } from '../components/InstallmentStatusInput'
-import { validatePrivateCourseMedia } from '../lib/course-private-media'
+import { validatePrivateCourseMedia, warnPrivateCourseMedia } from '../lib/course-private-media'
 
 const slugify = (input: string) =>
   input
@@ -17,7 +17,10 @@ export default defineType({
   name: 'course',
   title: 'Cursos',
   type: 'document',
-  validation: (Rule) => Rule.custom(validatePrivateCourseMedia),
+  validation: (Rule) => [
+    Rule.custom(validatePrivateCourseMedia),
+    Rule.custom(warnPrivateCourseMedia).warning(),
+  ],
   icon: () => '🎓',
 
   groups: [

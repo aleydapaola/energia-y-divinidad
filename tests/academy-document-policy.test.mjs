@@ -31,57 +31,83 @@ test("new-document options protect course content without changing unrelated typ
   assert.equal(new Set(result.slice(0, 5).map((item) => item.initialDocumentId)).size, 5);
 });
 function validator({ existing = null, documents = [], parents = [] } = {}) {
-  const { validatePrivateCourseMedia } = load("sanity/lib/course-private-media.ts", {
-    "./academy-document-policy": { ...policy, academyProtectedDocumentsEnabled: () => true },
-  });
-  return (doc) =>
-    validatePrivateCourseMedia(doc, {
-      getClient: () => ({
-        withConfig: () => ({
-          getDocument: async () => existing,
-          getDocuments: async () => documents,
-          fetch: async () => parents,
-        }),
+  const { validatePrivateCourseMedia, warnPrivateCourseMedia } = load(
+    "sanity/lib/course-private-media.ts",
+    {
+      "./academy-document-policy": { ...policy, academyProtectedDocumentsEnabled: () => true },
+    }
+  );
+  const context = {
+    getClient: () => ({
+      withConfig: () => ({
+        getDocument: async () => existing,
+        getDocuments: async () => documents,
+        fetch: async () => parents,
       }),
-    });
+    }),
+  };
+  return {
+    validate: (doc) => validatePrivateCourseMedia(doc, context),
+    warn: (doc) => warnPrivateCourseMedia(doc, context),
+  };
 }
 const privateCourse = { _id: "drafts.academy.course", _type: "course", visibility: "private" };
-test("private publication requires protected IDs throughout the referenced graph", async () => {
-  assert.equal(await validator()(privateCourse), true);
+test("private publication blocks unpublished refs while warning on legacy IDs", async () => {
+  const clean = validator();
+  assert.equal(await clean.validate(privateCourse), true);
+  assert.equal(await clean.warn(privateCourse), true);
+
   const course = { ...privateCourse, lesson: { _ref: "ordinary" } };
-  assert.match(
-    await validator({ documents: [{ _id: "ordinary", _type: "courseLesson" }] })(course),
-    /identificador público/
-  );
-  assert.equal(
-    await validator({ documents: [{ _id: "academy.lesson", _type: "courseLesson" }] })({
-      ...privateCourse,
-      lesson: { _ref: "academy.lesson" },
-    }),
-    true
-  );
-  assert.match(await validator({ documents: [null] })(course), /no está publicado/);
+  const withLegacyChild = validator({
+    documents: [{ _id: "ordinary", _type: "courseLesson" }],
+  });
+  assert.equal(await withLegacyChild.validate(course), true);
+  assert.match(await withLegacyChild.warn(course), /identificadores clásicos/);
+
+  const withProtectedChild = validator({
+    documents: [{ _id: "academy.lesson", _type: "courseLesson" }],
+  });
+  const protectedCourse = { ...privateCourse, lesson: { _ref: "academy.lesson" } };
+  assert.equal(await withProtectedChild.validate(protectedCourse), true);
+  assert.equal(await withProtectedChild.warn(protectedCourse), true);
+
+  assert.match(await validator({ documents: [null] }).validate(course), /no está publicado/);
 });
-test("accidental root duplicates cannot publish, existing public courses remain editable", async () => {
+test("accidental root duplicates cannot publish, while existing public and private courses stay editable", async () => {
   const root = { _id: "drafts.ordinary", _type: "course", visibility: "public" };
-  assert.match(await validator()(root), /opción protegida/);
-  assert.equal(await validator({ existing: { _id: "ordinary" } })(root), true);
-  assert.match(
-    await validator({ existing: { _id: "ordinary" } })({ ...root, visibility: "private" }),
-    /migración protegida/
-  );
+  assert.match(await validator().validate(root), /opción protegida/);
+  assert.equal(await validator({ existing: { _id: "ordinary" } }).validate(root), true);
+
+  const existingPrivate = {
+    ...root,
+    visibility: "private",
+    videoUrl: "https://youtu.be/example",
+    image: { asset: { _ref: "image-example" } },
+  };
+  const existingCheck = validator({ existing: { _id: "ordinary" } });
+  assert.equal(await existingCheck.validate(existingPrivate), true);
+  const warning = await existingCheck.warn(existingPrivate);
+  assert.match(warning, /identificadores clásicos/);
+  assert.match(warning, /YouTube oculto/);
 });
-test("a protected ID never makes a public CDN asset private", async () => {
-  assert.match(
-    await validator()({ ...privateCourse, image: { asset: { _ref: "image-example" } } }),
-    /medios públicos/
-  );
+test("protected private courses allow YouTube and Sanity media with a non-blocking warning", async () => {
+  const courseWithMedia = {
+    ...privateCourse,
+    videoUrl: "https://youtu.be/hidden",
+    image: { asset: { _ref: "image-example" } },
+  };
+  const check = validator();
+  assert.equal(await check.validate(courseWithMedia), true);
+  assert.match(await check.warn(courseWithMedia), /plan gratuito/);
 });
 
-test("editing a lesson checks transitive private course ancestors", async () => {
-  const { validatePrivateCourseMedia } = load("sanity/lib/course-private-media.ts", {
-    "./academy-document-policy": { ...policy, academyProtectedDocumentsEnabled: () => true },
-  });
+test("editing a legacy lesson inside a private course warns without blocking publication", async () => {
+  const { validatePrivateCourseMedia, warnPrivateCourseMedia } = load(
+    "sanity/lib/course-private-media.ts",
+    {
+      "./academy-document-policy": { ...policy, academyProtectedDocumentsEnabled: () => true },
+    }
+  );
   const source = {
     getDocument: async () => ({ _id: "ordinary" }),
     getDocuments: async () => [],
@@ -90,13 +116,16 @@ test("editing a lesson checks transitive private course ancestors", async () => 
         ? [{ _id: "academy.module", _type: "courseModule" }]
         : [{ _id: "academy.course", _type: "course", visibility: "private" }],
   };
-  const result = await validatePrivateCourseMedia(
-    { _id: "drafts.ordinary", _type: "courseLesson" },
-    {
-      getClient: () => ({ withConfig: () => source }),
-    }
-  );
-  assert.match(result, /identificador público/);
+  const ctx = { getClient: () => ({ withConfig: () => source }) };
+  const lesson = {
+    _id: "drafts.ordinary",
+    _type: "courseLesson",
+    videoUrl: "https://youtu.be/abc",
+  };
+  assert.equal(await validatePrivateCourseMedia(lesson, ctx), true);
+  const warning = await warnPrivateCourseMedia(lesson, ctx);
+  assert.match(warning, /identificadores clásicos/);
+  assert.match(warning, /YouTube oculto/);
 });
 test("an unavailable privacy check blocks publication", async () => {
   const { validatePrivateCourseMedia } = load("sanity/lib/course-private-media.ts", {

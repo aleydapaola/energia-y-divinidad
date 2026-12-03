@@ -1,4 +1,4 @@
-import { validatePrivateCourseMedia } from '../lib/course-private-media'
+import { validatePrivateCourseMedia, warnPrivateCourseMedia } from '../lib/course-private-media'
 import { defineType, defineField } from 'sanity'
 
 const slugify = (input: string) =>
@@ -14,7 +14,10 @@ export default defineType({
   name: 'courseLesson',
   title: 'Lecciones de Curso',
   type: 'document',
-  validation: (Rule) => Rule.custom(validatePrivateCourseMedia),
+  validation: (Rule) => [
+    Rule.custom(validatePrivateCourseMedia),
+    Rule.custom(warnPrivateCourseMedia).warning(),
+  ],
   icon: () => '📚',
 
   groups: [

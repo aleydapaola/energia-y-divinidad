@@ -1482,3 +1482,25 @@ Siguiente tarea exacta F0.2.3/F2.1: incorporar creación con IDs protegidos desd
 - La revisión de QA detectó campos de entrega en las respuestas públicas de eventos. Las consultas de catálogo, ficha y API ahora omiten URL de grabación, datos de Zoom y activos de entrega. Las consultas internas conservan esos campos. La prueba de regresión verifica ambas proyecciones. Suite ampliada 444/444, tipos y lint dirigido sin errores.
 - Primer candidato `dba97f3d7a9b8d25e55b1554e1861e3e7c786a8f`: Ready en `dpl_2FqDz64qF2EPgYDNv6xFudeRKYnu`. El navegador aislado solicita acceso Vercel. El candidato siguiente incorpora la proyección pública de eventos y los metadatos de producto. Enlace de rama [Preview de fichas](https://energia-y-divinidad-git-fea-6a9287-aleyda-paola-vargas-projects.vercel.app).
 - Para completar QA autenticada hay que iniciar sesión en Vercel y en Studio con cuentas autorizadas, recrear fixtures y revisar compra, reserva, inscripciones y acceso con usuarios de prueba. Verificar los orígenes efectivos de callbacks de la rama y el alcance de las credenciales sandbox antes de entrar al proveedor. Quedan pendientes la prueba editorial personal de Aleyda, la prueba de fotos privadas con acceso concedido y los pagos reales de sandbox y confirmación manual Bre-B simulada. El bono queda disponible como información con enlace de consulta, sujeto a confirmación comercial para la compra.
+
+
+## 2026-12-03 · Desbloqueo editorial en Sanity Studio para cursos privados (plan gratuito)
+
+- **Rama / base:** `fix/studio-private-course-warnings` en worktree limpio sobre `origin/preview` (`1953df73`). Sin tocar `main` ni Production ni el checkout principal con cambios locales previos.
+- **Contexto:** Proyecto en fase startup en Vercel Hobby (gratuito, límite de 10 GB/mes de Fast Origin Transfer) y Sanity Free (100 GB almacenamiento, 100 GB/mes ancho de banda). Los 7 cursos privados activos en Production suman 343 vídeos de YouTube y 400 archivos en Sanity con matrículas activas en Neon; mover sus archivos a Google Drive saturaría Vercel Hobby al servirse vía proxy (`streamCourseDriveFile`).
+- **Cambios aplicados (`Paso 1`):**
+  - Separación entre validación bloqueante (`validatePrivateCourseMedia`) y avisos no bloqueantes (`warnPrivateCourseMedia` con `.warning()`) en `sanity/lib/course-private-media.ts`, aplicada a `sanity/schemas/course.ts`, `sanity/schemas/courseModule.ts`, `sanity/schemas/courseLesson.ts`, `sanity/schemas/quiz.ts` y `sanity/schemas/certificate.ts`.
+  - **Se mantiene bloqueante:** impedir publicar documentos *nuevos* sin ID `academy.<UUID>` cuando `NEXT_PUBLIC_ACADEMIA_PROTECTED_DOCUMENTS=true`, impedir publicar cursos privados con referencias a documentos hijos no publicados/inexistentes y fallar cerrado si falla la consulta de verificación.
+  - **Pasa a aviso orientativo (`warning`, permite publicar):** cursos privados ya existentes (y sus módulos/lecciones/quizzes/certificados) con IDs clásicos para evitar migración de Neon en caliente, vídeos externos (YouTube oculto) o archivos/imágenes alojados en Sanity CDN (con recordatorio de usar YouTube oculto para vídeos largos y evitar archivos pesados en Sanity), y dataset público en Sanity Free cuando `academyProtectedDocumentsEnabled()` está desactivado.
+  - Tests actualizados en `tests/academy-document-policy.test.mjs` y `tests/course-files.test.mjs`.
+- **Verificación local:**
+  - `npm run test:preview`: **444/444 PASS**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS (0 errores)**
+  - `npx eslint --no-ignore sanity/lib/course-private-media.ts`: **0 errores, 0 warnings**
+  - `npx sanity schema validate --workspace default`: **0 errores**
+  - `npx sanity build` (`cuokjftc/preview`, `SANITY_STUDIO_ACADEMIA_PROTECTED_DOCUMENTS=true`): **PASS**
+  - Nota: `npm run local:check` no aplica en este worktree sin `.env.local` (protección local activa); `next build` completo se verificará en Vercel Preview al desplegar la rama.
+- **Siguientes pasos pendientes:**
+  - Verificar el despliegue Preview de `fix/studio-private-course-warnings` (móvil `375 px` y escritorio) y comprobar en `/studio` de Preview que editar y publicar un curso privado existente o nuevo con YouTube/Sanity muestra aviso amarillo y permite publicar.
+  - Esperar aprobación explícita de Xavier antes de fusionar/publicar a `main` y Production.
+  - Paso 2 (optimización gratuita de Sanity): mover el único vídeo activo de 405,9 MB a YouTube oculto, comprimir los 3 PDFs gigantes (814 MB → ~25 MB) y revisar/limpiar los 6,42 GB huérfanos en Sanity.

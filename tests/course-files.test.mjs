@@ -162,7 +162,10 @@ test("private publication rejects Sanity CDN assets and external lesson media", 
 });
 
 test("private Drive paths cannot escape their document or accept non-UUID refs", () => {
-  assert.equal(files.validCourseFilePath(`drive:preview/lesson/${FILE_UUID}`, "preview", "lesson"), true);
+  assert.equal(
+    files.validCourseFilePath(`drive:preview/lesson/${FILE_UUID}`, "preview", "lesson"),
+    true
+  );
   for (const path of [
     `drive:preview/lesson/%2e%2e/other/${FILE_UUID}`,
     `drive:preview/other/${FILE_UUID}`,
@@ -206,8 +209,10 @@ test("driveEnvironment allows isolated cuokjftc only in Preview and blocks it in
   }
 });
 
-test("Studio blocks private publication while its dataset remains public", async () => {
-  const { validatePrivateCourseMedia } = load("sanity/lib/course-private-media.ts");
+test("Studio warns instead of blocking private publication on a public Free Sanity dataset", async () => {
+  const { validatePrivateCourseMedia, warnPrivateCourseMedia } = load(
+    "sanity/lib/course-private-media.ts"
+  );
   const context = (aclMode) => ({
     getClient: () => ({
       withConfig: () => ({
@@ -217,13 +222,11 @@ test("Studio blocks private publication while its dataset remains public", async
     }),
   });
   const document = { _type: "course", visibility: "private", privateCoverFile: privateFile };
-  assert.match(
-    await validatePrivateCourseMedia(document, context("public")),
-    /dataset como privado/
-  );
-  assert.equal(await validatePrivateCourseMedia(document, context("private")), true);
+  assert.equal(await validatePrivateCourseMedia(document, context("public")), true);
+  assert.match(await warnPrivateCourseMedia(document, context("public")), /dataset público/);
+  assert.equal(await warnPrivateCourseMedia(document, context("private")), true);
   assert.equal(
-    await validatePrivateCourseMedia({ ...document, visibility: "public" }, context("public")),
+    await warnPrivateCourseMedia({ ...document, visibility: "public" }, context("public")),
     true
   );
 });
