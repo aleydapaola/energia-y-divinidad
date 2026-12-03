@@ -23,6 +23,13 @@ const listSchema = z.object({
     zip: z.string().optional(),
     country: z.string().min(1),
   }),
+  stats: z
+    .object({
+      member_count: z.number().int().min(0).optional(),
+      unsubscribe_count: z.number().int().min(0).optional(),
+      cleaned_count: z.number().int().min(0).optional(),
+    })
+    .optional(),
 });
 
 export async function readNewsletterList(config = newsletterGiftConfiguration()) {
@@ -30,7 +37,7 @@ export async function readNewsletterList(config = newsletterGiftConfiguration())
     throw Error("Newsletter unavailable");
   }
   const r = await fetch(
-    `${config.listUrl}?fields=id,name,contact,campaign_defaults,subscribe_url_long`,
+    `${config.listUrl}?fields=id,name,contact,campaign_defaults,subscribe_url_long,stats.member_count,stats.unsubscribe_count,stats.cleaned_count`,
     {
       headers: { Authorization: `Basic ${Buffer.from(`eyd:${config.apiKey}`).toString("base64")}` },
       cache: "no-store",

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { evaluateMailchimpQuota, type MailchimpQuotaSummary } from "@/lib/mailchimp-quota";
 import { readNewsletterList } from "@/lib/newsletter-gift";
 import { newsletterGiftConfiguration, validNewsletterCallback } from "@/lib/newsletter-gift-config";
 import { prisma } from "@/lib/prisma";
@@ -33,10 +34,16 @@ export async function GET() {
     audienceVerified: false,
     webhookVerified: false,
   };
+  let audienceQuota: MailchimpQuotaSummary | null = null;
   const response = () => {
     const ready = Object.values(checks).every(Boolean);
     return NextResponse.json(
-      { ready, environment: config.production ? "production" : "preview", checks },
+      {
+        ready,
+        environment: config.production ? "production" : "preview",
+        checks,
+        audienceQuota,
+      },
       {
         status: ready ? 200 : 503,
         headers: { "Cache-Control": "private, no-store" },
@@ -47,7 +54,8 @@ export async function GET() {
     return response();
   }
   try {
-    await readNewsletterList(config);
+    const { list } = await readNewsletterList(config);
+    audienceQuota = evaluateMailchimpQuota(list.stats);
     checks.audienceVerified = true;
     if (!checks.callbackValid) {
       return response();

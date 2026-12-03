@@ -10,13 +10,15 @@ import {
   CreditCard,
   Ticket,
   CalendarDays,
-} from "lucide-react"
-import Link from "next/link"
+} from "lucide-react";
+import Link from "next/link";
 
-import { getDashboardSummary } from "@/lib/admin-stats"
+import { getDashboardSummary } from "@/lib/admin-stats";
+import { readMailchimpQuotaSafe } from "@/lib/mailchimp-quota";
 
 export default async function AdminDashboardPage() {
-  const { sales, alerts, bookings, users, events, upcomingSessions } = await getDashboardSummary()
+  const [{ sales, alerts, bookings, users, events, upcomingSessions }, mailchimpQuota] =
+    await Promise.all([getDashboardSummary(), readMailchimpQuotaSafe()]);
 
   const formatDateTime = (date: Date) => {
     return new Date(date).toLocaleDateString("es-CO", {
@@ -25,25 +27,28 @@ export default async function AdminDashboardPage() {
       month: "short",
       hour: "2-digit",
       minute: "2-digit",
-    })
-  }
+    });
+  };
 
   const formatCurrency = (amount: number, currency: "COP" | "USD") => {
     if (currency === "USD") {
-      return `$${amount.toFixed(2)} USD`
+      return `$${amount.toFixed(2)} USD`;
     }
-    return `$${amount.toLocaleString("es-CO")} COP`
-  }
+    return `$${amount.toLocaleString("es-CO")} COP`;
+  };
 
-  const hasAlerts = alerts.failedPayments > 0 || alerts.recentCancellations > 0 || alerts.pendingBookings > 0
+  const mailchimpAlert = mailchimpQuota && mailchimpQuota.level !== "ok";
+  const hasAlerts =
+    alerts.failedPayments > 0 ||
+    alerts.recentCancellations > 0 ||
+    alerts.pendingBookings > 0 ||
+    Boolean(mailchimpAlert);
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="font-gazeta text-3xl text-[#654177]">Dashboard</h1>
-        <p className="text-gray-600 font-dm-sans mt-1">
-          Bienvenida al panel de administración
-        </p>
+        <p className="text-gray-600 font-dm-sans mt-1">Bienvenida al panel de administración</p>
       </div>
 
       {/* Alerts Panel */}
@@ -54,6 +59,25 @@ export default async function AdminDashboardPage() {
             <h3 className="font-medium text-amber-800 font-dm-sans">Alertas</h3>
           </div>
           <ul className="space-y-1 text-sm text-amber-700 font-dm-sans">
+            {mailchimpAlert && mailchimpQuota && (
+              <li className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    mailchimpQuota.level === "warning" ? "bg-amber-500" : "bg-red-600"
+                  }`}
+                />
+                <span>
+                  Mailchimp Free:{" "}
+                  <strong>
+                    {mailchimpQuota.totalContacts} / {mailchimpQuota.limit}
+                  </strong>{" "}
+                  contactos ({mailchimpQuota.remaining} libres).{" "}
+                  <Link href="/admin/communications" className="underline font-medium">
+                    Revisar en Comunicaciones
+                  </Link>
+                </span>
+              </li>
+            )}
             {alerts.failedPayments > 0 && (
               <li className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-red-500 rounded-full" />
@@ -98,9 +122,7 @@ export default async function AdminDashboardPage() {
                 + {formatCurrency(sales.today.USD, "USD")}
               </p>
             )}
-            <p className="mt-1 text-xs text-gray-400 font-dm-sans">
-              {sales.today.count} orden(es)
-            </p>
+            <p className="mt-1 text-xs text-gray-400 font-dm-sans">{sales.today.count} orden(es)</p>
           </div>
 
           {/* Ventas 7 días COP */}
@@ -121,9 +143,7 @@ export default async function AdminDashboardPage() {
                 + {formatCurrency(sales.week.USD, "USD")}
               </p>
             )}
-            <p className="mt-1 text-xs text-gray-400 font-dm-sans">
-              {sales.week.count} orden(es)
-            </p>
+            <p className="mt-1 text-xs text-gray-400 font-dm-sans">{sales.week.count} orden(es)</p>
           </div>
 
           {/* Suscripciones Activas */}
@@ -133,9 +153,7 @@ export default async function AdminDashboardPage() {
                 <CreditCard className="w-6 h-6 text-purple-600" />
               </div>
               <div>
-                <p className="text-2xl font-semibold text-[#654177]">
-                  {users.activeSubscriptions}
-                </p>
+                <p className="text-2xl font-semibold text-[#654177]">{users.activeSubscriptions}</p>
                 <p className="text-sm text-gray-500 font-dm-sans">Membresías activas</p>
               </div>
             </div>
@@ -207,7 +225,9 @@ export default async function AdminDashboardPage() {
                 <CheckCircle className="w-6 h-6 text-emerald-600" />
               </div>
               <div>
-                <p className="text-2xl font-semibold text-[#654177]">{bookings.completedThisMonth}</p>
+                <p className="text-2xl font-semibold text-[#654177]">
+                  {bookings.completedThisMonth}
+                </p>
                 <p className="text-sm text-gray-500 font-dm-sans">Completadas (mes)</p>
               </div>
             </div>
@@ -237,7 +257,9 @@ export default async function AdminDashboardPage() {
                 <CalendarDays className="w-6 h-6 text-rose-600" />
               </div>
               <div>
-                <p className="text-2xl font-semibold text-[#654177]">{events.eventOrdersThisMonth}</p>
+                <p className="text-2xl font-semibold text-[#654177]">
+                  {events.eventOrdersThisMonth}
+                </p>
                 <p className="text-sm text-gray-500 font-dm-sans">Entradas este mes</p>
               </div>
             </div>
@@ -268,7 +290,9 @@ export default async function AdminDashboardPage() {
                 <TrendingUp className="w-6 h-6 text-violet-600" />
               </div>
               <div>
-                <p className="text-2xl font-semibold text-[#654177]">{events.upcomingEvents.length}</p>
+                <p className="text-2xl font-semibold text-[#654177]">
+                  {events.upcomingEvents.length}
+                </p>
                 <p className="text-sm text-gray-500 font-dm-sans">Eventos con ventas</p>
               </div>
             </div>
@@ -324,9 +348,7 @@ export default async function AdminDashboardPage() {
                   <p className="font-medium text-[#654177] font-dm-sans">
                     {session.userName || session.userEmail}
                   </p>
-                  <p className="text-sm text-gray-500 font-dm-sans">
-                    {session.resourceName}
-                  </p>
+                  <p className="text-sm text-gray-500 font-dm-sans">{session.resourceName}</p>
                 </div>
                 <div className="text-right">
                   <p className="text-sm font-medium text-[#654177] font-dm-sans">
@@ -355,5 +377,5 @@ export default async function AdminDashboardPage() {
         )}
       </div>
     </div>
-  )
+  );
 }

@@ -1504,3 +1504,19 @@ Siguiente tarea exacta F0.2.3/F2.1: incorporar creación con IDs protegidos desd
   - Verificar el despliegue Preview de `fix/studio-private-course-warnings` (móvil `375 px` y escritorio) y comprobar en `/studio` de Preview que editar y publicar un curso privado existente o nuevo con YouTube/Sanity muestra aviso amarillo y permite publicar.
   - Esperar aprobación explícita de Xavier antes de fusionar/publicar a `main` y Production.
   - Paso 2 (optimización gratuita de Sanity): mover el único vídeo activo de 405,9 MB a YouTube oculto, comprimir los 3 PDFs gigantes (814 MB → ~25 MB) y revisar/limpiar los 6,42 GB huérfanos en Sanity.
+
+
+## 2026-12-03 · Salvaguardas de plan gratuito (Mailchimp 250 + Vercel Image Optimization)
+
+- **Publicación previa confirmada:** commit `e8f454df75a728199ba3991578d157572331d70a` (avisos no bloqueantes de Studio para cursos privados) publicado en `main` y `preview`, despliegue Production `dpl_FQL9Sni4wEgqJQzkVJFKYaYPFCRG` verificado **`● Ready`** (`https://www.energiaydivinidad.com` y `/studio` HTTP 200).
+- **Nueva rama de Preview:** `feat/free-tier-safeguards` sobre `e8f454df75a728199ba3991578d157572331d70a` (sin tocar `main` ni Production).
+- **Cambios aplicados:**
+  1. **Monitor y alerta automática de Mailchimp Free (250 contactos):**
+     - `lib/newsletter-list.ts`: solicita `stats.member_count`, `stats.unsubscribe_count` y `stats.cleaned_count` en la lectura de audiencia existente (opcional en esquema para compatibilidad total).
+     - `lib/mailchimp-quota.ts`: evalúa el consumo sobre 250 contactos (`subscribed + unsubscribed`) con umbrales `warning` (200), `critical` (240) y `exceeded` (250).
+     - `components/newsletter/MailchimpQuotaBanner.tsx` integrado en `app/admin/communications/page.tsx` (barra de progreso y desglose mobile-first), alerta automática en el bloque de Alertas de `app/admin/page.tsx` al llegar a 200+ contactos, y campo `audienceQuota` (solo enteros/nivel, sin PII) en `app/api/admin/newsletter/health/route.ts`.
+  2. **Protección de cuota de imágenes en Vercel Hobby:**
+     - `next.config.ts`: `images.unoptimized = true` para servir imágenes directamente desde Sanity CDN (ya optimizadas en WebP/AVIF y tamaño por `urlFor`) y assets estáticos, evitando el límite de 5.000 transformaciones/mes de Vercel Hobby.
+  3. **Tests:** añadido `tests/mailchimp-quota.test.mjs`.
+- **Verificación local:** `npm run test:preview` **446/446 PASS**, `npm run typecheck` **PASS (0 errores)**, ESLint dirigido **0 errores**.
+- **Siguiente paso:** verificar despliegue Preview de `feat/free-tier-safeguards` (móvil `375 px` y escritorio) y esperar aprobación explícita antes de llevar a `main`/Production.

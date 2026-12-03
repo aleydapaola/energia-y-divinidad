@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   images: {
+    // Serve images directly from Sanity CDN (already WebP/resized) and static assets
+    // so Vercel Hobby's 5,000 monthly image transformations cap cannot break images.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
