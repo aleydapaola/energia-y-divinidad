@@ -3,19 +3,31 @@
 import { Sparkles, Heart, Users, LogIn, Crown, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { PricingSection } from "@/components/membership/pricing-section";
+import {
+  createLatestAttemptTracker,
+  loadMembershipTiers,
+  resolveMembershipPlansTimeoutMs,
+} from "@/lib/membership-plans-loader";
 
 import type { MembershipTier } from "@/types/membership";
+
+const PLANS_TIMEOUT_MS = resolveMembershipPlansTimeoutMs(
+  process.env.NEXT_PUBLIC_MEMBERSHIP_PLANS_TIMEOUT_MS
+);
 
 export default function MembresiaPage() {
   const { data: session, status } = useSession();
   const [tiers, setTiers] = useState<MembershipTier[]>([]);
-  const [plansState, setPlansState] = useState<"loading" | "ready" | "error">("loading");
+  const [plansState, setPlansState] = useState<"loading" | "ready" | "error" | "timeout">(
+    "loading"
+  );
   const [plansAttempt, setPlansAttempt] = useState(0);
+  const attemptTrackerRef = useRef(createLatestAttemptTracker());
 
   // Verificar si el usuario viene a cambiar de plan (desde configuración)
   const [currentSubscription, setCurrentSubscription] = useState<{
@@ -54,33 +66,34 @@ export default function MembresiaPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const tracker = attemptTrackerRef.current;
+    const attemptId = tracker.next();
 
     async function fetchTiers() {
-      try {
-        const response = await fetch("/api/sanity/membership-tiers", {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          throw new Error("No se pudieron cargar los planes");
-        }
-        const data: MembershipTier[] = await response.json();
-        if (!Array.isArray(data)) {
-          throw new Error("Respuesta de planes inválida");
-        }
-        if (!controller.signal.aborted) {
-          setTiers(data);
-          setPlansState("ready");
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setPlansState("error");
-        }
+      const result = await loadMembershipTiers({
+        signal: controller.signal,
+        timeoutMs: PLANS_TIMEOUT_MS,
+      });
+
+      if (controller.signal.aborted || !tracker.isCurrent(attemptId)) {
+        return;
+      }
+
+      if (result.status === "ready") {
+        setTiers(result.tiers);
+        setPlansState("ready");
+      } else if (result.status === "timeout") {
+        setPlansState("timeout");
+      } else if (result.status === "error") {
+        setPlansState("error");
       }
     }
 
     void fetchTiers();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      tracker.invalidate();
+    };
   }, [plansAttempt]);
 
   return (
@@ -218,16 +231,20 @@ export default function MembresiaPage() {
               Planes de membresía
             </h2>
             {plansState === "loading" && (
-              <p role="status" className="py-8 text-center text-[#654177]">
+              <p role="status" aria-live="polite" className="py-8 text-center text-[#654177]">
                 Cargando planes…
               </p>
             )}
-            {plansState === "error" && (
+            {(plansState === "error" || plansState === "timeout") && (
               <div className="py-8 text-center text-[#654177]">
-                <p role="alert">No pudimos cargar los planes en este momento.</p>
+                <p role="alert">
+                  {plansState === "timeout"
+                    ? "La carga de los planes está tardando más de lo esperado."
+                    : "No pudimos cargar los planes en este momento."}
+                </p>
                 <button
                   type="button"
-                  className="mt-3 min-h-11 rounded-lg bg-[#4944a4] px-5 text-white"
+                  className="mt-3 min-h-11 rounded-lg bg-[#4944a4] px-5 text-white hover:bg-[#3d3a8a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4944a4]"
                   onClick={() => {
                     setPlansState("loading");
                     setPlansAttempt((attempt) => attempt + 1);
