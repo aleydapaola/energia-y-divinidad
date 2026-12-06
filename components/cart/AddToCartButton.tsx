@@ -42,8 +42,7 @@ export function AddToCartButton({
   const inCart = isInCart(course._id);
   const courseSlug = getCourseSlug(course.slug);
   const coursePlayerHref = getCoursePlayerHref(course.slug);
-  const isFreeCourse =
-    course.isFree === true || ((course.price || 0) === 0 && (course.priceUSD || 0) === 0);
+  const isFreeCourse = course.isFree === true;
 
   // Verificar si el usuario ya posee el curso
   useEffect(() => {
@@ -92,6 +91,7 @@ export function AddToCartButton({
       slug: courseSlug,
       price: course.price,
       priceUSD: course.priceUSD,
+      isFree: isFreeCourse,
       installments: course.installments ?? null,
       coverImage: course.coverImage,
     };

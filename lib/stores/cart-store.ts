@@ -12,6 +12,7 @@ export interface CartItem {
   slug: string;
   price: number; // COP price
   priceUSD: number; // USD price
+  isFree?: boolean;
   installments?: SanityInstallmentsConfig | null;
   coverImage?: {
     asset: { _ref: string };
@@ -151,6 +152,16 @@ export const useCartStore = create<CartState>()(
   )
 );
 
+export function isCartCourseFree(item: CartItem): boolean {
+  // Previously saved free courses have both projected prices set to zero.
+  return item.isFree ?? (item.price === 0 && item.priceUSD === 0);
+}
+
+export function hasCartCoursePrice(item: CartItem, currency: "COP" | "USD"): boolean {
+  const price = currency === "COP" ? item.price : item.priceUSD;
+  return isCartCourseFree(item) || (Number.isFinite(price) && price > 0);
+}
+
 // Helper hook to get cart summary
 export function useCartSummary() {
   const items = useCartStore((state) => state.items);
@@ -159,6 +170,7 @@ export function useCartSummary() {
   const getSubtotal = useCartStore((state) => state.getSubtotal);
   const getDiscountAmount = useCartStore((state) => state.getDiscountAmount);
   const getTotal = useCartStore((state) => state.getTotal);
+  const hasUnavailablePrice = items.some((item) => !hasCartCoursePrice(item, currency));
 
   return {
     itemCount: items.length,
@@ -168,7 +180,8 @@ export function useCartSummary() {
     discount,
     currency,
     isEmpty: items.length === 0,
-    isFree: getTotal() === 0 && items.length > 0,
+    hasUnavailablePrice,
+    isFree: !hasUnavailablePrice && getTotal() === 0 && items.length > 0,
   };
 }
 
@@ -178,6 +191,7 @@ export function formatPrice(amount: number, currency: "COP" | "USD"): string {
     return new Intl.NumberFormat("es-CO", {
       style: "currency",
       currency: "COP",
+      currencyDisplay: "code",
       maximumFractionDigits: 0,
     }).format(amount);
   }
@@ -185,6 +199,7 @@ export function formatPrice(amount: number, currency: "COP" | "USD"): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
+    currencyDisplay: "code",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount);

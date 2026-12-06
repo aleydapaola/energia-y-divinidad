@@ -57,18 +57,26 @@ export function AcademiaPageClient({ courses }: AcademiaPageClientProps) {
     <div>
       {/* Currency Toggle */}
       <div className="flex justify-end mb-6">
-        <div className="inline-flex bg-white rounded-lg p-1 shadow-sm">
+        <div
+          role="group"
+          aria-label="Seleccionar moneda"
+          className="inline-flex bg-white rounded-lg p-1 shadow-sm"
+        >
           <button
+            type="button"
+            aria-pressed={currency === "COP"}
             onClick={() => setCurrency("COP")}
-            className={`px-4 py-2 rounded-md font-dm-sans text-sm font-medium transition-colors ${
+            className={`min-h-[44px] min-w-[44px] px-4 py-2 rounded-md font-dm-sans text-sm font-medium transition-colors ${
               currency === "COP" ? "bg-[#4944a4] text-white" : "text-gray-600 hover:text-[#4944a4]"
             }`}
           >
             COP
           </button>
           <button
+            type="button"
+            aria-pressed={currency === "USD"}
             onClick={() => setCurrency("USD")}
-            className={`px-4 py-2 rounded-md font-dm-sans text-sm font-medium transition-colors ${
+            className={`min-h-[44px] min-w-[44px] px-4 py-2 rounded-md font-dm-sans text-sm font-medium transition-colors ${
               currency === "USD" ? "bg-[#4944a4] text-white" : "text-gray-600 hover:text-[#4944a4]"
             }`}
           >

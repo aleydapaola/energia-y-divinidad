@@ -185,7 +185,7 @@ test("cart displays validation failures without applying an invalid discount", a
 
 test("checkout uses the validated cart currency for item price, discount, total and payment button", () => {
   const { renderToStaticMarkup } = require("react-dom/server");
-  const { formatPrice } = load("lib/stores/cart-store.ts", {});
+  const { formatPrice, hasCartCoursePrice } = load("lib/stores/cart-store.ts", {});
   for (const [currency, method, discountAmount, total] of [
     ["COP", null, 13000, 117000],
     ["USD", null, 4, 36],
@@ -218,9 +218,11 @@ test("checkout uses the validated cart currency for item price, discount, total 
           currency,
           isEmpty: false,
           isFree: total === 0,
+          hasUnavailablePrice: false,
           discount: { code: "QA-DISCOUNT" },
         }),
         formatPrice,
+        hasCartCoursePrice,
       },
     });
     const tree = AcademiaCheckoutClient();

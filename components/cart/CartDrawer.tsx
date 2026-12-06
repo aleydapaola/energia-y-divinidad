@@ -7,7 +7,12 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Fragment, useEffect, useRef } from "react";
 
-import { useCartStore, useCartSummary, formatPrice } from "@/lib/stores/cart-store";
+import {
+  useCartStore,
+  useCartSummary,
+  formatPrice,
+  hasCartCoursePrice,
+} from "@/lib/stores/cart-store";
 import { urlFor } from "@/sanity/lib/image";
 
 export function CartDrawer() {
@@ -16,7 +21,14 @@ export function CartDrawer() {
   const isOpen = useCartStore((state) => state.isOpen);
   const closeCart = useCartStore((state) => state.closeCart);
   const removeItem = useCartStore((state) => state.removeItem);
-  const { subtotal, discountAmount, total, currency, isEmpty, discount } = useCartSummary();
+  const { subtotal, discountAmount, total, currency, isEmpty, discount, hasUnavailablePrice } =
+    useCartSummary();
+  let totalLabel = total === 0 ? "Gratis" : formatPrice(total, currency);
+  let checkoutLabel = total === 0 ? "Obtener Gratis" : "Ir al Checkout";
+  if (hasUnavailablePrice) {
+    totalLabel = "No disponible";
+    checkoutLabel = "Ver opciones de pago";
+  }
 
   // Ref para evitar verificaciones repetidas en la misma apertura
   const hasCheckedRef = useRef(false);
@@ -156,10 +168,12 @@ export function CartDrawer() {
                                   </button>
                                 </div>
                                 <p className="mt-1 text-[#4944a4] font-dm-sans font-semibold">
-                                  {formatPrice(
-                                    currency === "COP" ? item.price : item.priceUSD,
-                                    currency
-                                  )}
+                                  {hasCartCoursePrice(item, currency)
+                                    ? formatPrice(
+                                        currency === "COP" ? item.price : item.priceUSD,
+                                        currency
+                                      )
+                                    : `Precio no disponible en ${currency}`}
                                 </p>
                               </div>
                             </li>
@@ -172,7 +186,7 @@ export function CartDrawer() {
                     {!isEmpty && (
                       <div className="border-t border-gray-200 px-4 py-6">
                         {/* Discount */}
-                        {discount && (
+                        {discount && !hasUnavailablePrice && (
                           <div className="flex justify-between text-sm text-green-600 mb-2">
                             <span>Descuento ({discount.code})</span>
                             <span>-{formatPrice(discountAmount, currency)}</span>
@@ -180,7 +194,7 @@ export function CartDrawer() {
                         )}
 
                         {/* Subtotal */}
-                        {discount && (
+                        {discount && !hasUnavailablePrice && (
                           <div className="flex justify-between text-sm text-gray-500 mb-2">
                             <span>Subtotal</span>
                             <span>{formatPrice(subtotal, currency)}</span>
@@ -190,9 +204,7 @@ export function CartDrawer() {
                         {/* Total */}
                         <div className="flex justify-between text-lg font-semibold text-gray-900 mb-6">
                           <span>Total</span>
-                          <span className="text-[#4944a4]">
-                            {total === 0 ? "Gratis" : formatPrice(total, currency)}
-                          </span>
+                          <span className="text-[#4944a4]">{totalLabel}</span>
                         </div>
 
                         {/* Checkout Button */}
@@ -201,7 +213,7 @@ export function CartDrawer() {
                           onClick={closeCart}
                           className="w-full block text-center bg-[#4944a4] hover:bg-[#3d3a8a] text-white font-dm-sans font-semibold py-3 px-4 rounded-lg transition-colors"
                         >
-                          {total === 0 ? "Obtener Gratis" : "Ir al Checkout"}
+                          {checkoutLabel}
                         </Link>
 
                         {/* Continue Shopping */}

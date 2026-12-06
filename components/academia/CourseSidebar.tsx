@@ -40,7 +40,13 @@ export function CourseSidebar({
   const coursePlayerHref = getCoursePlayerHref(course.slug);
   const isPrivate = course.visibility === "private";
   const price = currency === "COP" ? course.price : course.priceUSD;
-  const isFree = course.isFree === true || (price || 0) === 0;
+  const compareAtPrice = currency === "COP" ? course.compareAtPrice : course.compareAtPriceUSD;
+  const isFree = course.isFree === true;
+  const hasPrice = Number.isFinite(price) && price > 0;
+  let priceLabel = hasPrice ? formatPrice(price, currency) : `Precio no disponible en ${currency}`;
+  if (isFree) {
+    priceLabel = "Gratis";
+  }
 
   return (
     <div className="bg-white rounded-xl shadow-lg p-6 sticky top-24">
@@ -63,12 +69,18 @@ export function CourseSidebar({
           </div>
         ) : !isPrivate ? (
           <div className="space-y-1">
-            <p className="font-gazeta text-3xl text-[#4944a4]">
-              {isFree ? "Gratis" : formatPrice(price, currency)}
-            </p>
-            <p className="text-sm text-gray-500 font-dm-sans">
-              {isFree ? "Añádelo a tu cuenta por 0 COP" : "Acceso de por vida al comprar"}
-            </p>
+            <p className="font-gazeta text-3xl text-[#4944a4]">{priceLabel}</p>
+            {!isFree && hasPrice && compareAtPrice !== undefined && compareAtPrice > price && (
+              <del className="block text-sm text-gray-500 font-dm-sans">
+                <span className="sr-only">Precio anterior: </span>
+                {formatPrice(compareAtPrice, currency)}
+              </del>
+            )}
+            {(isFree || hasPrice) && (
+              <p className="text-sm text-gray-500 font-dm-sans">
+                {isFree ? "Añádelo a tu cuenta gratis" : "Acceso de por vida al comprar"}
+              </p>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 text-gray-500 font-dm-sans">
@@ -87,13 +99,15 @@ export function CourseSidebar({
           <Play className="h-5 w-5" />
           Acceder al Curso
         </Link>
-      ) : !isPrivate ? (
-        <AddToCartButton course={course} variant="primary" className="w-full" />
-      ) : (
+      ) : isPrivate ? (
         <div className="w-full flex items-center justify-center gap-2 bg-gray-100 text-gray-500 font-dm-sans font-semibold py-3 px-6 rounded-lg cursor-not-allowed">
           <Lock className="h-5 w-5" />
           Acceso por invitación
         </div>
+      ) : (
+        (isFree || hasPrice) && (
+          <AddToCartButton course={course} variant="primary" className="w-full" />
+        )
       )}
 
       {/* Membership upsell */}

@@ -47,7 +47,13 @@ const difficultyColors = {
 export function CourseCard({ course, currency = "COP", showAddToCart = true }: CourseCardProps) {
   const price = currency === "COP" ? course.price : course.priceUSD;
   const compareAtPrice = currency === "COP" ? course.compareAtPrice : course.compareAtPriceUSD;
-  const hasDiscount = compareAtPrice && compareAtPrice > price;
+  const isFree = course.isFree === true;
+  const hasPrice = Number.isFinite(price) && price > 0;
+  let priceLabel = hasPrice ? formatPrice(price, currency) : `Precio no disponible en ${currency}`;
+  if (isFree) {
+    priceLabel = "Gratis";
+  }
+  const hasDiscount = !isFree && hasPrice && compareAtPrice !== undefined && compareAtPrice > price;
   const courseHref = getCourseHref(course.slug);
 
   const discountPercentage = hasDiscount
@@ -60,7 +66,9 @@ export function CourseCard({ course, currency = "COP", showAddToCart = true }: C
       <Link href={courseHref} className="relative block aspect-video overflow-hidden">
         {course.coverImage ? (
           <Image
-            src={course.coverImage.privateUrl || urlFor(course.coverImage).width(640).height(360).url()}
+            src={
+              course.coverImage.privateUrl || urlFor(course.coverImage).width(640).height(360).url()
+            }
             alt={course.coverImage.alt || course.title}
             fill
             sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
@@ -130,19 +138,18 @@ export function CourseCard({ course, currency = "COP", showAddToCart = true }: C
         {/* Price and CTA */}
         <div className="mt-auto pt-4 border-t border-gray-100">
           <div className="flex items-center justify-between mb-3">
-            <div className="flex items-baseline gap-2">
-              <span className="font-gazeta text-xl text-[#4944a4]">
-                {formatPrice(price, currency)}
-              </span>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="font-gazeta text-xl text-[#4944a4]">{priceLabel}</span>
               {hasDiscount && (
-                <span className="text-gray-400 text-sm line-through font-dm-sans">
+                <del className="text-gray-500 text-sm font-dm-sans">
+                  <span className="sr-only">Precio anterior: </span>
                   {formatPrice(compareAtPrice, currency)}
-                </span>
+                </del>
               )}
             </div>
           </div>
 
-          {showAddToCart && (
+          {showAddToCart && (isFree || hasPrice) && (
             <AddToCartButton course={course} variant="primary" className="w-full" />
           )}
         </div>

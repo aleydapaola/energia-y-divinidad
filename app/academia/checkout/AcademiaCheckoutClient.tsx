@@ -26,7 +26,12 @@ import {
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
 import { purchaseMethods } from "@/lib/purchase-methods";
-import { useCartStore, useCartSummary, formatPrice } from "@/lib/stores/cart-store";
+import {
+  useCartStore,
+  useCartSummary,
+  formatPrice,
+  hasCartCoursePrice,
+} from "@/lib/stores/cart-store";
 import { urlFor } from "@/sanity/lib/image";
 
 import type { PaymentMethodType } from "@/lib/membership-access";
@@ -53,7 +58,8 @@ export function AcademiaCheckoutClient({
   const items = useCartStore((state) => state.items);
   const removeItem = useCartStore((state) => state.removeItem);
   const clearCart = useCartStore((state) => state.clearCart);
-  const { discountAmount, discount, currency, isEmpty, isFree } = useCartSummary();
+  const { discountAmount, discount, currency, isEmpty, isFree, hasUnavailablePrice } =
+    useCartSummary();
 
   // Payment selection state (inline, no modal)
   const [selectedRegion, setSelectedRegion] = useState<PaymentRegion | null>(null);
@@ -134,6 +140,10 @@ export function AcademiaCheckoutClient({
   };
 
   const handleCheckout = async () => {
+    if (hasUnavailablePrice) {
+      return;
+    }
+
     // Check auth
     if (!session?.user?.id) {
       signIn(undefined, { callbackUrl: "/academia/checkout" });
@@ -252,8 +262,13 @@ export function AcademiaCheckoutClient({
     ? activeInstallment.installmentAmount
     : displayPrice - discountAmount;
   let payButtonLabel = `Pagar ${formatPrice(payableNow, displayCurrency)}`;
-  if (isFree) {
+  let totalLabel = formatPrice(payableNow, displayCurrency);
+  if (hasUnavailablePrice) {
+    payButtonLabel = `Precio no disponible en ${currency}`;
+    totalLabel = "No disponible";
+  } else if (isFree) {
     payButtonLabel = "Obtener Gratis";
+    totalLabel = "Gratis";
   } else if (activeInstallment) {
     payButtonLabel = `Pagar 1.ª cuota (${formatPrice(payableNow, displayCurrency)})`;
   }
@@ -334,7 +349,9 @@ export function AcademiaCheckoutClient({
                           {item.title}
                         </h3>
                         <p className="text-[#4944a4] font-dm-sans font-semibold text-sm mt-1">
-                          {formatPrice(currency === "COP" ? item.price : item.priceUSD, currency)}
+                          {hasCartCoursePrice(item, currency)
+                            ? formatPrice(currency === "COP" ? item.price : item.priceUSD, currency)
+                            : `Precio no disponible en ${currency}`}
                         </p>
                       </div>
 
@@ -366,9 +383,13 @@ export function AcademiaCheckoutClient({
                 <div className="space-y-3 font-dm-sans">
                   <div className="flex justify-between text-gray-600">
                     <span>Subtotal</span>
-                    <span>{formatPrice(displayPrice, displayCurrency)}</span>
+                    <span>
+                      {hasUnavailablePrice
+                        ? "No disponible"
+                        : formatPrice(displayPrice, displayCurrency)}
+                    </span>
                   </div>
-                  {discount && discountAmount > 0 && (
+                  {!hasUnavailablePrice && discount && discountAmount > 0 && (
                     <div className="flex justify-between text-green-600">
                       <span>Descuento ({discount.code})</span>
                       <span>-{formatPrice(discountAmount, displayCurrency)}</span>
@@ -377,11 +398,9 @@ export function AcademiaCheckoutClient({
                   <hr className="border-gray-200" />
                   <div className="flex justify-between text-lg font-semibold">
                     <span>{activeInstallment ? "1.ª cuota hoy" : "Total"}</span>
-                    <span className="text-[#4944a4]">
-                      {isFree ? "Gratis" : formatPrice(payableNow, displayCurrency)}
-                    </span>
+                    <span className="text-[#4944a4]">{totalLabel}</span>
                   </div>
-                  {activeInstallment && (
+                  {activeInstallment && !hasUnavailablePrice && (
                     <p className="text-xs text-gray-500 text-right">
                       Total en {activeInstallment.count} cuotas:{" "}
                       {formatPrice(activeInstallment.totalAmount, displayCurrency)}
@@ -436,7 +455,9 @@ export function AcademiaCheckoutClient({
                             <span className="text-2xl">🇨🇴</span>
                             <span className="font-dm-sans font-medium text-gray-900">Colombia</span>
                             <span className="font-dm-sans text-sm text-gray-500">
-                              {formatPrice(pricesCOP, "COP")}
+                              {items.every((item) => hasCartCoursePrice(item, "COP"))
+                                ? formatPrice(pricesCOP, "COP")
+                                : "Precio no disponible en COP"}
                             </span>
                           </div>
                         </button>
@@ -456,7 +477,9 @@ export function AcademiaCheckoutClient({
                               Internacional
                             </span>
                             <span className="font-dm-sans text-sm text-gray-500">
-                              {formatPrice(pricesUSD, "USD")}
+                              {items.every((item) => hasCartCoursePrice(item, "USD"))
+                                ? formatPrice(pricesUSD, "USD")
+                                : "Precio no disponible en USD"}
                             </span>
                           </div>
                         </button>
@@ -536,9 +559,13 @@ export function AcademiaCheckoutClient({
                       <span>
                         Subtotal ({items.length} {items.length === 1 ? "curso" : "cursos"})
                       </span>
-                      <span>{formatPrice(displayPrice, displayCurrency)}</span>
+                      <span>
+                        {hasUnavailablePrice
+                          ? "No disponible"
+                          : formatPrice(displayPrice, displayCurrency)}
+                      </span>
                     </div>
-                    {discount && discountAmount > 0 && (
+                    {!hasUnavailablePrice && discount && discountAmount > 0 && (
                       <div className="flex justify-between text-green-600">
                         <span>Descuento ({discount.code})</span>
                         <span>-{formatPrice(discountAmount, displayCurrency)}</span>
@@ -547,11 +574,9 @@ export function AcademiaCheckoutClient({
                     <hr className="border-gray-200" />
                     <div className="flex justify-between font-semibold text-base">
                       <span>{activeInstallment ? "1.ª cuota hoy" : "Total"}</span>
-                      <span className="text-[#4944a4]">
-                        {isFree ? "Gratis" : formatPrice(payableNow, displayCurrency)}
-                      </span>
+                      <span className="text-[#4944a4]">{totalLabel}</span>
                     </div>
-                    {activeInstallment && (
+                    {activeInstallment && !hasUnavailablePrice && (
                       <p className="text-xs text-gray-500 text-right">
                         Total en {activeInstallment.count} cuotas:{" "}
                         {formatPrice(activeInstallment.totalAmount, displayCurrency)}
@@ -574,9 +599,9 @@ export function AcademiaCheckoutClient({
                 <button
                   type="button"
                   onClick={handleCheckout}
-                  disabled={(!isFree && !selectedMethod) || isProcessing}
+                  disabled={hasUnavailablePrice || (!isFree && !selectedMethod) || isProcessing}
                   className={`w-full py-4 rounded-xl font-dm-sans font-semibold text-lg transition-colors ${
-                    (isFree || selectedMethod) && !isProcessing
+                    !hasUnavailablePrice && (isFree || selectedMethod) && !isProcessing
                       ? "bg-[#4944a4] text-white hover:bg-[#3d3a8a]"
                       : "bg-gray-200 text-gray-500 cursor-not-allowed"
                   }`}
