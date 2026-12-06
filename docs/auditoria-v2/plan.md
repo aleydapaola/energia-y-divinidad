@@ -17,7 +17,7 @@ Objetivo: que la persona identifique qué contrata, cuánto paga y cómo empieza
 - [x] **B1.1** Registrar rama, SHA y Git, conservar la copia 75edba4c y comparar GitHub con 06023a38.
 - [x] **B1.2** Verificar equipo, proyecto, alias, ID y commit de Preview y Production. Registrar diferencias por ruta cuando existan.
 - [ ] **B1.3** Contrastar UX-02, UX-06, QA-01, plan de fichas y AUTONOMY_STATUS con el candidato. Archivar fecha y versión y reutilizar evidencia del mismo recorrido.
-- [ ] **B2.1** Worktree limpio desde Preview. Ejecutar local:check antes de arrancar servicios. Usar solo integraciones autorizadas de prueba.
+- [x] **B2.1** Worktree limpio desde Preview. Ejecutar local:check antes de arrancar servicios. Usar solo integraciones autorizadas de prueba.
 - [ ] **B2.2** Ejemplos de bono, programa, audio, descarga, curso público y privado, dos planes, vacío, error y demora. Citas inventadas y marcadas solo en entorno aislado.
 - [ ] **B2.3** Línea base por ruta a 375 × 667 y luego 1280 × 800. Registrar versión, entorno, navegador, pasos y captura sin datos personales. Si el defecto está corregido, documentar y cerrar.
 
@@ -43,12 +43,12 @@ Implementar primero una oferta tras confirmar C1 y C2. Adjuntar revisión editor
 
 ## A · Academia
 
-- [ ] **A1.1** Ficha directa y desde catálogo en COP y USD. Registrar precio y resumen tras recarga y vuelta al listado.
+- [x] **A1.1** Ficha directa y desde catálogo en COP y USD. Registrar precio y resumen tras recarga y vuelta al listado.
 - [x] **A1.2** Revisar formatPrice, CourseCard, CourseSidebar y CourseDetailClient. Contrastar el estado de moneda y separar errores de importes.
 - [x] **A1.3** Código de moneda en el bloque y nombre accesible, con formato regional, sin duplicados y también en el tachado.
-- [ ] **A2.1** Entrada directa sin selección en COP. Referencia 5.200.000 COP.
-- [ ] **A2.2** Seleccionar USD y pasar de ficha a carrito de prueba conservando el precio USD del catálogo.
-- [ ] **A2.3** Gratis explícito y curso de pago sin precio en la moneda. Evitar oferta confusa o intento inválido.
+- [x] **A2.1** Entrada directa sin selección en COP. Referencia 5.200.000 COP.
+- [x] **A2.2** Seleccionar USD y pasar de ficha a carrito de prueba conservando el precio USD del catálogo.
+- [x] **A2.3** Gratis explícito y curso de pago sin precio en la moneda. Evitar oferta confusa o intento inválido.
 - [ ] **A2.4** Visitante sin permiso, oculto y alumno de prueba. Preservar privacidad y acceso adquirido.
 - [ ] **A3.1** Determinar si es autónomo, en directo o mixto. Confirmar fechas y zona horaria o inicio, dedicación y acceso, según corresponda.
 - [ ] **A3.2** Revisar teclado y lector a ambas dimensiones. Adjuntar course-catalog-agreements y course-private-catalog.
