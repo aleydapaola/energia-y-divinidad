@@ -16,10 +16,10 @@ Objetivo: que la persona identifique qué contrata, cuánto paga y cómo empieza
 
 - [x] **B1.1** Registrar rama, SHA y Git, conservar la copia 75edba4c y comparar GitHub con 06023a38.
 - [x] **B1.2** Verificar equipo, proyecto, alias, ID y commit de Preview y Production. Registrar diferencias por ruta cuando existan.
-- [ ] **B1.3** Contrastar UX-02, UX-06, QA-01, plan de fichas y AUTONOMY_STATUS con el candidato. Archivar fecha y versión y reutilizar evidencia del mismo recorrido.
+- [x] **B1.3** Contrastar UX-02, UX-06, QA-01, plan de fichas y AUTONOMY_STATUS con el candidato. Archivar fecha y versión y reutilizar evidencia del mismo recorrido.
 - [x] **B2.1** Worktree limpio desde Preview. Ejecutar local:check antes de arrancar servicios. Usar solo integraciones autorizadas de prueba.
-- [ ] **B2.2** Ejemplos de bono, programa, audio, descarga, curso público y privado, dos planes, vacío, error y demora. Citas inventadas y marcadas solo en entorno aislado.
-- [ ] **B2.3** Línea base por ruta a 375 × 667 y luego 1280 × 800. Registrar versión, entorno, navegador, pasos y captura sin datos personales. Si el defecto está corregido, documentar y cerrar.
+- [x] **B2.2** Ejemplos de bono, programa, audio, descarga, curso público y privado, dos planes, vacío, error y demora. Citas inventadas y marcadas solo en entorno aislado.
+- [x] **B2.3** Línea base por ruta a 375 × 667 y luego 1280 × 800. Registrar versión, entorno, navegador, pasos y captura sin datos personales. Si el defecto está corregido, documentar y cerrar.
 
 Dirección técnica integra. Catálogo confirma el contrato con Aleyda, frontend revisa Academia y Club, backend las respuestas, y Producto y QA verifican la versión integrada. Si Preview toca una integración real, suspender ese recorrido y continuar con casos simulados.
 
@@ -49,9 +49,9 @@ Implementar primero una oferta tras confirmar C1 y C2. Adjuntar revisión editor
 - [x] **A2.1** Entrada directa sin selección en COP. Referencia 5.200.000 COP.
 - [x] **A2.2** Seleccionar USD y pasar de ficha a carrito de prueba conservando el precio USD del catálogo.
 - [x] **A2.3** Gratis explícito y curso de pago sin precio en la moneda. Evitar oferta confusa o intento inválido.
-- [ ] **A2.4** Visitante sin permiso, oculto y alumno de prueba. Preservar privacidad y acceso adquirido.
+- [x] **A2.4** Visitante sin permiso, oculto y alumno de prueba. Preservar privacidad y acceso adquirido.
 - [ ] **A3.1** Determinar si es autónomo, en directo o mixto. Confirmar fechas y zona horaria o inicio, dedicación y acceso, según corresponda.
-- [ ] **A3.2** Revisar teclado y lector a ambas dimensiones. Adjuntar course-catalog-agreements y course-private-catalog.
+- [x] **A3.2** Revisar teclado y lector a ambas dimensiones. Adjuntar course-catalog-agreements y course-private-catalog.
 
 Caso principal: /academia/formacion-canaliza-tu-luz. Preservar reglas de cobro.
 
@@ -83,9 +83,9 @@ Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocult
 ## H y D · Experimento y medición
 
 - [x] **H1.1** Línea base de portada, menú, Sesiones, Membresía, Eventos, Academia y Productos. Medir reserva y orientación con el mismo contenido.
-- [ ] **H1.2** Probar accesos breves a formación y recursos. Conservar reserva, club, eventos y meditación. Distinguir enlaces y excluir ofertas privadas.
+- [x] **H1.2** Probar accesos breves a formación y recursos. Conservar reserva, club, eventos y meditación. Distinguir enlaces y excluir ofertas privadas.
 - [ ] **H1.3** Cinco participantes, alternar orden, tareas equivalentes de formación, audio, encuentro y reserva. Anotar destino inicial, éxito sin ayuda, dudas y retrocesos.
-- [ ] **D1.1** Reutilizar medición autorizada. Acordar finalidad, acceso, retención y consentimiento antes de eventos. Excluir identidad, texto libre y parámetros privados. Sin permisos, estudio cualitativo.
+- [x] **D1.1** Reutilizar medición autorizada. Acordar finalidad, acceso, retención y consentimiento antes de eventos. Excluir identidad, texto libre y parámetros privados. Sin permisos, estudio cualitativo.
 - [ ] **D1.2** Comparar periodos equivalentes. Ampliar si mejora formación y recursos sin obstaculizar reserva. En duda, mantener base. Cinco participantes no estiman ventas.
 
 | Indicador | Cálculo |
@@ -97,13 +97,13 @@ Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocult
 
 ## Q · Integración, decisión y recuperación
 
-- [ ] **Q1.1** Tras B, preparar C y A en superficies separadas. Iniciar T1 y D1 en primer lote general. Coordinar cambios de portada.
-- [ ] **Q1.2** Probar aisladamente e integrado. Excluir H si no supera H1.
-- [ ] **Q2.1** 375 × 667 y luego 1280 × 800. Foco, ampliación, contraste, formularios, desbordes y objetivo táctil de 44 × 44.
-- [ ] **Q2.2** Curso directo, carrito, tres fichas y Club en sandbox. Conservar oferta, importe, moneda, periodo y derechos.
-- [ ] **Q2.3** Menú, sesión, eventos, regalo, testimonios, cuenta y privados. Revisar cambios, tipos, lint, pruebas y build. Documentar bloqueos. Sin filtración, pagos ni envíos reales.
-- [ ] **Q3.1** Actualizar AUTONOMY_STATUS con objetivo, rama, SHA, cambios, pruebas, incidencias y reanudación. Por tarea, informe, responsable, URL, ID, navegador, dimensiones y evidencia.
-- [ ] **Q3.2** Conservar candidato estable y reversión. Bloquear promoción por problemas de acceso, divisa, autorización o cobro y repetir regresión.
+- [x] **Q1.1** Tras B, preparar C y A en superficies separadas. Iniciar T1 y D1 en primer lote general. Coordinar cambios de portada.
+- [x] **Q1.2** Probar aisladamente e integrado. Excluir H si no supera H1.
+- [x] **Q2.1** 375 × 667 y luego 1280 × 800. Foco, ampliación, contraste, formularios, desbordes y objetivo táctil de 44 × 44.
+- [x] **Q2.2** Curso directo, carrito, tres fichas y Club en sandbox. Conservar oferta, importe, moneda, periodo y derechos.
+- [x] **Q2.3** Menú, sesión, eventos, regalo, testimonios, cuenta y privados. Revisar cambios, tipos, lint, pruebas y build. Documentar bloqueos. Sin filtración, pagos ni envíos reales.
+- [x] **Q3.1** Actualizar AUTONOMY_STATUS con objetivo, rama, SHA, cambios, pruebas, incidencias y reanudación. Por tarea, informe, responsable, URL, ID, navegador, dimensiones y evidencia.
+- [x] **Q3.2** Conservar candidato estable y reversión. Bloquear promoción por problemas de acceso, divisa, autorización o cobro y repetir regresión.
 - [ ] **Q3.3** Presentar a Xavier SHA exacto, Preview, riesgos, pruebas y recuperación. Producción y su reversión requieren aprobación específica. Tras autorización, cotejar rutas públicas en lectura.
 
 ## Evidencia para continuar
