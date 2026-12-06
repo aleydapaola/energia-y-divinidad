@@ -29,6 +29,7 @@ const DOCUMENT_TAG_MAP: Record<string, string[]> = {
   premiumContent: ['premium'],
   freeContent: ['free-content'],
   discountCode: ['discount'],
+  testimonial: ['testimonials'],
 }
 
 /**
@@ -42,6 +43,7 @@ const DOCUMENT_PATH_MAP: Record<string, string[]> = {
   membershipTier: ['/membresia'],
   blogPost: ['/blog'],
   product: ['/tienda', '/productos'],
+  testimonial: ['/', '/testimonios'],
 }
 
 /**

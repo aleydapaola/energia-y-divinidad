@@ -27,7 +27,7 @@ Dirección técnica integra. Catálogo confirma el contrato con Aleyda, frontend
 
 - [x] **C1.1** Tabla por oferta con modalidad, duración, inicio, canal, materiales, cuenta y política, indicando certeza.
 - [ ] **C1.2** Validar con Aleyda las tres ofertas y versionar los textos. Revisar la categoría de devolución antes de cambiar condiciones.
-- [ ] **C2.1** Revisar esquema, consulta pública y lib/digital-products/catalog.ts para distinguir modalidad comercial y adjunto.
+- [x] **C2.1** Revisar esquema, consulta pública y lib/digital-products/catalog.ts para distinguir modalidad comercial y adjunto.
 - [ ] **C2.2** Si falta un dato, proponer un campo opcional controlado, proyección y valor por defecto. No inferir por título, archivo o ID.
 - [ ] **C2.3** Mantener formato técnico de archivos puros. Omitir etiqueta dudosa en servicios incompletos sin migración masiva ni pérdida de fichas antiguas.
 - [ ] **C3.1** Función pura de modalidad, inicio y acceso a materiales. Reutilizar importes y conservar derechos y entrega.
@@ -72,10 +72,10 @@ Ejemplos 22/239 y 33/357 USD dan 25 y 39 USD de ahorro. Datos configurables, sin
 - [ ] **T1.1** Inventario por ID en Sanity y estáticos con experiencia, ubicación, atribución, vigencia y responsable. Permisos en registro restringido.
 - [ ] **T1.2** Confirmados, pendientes y retirados. Aleyda decide sobre pendientes y ausencia de citas. No inferir permisos.
 - [ ] **T1.3** Coherencia de servicio y país en portada y listado. Omitir localización si no está autorizada.
-- [ ] **T2.1** Revisar app/page y lib/sanity/queries/testimonials. Localizar FALLBACK_TESTIMONIALS, respetar vacío y proponer salida neutral ante error.
-- [ ] **T2.2** Revisar etiqueta testimonials, caché y listado. La última retirada debe reflejarse tras invalidación sin afectar otros bloques.
-- [ ] **T2.3** Señal agregada de error y vacío si falta. Excluir identidad, citas y autorizaciones.
-- [ ] **T3.1** Casos 0, 1, 2 y 4 entradas elegibles. Hasta tres en portada y sin citas de relleno.
+- [x] **T2.1** Revisar app/page y lib/sanity/queries/testimonials. Localizar FALLBACK_TESTIMONIALS, respetar vacío y proponer salida neutral ante error.
+- [x] **T2.2** Revisar etiqueta testimonials, caché y listado. La última retirada debe reflejarse tras invalidación sin afectar otros bloques.
+- [x] **T2.3** Señal agregada de error y vacío si falta. Excluir identidad, citas y autorizaciones.
+- [x] **T3.1** Casos 0, 1, 2 y 4 entradas elegibles. Hasta tres en portada y sin citas de relleno.
 - [ ] **T3.2** Publicar y retirar última entrada sintética en Preview. Validar portada y listado tras invalidación, error y demora.
 
 Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocultar el bloque del candidato hasta corregirlo.
@@ -113,5 +113,6 @@ Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocult
 - **F-04 y F-05.** Portada puede conservar citas estáticas si Sanity devuelve vacío o falla. Verificar despliegue y autorizaciones sin cambiar citas reales.
 - **F-02.** Ya existe una comparación de sesión y membresía. Medir la línea base antes de cambiar la portada.
 - Tras la primera entrega, continuar C2–C4 con datos confirmados, M, T y H con D. Ejecutar Q por lote y reutilizar evidencia válida de la misma versión.
+- **Requisito de cierre del plan (Xavier, 06/12/2026):** al finalizar el plan completo de Auditoría v2, elaborar un resumen consolidado de todas las mejoras entregadas y verificadas.
 
 Ver [registro de la primera entrega](primera-entrega.md) para evidencia, estados parciales y decisiones.
