@@ -61,9 +61,9 @@ Caso principal: /academia/formacion-canaliza-tu-luz. Preservar reglas de cobro.
 - [ ] **M1.2** En pricing-section y pricing-card, resumir ambos niveles antes de descripciones. Mostrar diferencia, precio, periodo, divisa, prueba y renovación con el selector existente.
 - [ ] **M1.3** Comparar doce mensualidades con anual en unidades exactas. Acordar presentación del ahorro y ocultarlo cuando no proceda.
 - [ ] **M1.4** Comparar en móvil sin pasar por beneficios largos. Nombres de botones accesibles y retorno autenticado simulado conservando nivel, periodo y moneda.
-- [ ] **M2.1** Simular espera en app/membresia/page.tsx. Empezar con 10 s configurables y ajustar por latencia.
-- [ ] **M2.2** Cancelar al vencer y ofrecer reintento. Distinguir desmontaje, limpiar temporizador y descartar respuestas anteriores.
-- [ ] **M2.3** Éxito, vacío, 500/503, JSON inesperado, respuesta tardía y reintento exitoso. Solo gobierna el intento actual. Anuncio accesible y reintento con teclado.
+- [x] **M2.1** Simular espera en app/membresia/page.tsx. Empezar con 10 s configurables y ajustar por latencia.
+- [x] **M2.2** Cancelar al vencer y ofrecer reintento. Distinguir desmontaje, limpiar temporizador y descartar respuestas anteriores.
+- [x] **M2.3** Éxito, vacío, 500/503, JSON inesperado, respuesta tardía y reintento exitoso. Solo gobierna el intento actual. Anuncio accesible y reintento con teclado.
 
 Ejemplos 22/239 y 33/357 USD dan 25 y 39 USD de ahorro. Datos configurables, sin altas reales. Adjuntar membership-flow y membership-billing.
 
@@ -82,7 +82,7 @@ Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocult
 
 ## H y D · Experimento y medición
 
-- [ ] **H1.1** Línea base de portada, menú, Sesiones, Membresía, Eventos, Academia y Productos. Medir reserva y orientación con el mismo contenido.
+- [x] **H1.1** Línea base de portada, menú, Sesiones, Membresía, Eventos, Academia y Productos. Medir reserva y orientación con el mismo contenido.
 - [ ] **H1.2** Probar accesos breves a formación y recursos. Conservar reserva, club, eventos y meditación. Distinguir enlaces y excluir ofertas privadas.
 - [ ] **H1.3** Cinco participantes, alternar orden, tareas equivalentes de formación, audio, encuentro y reserva. Anotar destino inicial, éxito sin ayuda, dudas y retrocesos.
 - [ ] **D1.1** Reutilizar medición autorizada. Acordar finalidad, acceso, retención y consentimiento antes de eventos. Excluir identidad, texto libre y parámetros privados. Sin permisos, estudio cualitativo.
