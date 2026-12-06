@@ -246,6 +246,35 @@ export default async function HomePage({
                 </Link>
               </div>
             </div>
+            <div
+              className="mt-4 grid gap-4 sm:grid-cols-2"
+              aria-label="Accesos rápidos a formación y recursos"
+            >
+              <div className="rounded-2xl border border-[#8A4BAF]/15 bg-white/85 p-4 sm:p-5">
+                <h3 className="font-gazeta text-lg text-[#654177]">Formación y cursos</h3>
+                <p className="mt-1.5 text-sm text-gray-700">
+                  Cursos y formaciones abiertas de la Academia para profundizar a tu ritmo.
+                </p>
+                <Link
+                  href="/academia"
+                  className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[#4944a4] underline"
+                >
+                  Explorar la Academia
+                </Link>
+              </div>
+              <div className="rounded-2xl border border-[#8A4BAF]/15 bg-white/85 p-4 sm:p-5">
+                <h3 className="font-gazeta text-lg text-[#654177]">Recursos y programas</h3>
+                <p className="mt-1.5 text-sm text-gray-700">
+                  Programas, guías, audios y herramientas prácticas para tu proceso personal.
+                </p>
+                <Link
+                  href="/productos"
+                  className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[#4944a4] underline"
+                >
+                  Explorar productos y recursos
+                </Link>
+              </div>
+            </div>
             <p className="mt-4 text-center text-sm text-[#654177]">
               ¿Tienes dudas?{" "}
               <a
