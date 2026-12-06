@@ -246,7 +246,7 @@ export function DigitalProductCheckout({
       <p>
         {driveDelivery
           ? "Después de verificar el pago, el servidor concede permiso de lector solo al correo verificado de tu cuenta. El nombre del producto en Mis compras abrirá la carpeta cuando Drive confirme el acceso. Si falla la entrega, puedes reintentarla sin volver a pagar."
-          : "Después de verificar el pago encontrarás los archivos y las instrucciones en Mis compras."}
+          : "Después de verificar el pago encontrarás los archivos y las instrucciones en Mis compras."}{" "}
         Recibirás un correo con el acceso a tu cuenta.
       </p>
       <PurchasePolicy kind="product" />

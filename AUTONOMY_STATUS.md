@@ -1,3 +1,12 @@
+# Auditoría v2 · Lote técnico sin dependencias editoriales en Preview (M1.2–M1.4 + T1.3 + C3.3 espacio + H1.3/T1.1) · 06/12/2026
+
+- **Cambios técnicos sin esperar a Aleyda (rama `feat/auditoria-v2-lote-no-editorial` sobre `origin/preview` `59671fb1`; `origin/main` y Production intactos en `11f6d687`):**
+  - **M1.2–M1.4 (Club del Despertar Espiritual):** `lib/membership-pricing.ts` con cálculo exacto de ahorro en unidades monetarias mínimas (`22/239 USD` → `25 USD` / aprox. `9%`; `33/357 USD` → `39 USD` / aprox. `10%`; oculta el reclamo si faltan datos o el ahorro es `<= 0`). En `components/membership/pricing-section.tsx` y `pricing-card.tsx`, añadido resumen comparativo compacto en 2 columnas antes de las listas largas de beneficios (permite comparar ambos planes en móvil `375 px` sin desplazarse por el primer plan), ocultación del badge «Ahorra» si ningún plan ahorra, botones accesibles `44 px` que identifican cada plan y tests de retorno autenticado (`tests/membership-pricing-ui.test.mjs`).
+  - **T1.3 (Testimonios coherentes y accesibles):** extraído componente compartido `components/testimonials/TestimonialCard.tsx` usado en `app/page.tsx` y `app/testimonios/page.tsx` (`<blockquote>`, `aria-hidden` en adornos y bandera, omisión limpia de ubicación ausente).
+  - **C3.3 (corrección técnica de espaciado):** añadido el espacio faltante entre frases unidas en `app/productos/[slug]/DigitalProductCheckout.tsx`.
+  - **H1.3 y T1.1 documentales:** creados [docs/auditoria-v2/protocolo-h1-d1.md](docs/auditoria-v2/protocolo-h1-d1.md) (protocolo cualitativo de 5 participantes con alternancia A/B y 4 tareas equivalentes) y [docs/auditoria-v2/t1-inventario-testimonios.md](docs/auditoria-v2/t1-inventario-testimonios.md) (inventario técnico por ID sin PII).
+  - **Hallazgo errata «Escencia»:** localizada en el primer beneficio del plan *Divinidad* en Sanity Studio (`Todo lo que Incluye Escencia`), no en el código fuente; requiere corrección directa en Sanity Studio de Producción por quien gestione el CMS.
+
 # Auditoría v2 · Integración en Preview (T2–T3 + M2 + línea base H1.1/D1.1) · 06/12/2026
 
 - **Production verificado (aprobado por Xavier) — Entrega 1 (Academia A1/A2):**

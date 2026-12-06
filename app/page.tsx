@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/Header";
 import MeditationCard from "@/components/meditaciones/MeditationCard";
 import { MeditationSignup } from "@/components/newsletter/MeditationSignup";
 import { HomeProducts } from "@/components/products/HomeProducts";
+import { TestimonialCard } from "@/components/testimonials/TestimonialCard";
 import { auth } from "@/lib/auth";
 import { HOME_PRODUCTS_QUERY, type CatalogProduct } from "@/lib/digital-products/catalog";
 import { homeEmptyPreviewQa, homePreviewQaRequest } from "@/lib/digital-products/home-preview-qa";
@@ -404,54 +405,16 @@ export default async function HomePage({
 
                 {/* Testimonials Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                  {testimonials.map((t, index) => {
-                    const isBlue = t.accentColor === "blue";
-                    const isLastOdd =
-                      testimonials.length % 3 !== 0 && index === testimonials.length - 1;
-                    return (
-                      <div
-                        key={t._id}
-                        className={`bg-gradient-to-b ${isBlue ? "from-[#eef1fa]/50 border-[#2D4CC7]/5" : "from-[#f8f0f5]/50 border-[#8A4BAF]/5"} to-white rounded-2xl p-6 sm:p-8 shadow-lg border hover:shadow-2xl hover:-translate-y-2 transition-all duration-300 ${isLastOdd ? "md:col-span-2 lg:col-span-1" : ""}`}
-                      >
-                        <div className="mb-4">
-                          <svg
-                            className={`w-8 h-8 ${isBlue ? "text-[#2D4CC7]/30" : "text-[#8A4BAF]/30"}`}
-                            width="32"
-                            height="32"
-                            fill="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
-                          </svg>
-                        </div>
-                        <p className="font-dm-sans text-[#4A4A4A] text-base leading-relaxed mb-6 italic">
-                          &ldquo;{t.quote}&rdquo;
-                        </p>
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-10 h-10 ${isBlue ? "bg-gradient-to-br from-[#2D4CC7] to-[#4944a4]" : "bg-gradient-to-br from-[#8A4BAF] to-[#654177]"} rounded-full flex items-center justify-center text-white font-dm-sans font-semibold text-sm`}
-                          >
-                            {t.initials}
-                          </div>
-                          <div>
-                            <p
-                              className={`font-dm-sans ${isBlue ? "text-[#2D4CC7]" : "text-[#8A4BAF]"} font-semibold text-sm`}
-                            >
-                              {t.authorName}
-                              {t.countryEmoji && (
-                                <span className="text-xl ml-1">{t.countryEmoji}</span>
-                              )}
-                            </p>
-                            <p
-                              className={`font-dm-sans ${isBlue ? "text-[#4a5a7a]" : "text-[#674c6a]"} text-xs`}
-                            >
-                              {t.role}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {testimonials.map((t, index) => (
+                    <TestimonialCard
+                      key={t._id}
+                      testimonial={t}
+                      elevateOnHover
+                      spanLastOdd={
+                        testimonials.length % 3 !== 0 && index === testimonials.length - 1
+                      }
+                    />
+                  ))}
                 </div>
 
                 {/* Link a página de testimonios */}

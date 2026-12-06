@@ -58,9 +58,9 @@ Caso principal: /academia/formacion-canaliza-tu-luz. Preservar reglas de cobro.
 ## M · Comparar planes y recuperar la carga
 
 - [ ] **M1.1** Validar nombre, frecuencia, prueba, primer cargo y renovación. Corregir «Escencia» y aclarar cadencia al confirmarla.
-- [ ] **M1.2** En pricing-section y pricing-card, resumir ambos niveles antes de descripciones. Mostrar diferencia, precio, periodo, divisa, prueba y renovación con el selector existente.
-- [ ] **M1.3** Comparar doce mensualidades con anual en unidades exactas. Acordar presentación del ahorro y ocultarlo cuando no proceda.
-- [ ] **M1.4** Comparar en móvil sin pasar por beneficios largos. Nombres de botones accesibles y retorno autenticado simulado conservando nivel, periodo y moneda.
+- [x] **M1.2** En pricing-section y pricing-card, resumir ambos niveles antes de descripciones. Mostrar diferencia, precio, periodo, divisa, prueba y renovación con el selector existente.
+- [x] **M1.3** Comparar doce mensualidades con anual en unidades exactas. Acordar presentación del ahorro y ocultarlo cuando no proceda.
+- [x] **M1.4** Comparar en móvil sin pasar por beneficios largos. Nombres de botones accesibles y retorno autenticado simulado conservando nivel, periodo y moneda.
 - [x] **M2.1** Simular espera en app/membresia/page.tsx. Empezar con 10 s configurables y ajustar por latencia.
 - [x] **M2.2** Cancelar al vencer y ofrecer reintento. Distinguir desmontaje, limpiar temporizador y descartar respuestas anteriores.
 - [x] **M2.3** Éxito, vacío, 500/503, JSON inesperado, respuesta tardía y reintento exitoso. Solo gobierna el intento actual. Anuncio accesible y reintento con teclado.
@@ -71,7 +71,7 @@ Ejemplos 22/239 y 33/357 USD dan 25 y 39 USD de ahorro. Datos configurables, sin
 
 - [ ] **T1.1** Inventario por ID en Sanity y estáticos con experiencia, ubicación, atribución, vigencia y responsable. Permisos en registro restringido.
 - [ ] **T1.2** Confirmados, pendientes y retirados. Aleyda decide sobre pendientes y ausencia de citas. No inferir permisos.
-- [ ] **T1.3** Coherencia de servicio y país en portada y listado. Omitir localización si no está autorizada.
+- [x] **T1.3** Coherencia de servicio y país en portada y listado. Omitir localización si no está autorizada.
 - [x] **T2.1** Revisar app/page y lib/sanity/queries/testimonials. Localizar FALLBACK_TESTIMONIALS, respetar vacío y proponer salida neutral ante error.
 - [x] **T2.2** Revisar etiqueta testimonials, caché y listado. La última retirada debe reflejarse tras invalidación sin afectar otros bloques.
 - [x] **T2.3** Señal agregada de error y vacío si falta. Excluir identidad, citas y autorizaciones.

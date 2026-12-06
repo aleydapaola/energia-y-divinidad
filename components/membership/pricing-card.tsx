@@ -4,6 +4,13 @@ import { Check, Crown, ArrowUp, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { membershipPresentationHref } from "@/lib/catalog-presentation";
+import {
+  calculateAnnualSavings,
+  formatMembershipAmount,
+  formatSavingsLabel,
+  getTierPrice,
+  hasValidTierPrice,
+} from "@/lib/membership-pricing";
 
 import type { MembershipTier } from "@/types/membership";
 
@@ -26,7 +33,9 @@ export function PricingCard({
   isCurrentPlan,
   currentTierOrder,
 }: PricingCardProps) {
-  const presentationHref = tier.hasPresentation ? membershipPresentationHref(tier.slug?.current) : undefined;
+  const presentationHref = tier.hasPresentation
+    ? membershipPresentationHref(tier.slug?.current)
+    : undefined;
 
   // Determinar si es upgrade o downgrade (solo si el usuario tiene membresía)
   const userHasMembership = currentTierOrder !== undefined;
@@ -34,52 +43,21 @@ export function PricingCard({
   const isDowngrade =
     userHasMembership && !isCurrentPlan && (tier.tierLevel || 0) < currentTierOrder;
 
-  const price =
-    billingInterval === "monthly"
-      ? currency === "COP"
-        ? tier.pricing.monthlyPrice
-        : currency === "EUR"
-          ? tier.pricing.monthlyPriceEUR
-          : tier.pricing.monthlyPriceUSD
-      : currency === "COP"
-        ? tier.pricing.yearlyPrice
-        : currency === "EUR"
-          ? tier.pricing.yearlyPriceEUR
-          : tier.pricing.yearlyPriceUSD;
-
-  const canSelect =
-    typeof price === "number" && Number.isFinite(price) && Math.round(price * 100) > 0;
-
-  const discount = billingInterval === "yearly" ? tier.pricing.yearlyDiscount : null;
-
-  const formatPrice = (amount: number | undefined) => {
-    if (amount === undefined) {
-      return "No disponible";
-    }
-
-    if (currency === "COP") {
-      return new Intl.NumberFormat("es-CO", {
-        style: "currency",
-        currency: "COP",
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0,
-      }).format(amount);
-    }
-
-    return new Intl.NumberFormat(currency === "EUR" ? "es-ES" : "en-US", {
-      style: "currency",
-      currency,
-    }).format(amount);
-  };
+  const price = getTierPrice(tier, currency, billingInterval);
+  const canSelect = hasValidTierPrice(price);
+  const annualSavings =
+    billingInterval === "yearly" ? calculateAnnualSavings(tier, currency) : null;
 
   const isPopularTier = isPopular || tier.popularityBadge === "popular";
-
-  // Color del borde: usa el color del tier para diferenciarlo
   const borderColor = tier.color || "#654177";
+  const ctaLabel = tier.ctaButtonText || "Comenzar Ahora";
+  const ctaMentionsTier = ctaLabel.toLowerCase().includes(tier.name.toLowerCase());
+  const cardId = `plan-${tier.slug?.current || tier._id}`;
 
   return (
     <div
-      className={`relative rounded-xl p-6 sm:p-8 transition-all flex flex-col ${
+      id={cardId}
+      className={`scroll-mt-24 relative rounded-xl p-6 sm:p-8 transition-all flex flex-col ${
         isPopularTier
           ? "bg-gradient-to-b from-[#f8f0f5] to-white shadow-2xl border-[3px] ring-1 ring-[#5C4D9B]/20"
           : "bg-white shadow-lg border-2"
@@ -120,20 +98,21 @@ export function PricingCard({
 
       {/* Price */}
       <div className="mb-6">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-3xl sm:text-4xl font-bold text-[#654177] font-dm-sans">
-            {canSelect ? formatPrice(price) : "No disponible"}
+            {canSelect ? formatMembershipAmount(price, currency) : "No disponible"}
           </span>
           {canSelect && (
             <span className="text-[#654177] font-dm-sans">
-              {currency} / {billingInterval === "yearly" ? "año" : "mes"}
+              {currency === "COP" ? "" : `${currency} `}/{" "}
+              {billingInterval === "yearly" ? "año" : "mes"}
             </span>
           )}
         </div>
 
-        {canSelect && billingInterval === "yearly" && discount && (
-          <p className="text-sm text-green-600 font-dm-sans mt-1">
-            Ahorra {discount}% pagando anualmente
+        {canSelect && annualSavings && (
+          <p className="text-sm text-green-700 font-dm-sans font-medium mt-1">
+            {formatSavingsLabel(annualSavings, currency)}
           </p>
         )}
       </div>
@@ -153,8 +132,9 @@ export function PricingCard({
       ) : isUpgrade ? (
         <div className="mb-6">
           <button
+            type="button"
             onClick={() => onSelect(tier._id)}
-            className="w-full py-3 px-6 rounded-lg font-dm-sans font-semibold text-white transition-all bg-gradient-to-r from-[#8A4BAF] to-[#5C4D9B] hover:from-[#7a3d9f] hover:to-[#4c3d8b] flex items-center justify-center gap-2"
+            className="w-full min-h-11 py-3 px-6 rounded-lg font-dm-sans font-semibold text-white transition-all bg-gradient-to-r from-[#8A4BAF] to-[#5C4D9B] hover:from-[#7a3d9f] hover:to-[#4c3d8b] flex items-center justify-center gap-2"
           >
             <ArrowUp className="w-4 h-4" />
             Mejorar a {tier.name}
@@ -167,8 +147,9 @@ export function PricingCard({
       ) : isDowngrade ? (
         <div className="mb-6">
           <button
+            type="button"
             onClick={() => onSelect(tier._id)}
-            className="w-full py-3 px-6 rounded-lg font-dm-sans font-semibold text-[#654177] transition-all bg-gray-100 hover:bg-gray-200 border border-gray-300"
+            className="w-full min-h-11 py-3 px-6 rounded-lg font-dm-sans font-semibold text-[#654177] transition-all bg-gray-100 hover:bg-gray-200 border border-gray-300"
           >
             Cambiar a {tier.name}
           </button>
@@ -178,15 +159,20 @@ export function PricingCard({
         </div>
       ) : (
         <button
+          type="button"
           onClick={() => onSelect(tier._id)}
-          className="w-full py-3 px-6 rounded-lg font-dm-sans font-semibold text-white transition-all bg-[#4944a4] hover:bg-[#3d3a8a] mb-6"
+          className="w-full min-h-11 py-3 px-6 rounded-lg font-dm-sans font-semibold text-white transition-all bg-[#4944a4] hover:bg-[#3d3a8a] mb-6"
         >
-          {tier.ctaButtonText || "Comenzar Ahora"}
+          {ctaLabel}
+          {!ctaMentionsTier && <span className="sr-only"> — Plan {tier.name}</span>}
         </button>
       )}
 
       {presentationHref && (
-        <Link href={presentationHref} className="mb-4 inline-flex min-h-11 items-center self-start text-[#4944a4] underline">
+        <Link
+          href={presentationHref}
+          className="mb-4 inline-flex min-h-11 items-center self-start text-[#4944a4] underline"
+        >
           Ver detalles de {tier.name}
         </Link>
       )}
@@ -198,7 +184,7 @@ export function PricingCard({
           ?.filter((f) => f.included)
           .map((feature, index) => (
             <div key={index} className="flex items-start gap-2">
-              <Check className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" />
+              <Check className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="text-sm text-[#654177] font-dm-sans">{feature.feature}</p>
                 {feature.description && (

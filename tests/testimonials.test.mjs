@@ -157,11 +157,14 @@ test("TestimoniosPage renders neutral states on empty and error, and renders exa
   const Link = ({ href, children, ...props }) =>
     React.createElement("a", { href, ...props }, children);
 
+  const { TestimonialCard } = loadModule("components/testimonials/TestimonialCard.tsx", {});
+
   const renderPage = async (loader) => {
     const { default: TestimoniosPage } = loadModule("app/testimonios/page.tsx", {
       "next/link": { default: Link },
       "@/components/layout/Footer": { Footer: () => null },
       "@/components/layout/Header": { Header: () => null },
+      "@/components/testimonials/TestimonialCard": { TestimonialCard },
       "@/lib/auth": { auth: () => Promise.resolve(null) },
       "@/lib/sanity/queries/testimonials": { getPublishedTestimonials: loader },
       "@/lib/testimonials": {
@@ -182,9 +185,14 @@ test("TestimoniosPage renders neutral states on empty and error, and renders exa
   assert.ok(!errorHtml.includes("Alicia"));
 
   const readyHtml = await renderPage(() =>
-    Promise.resolve([makeSyntheticTestimonial(1), makeSyntheticTestimonial(2)])
+    Promise.resolve([
+      { ...makeSyntheticTestimonial(1), countryEmoji: "🇨🇴" },
+      makeSyntheticTestimonial(2),
+    ])
   );
   assert.ok(readyHtml.includes("PRUEBA — Testimonio sintético #1 — NO REAL."));
   assert.ok(readyHtml.includes("PRUEBA — Testimonio sintético #2 — NO REAL."));
+  assert.ok(readyHtml.includes("🇨🇴"));
+  assert.ok(readyHtml.includes("<blockquote"));
   assert.ok(!readyHtml.includes("Alicia"));
 });
