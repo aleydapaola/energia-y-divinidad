@@ -58,6 +58,63 @@ export default defineType({
       validation: (Rule) => Rule.required(),
     }),
     defineField({
+      name: 'offerModality',
+      title: 'Modalidad comercial y de entrega',
+      type: 'string',
+      description:
+        'Opcional. Define cómo se entrega realmente la oferta (programa anual, paquete de consultas, audio personalizado o archivos) sin deducirlo por título ni adjuntos.',
+      options: {
+        list: [
+          { title: 'Programa anual de acompañamiento (consultas individuales)', value: 'annual_accompaniment' },
+          { title: 'Paquete / bono de consultas individuales', value: 'session_package' },
+          { title: 'Audio personalizado de canalización', value: 'custom_audio' },
+          { title: 'Archivos descargables / recurso digital', value: 'downloadable_files' },
+          { title: 'Recurso en línea (solo consulta)', value: 'online_resource' },
+        ],
+      },
+    }),
+    defineField({
+      name: 'offerDetails',
+      title: 'Cómo funciona y primer paso tras la compra',
+      type: 'object',
+      description:
+        'Opcional. Personaliza qué incluye, cómo empieza y para qué sirve la cuenta web antes de comprar.',
+      fields: [
+        defineField({
+          name: 'deliverySummary',
+          title: 'Qué incluye y canal de entrega',
+          type: 'text',
+          rows: 2,
+          description: 'Ej: 25 consultas individuales + 3 trabajos complementarios. No incluye Google Drive.',
+        }),
+        defineField({
+          name: 'startInstructions',
+          title: 'Primer paso tras confirmar el pago',
+          type: 'text',
+          rows: 3,
+          description: 'Ej: Recibirás un correo de bienvenida para coordinar tu primer encuentro, o escribe al WhatsApp oficial.',
+        }),
+        defineField({
+          name: 'accountPurpose',
+          title: 'Para qué sirve la cuenta en la web',
+          type: 'text',
+          rows: 2,
+          description: 'Ej: Realizar la compra y consultar el registro del pedido.',
+        }),
+        defineField({
+          name: 'includesDriveAccess',
+          title: '¿Incluye carpeta privada en Google Drive?',
+          type: 'boolean',
+          initialValue: false,
+          hidden: ({ document }) =>
+            !['annual_accompaniment', 'session_package', 'custom_audio'].includes(
+              String(document?.offerModality || '')
+            ),
+          description: 'Déjalo desactivado para servicios o acompañamientos que no entregan archivos por Google Drive.',
+        }),
+      ],
+    }),
+    defineField({
       name: 'shortDescription',
       title: 'Descripción Corta',
       type: 'text',
@@ -173,9 +230,21 @@ export default defineType({
       of: [{ type: 'privateProductFile' }],
       hidden: ({ parent }) => !['digital', 'ebook', 'audio', 'course'].includes(parent?.productType),
       description: 'Añade uno o varios archivos, mezclando formatos si lo necesitas. No requiere módulos ni lecciones.',
-      validation: (Rule) => Rule.custom((files, context) =>
-        [1, 2].includes(Number(context.document?.digitalDeliveryVersion)) && (!Array.isArray(files) || files.length === 0)
-          ? 'Sube al menos un archivo para publicar el producto.' : true),
+      validation: (Rule) => Rule.custom((files, context) => {
+        const doc = context.document as {
+          digitalDeliveryVersion?: number;
+          offerModality?: string;
+          offerDetails?: { includesDriveAccess?: boolean };
+        } | undefined;
+        const isServiceWithoutDrive =
+          ['annual_accompaniment', 'session_package', 'custom_audio'].includes(String(doc?.offerModality || '')) &&
+          doc?.offerDetails?.includesDriveAccess !== true;
+        if (isServiceWithoutDrive) {
+          return true;
+        }
+        return [1, 2].includes(Number(doc?.digitalDeliveryVersion)) && (!Array.isArray(files) || files.length === 0)
+          ? 'Sube al menos un archivo para publicar el producto.' : true;
+      }),
     }),
     defineField({
       name: 'digitalFiles',

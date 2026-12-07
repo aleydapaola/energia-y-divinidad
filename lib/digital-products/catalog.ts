@@ -1,3 +1,8 @@
+import {
+  type ProductOfferDetails,
+  type ProductOfferModality,
+  resolveProductPresentation,
+} from "@/lib/digital-products/offer-presentation";
 import { pricingProjection } from "@/sanity/lib/projections";
 
 export interface CatalogProduct {
@@ -5,6 +10,8 @@ export interface CatalogProduct {
   title: string;
   slug?: { current?: string };
   productType?: string;
+  offerModality?: ProductOfferModality | string | null;
+  offerDetails?: ProductOfferDetails | null;
   digitalDeliveryVersion?: number;
   hasPrivateFiles?: boolean;
   shortDescription?: string;
@@ -20,7 +27,7 @@ export interface CatalogProduct {
 const catalogFilter = `_type == "product" && published == true && status == "active" && productType in ["digital","ebook","audio","course"]`;
 
 // Only public card metadata: never project file references or delivery URLs.
-export const productDeliveryProjection = `productType, digitalDeliveryVersion,
+export const productDeliveryProjection = `productType, offerModality, offerDetails{deliverySummary, startInstructions, accountPurpose, includesDriveAccess}, digitalDeliveryVersion,
   "hasPrivateFiles": count(coalesce(privateDigitalFiles, [])) > 0`;
 
 const catalogProjection = `{
@@ -55,49 +62,16 @@ export function productPrices(product: CatalogProduct): string[] {
 
 export function productDeliveryLabel(product: {
   isFree?: boolean;
+  offerModality?: ProductOfferModality | string | null;
+  offerDetails?: ProductOfferDetails | null;
   digitalDeliveryVersion?: number;
   hasPrivateFiles?: boolean;
+  productType?: string;
+  fileContentTypes?: string[];
 }): string | null {
-  if (product.isFree) {
-    return "Consulta gratuita en línea, sin descarga.";
-  }
-  if (product.digitalDeliveryVersion === 2 && product.hasPrivateFiles) {
-    return "Archivos descargables desde Mis compras tras confirmar el pago.";
-  }
-  return null;
+  return resolveProductPresentation(product).deliveryLabel;
 }
 
-export function productFormat(product: CatalogProduct): string {
-  const formats = (product.fileContentTypes || [])
-    .filter((type) => typeof type === "string")
-    .map((type) => {
-      if (type === "application/pdf") {
-        return "PDF";
-      }
-      if (type.startsWith("audio/")) {
-        return "Audio";
-      }
-      if (type.startsWith("video/")) {
-        return "Vídeo";
-      }
-      if (type.startsWith("image/")) {
-        return "Imagen";
-      }
-      if (["application/zip", "application/x-zip-compressed"].includes(type)) {
-        return "ZIP";
-      }
-      if (type === "application/epub+zip") {
-        return "eBook";
-      }
-      return null;
-    })
-    .filter(Boolean);
-  const fallback: Record<string, string> = {
-    ebook: "Guía o eBook",
-    audio: "Audio",
-    course: "Curso",
-  };
-  return (
-    [...new Set(formats)].join(" + ") || fallback[product.productType || ""] || "Contenido digital"
-  );
+export function productFormat(product: CatalogProduct): string | null {
+  return resolveProductPresentation(product).badge;
 }

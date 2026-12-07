@@ -15,7 +15,13 @@ export default function DigitalCartPage() {
         <h1 className="font-gazeta text-3xl text-[#654177]">Carrito de productos digitales ({items.length})</h1>
         <Link href="/productos" className="inline-block min-h-11 py-3 underline">Seguir comprando</Link>
         {items.length ? (
-          <DigitalProductCheckout products={items} removeItem={removeItem} driveDelivery={items.some((item) => item.driveDelivery)} />
+          <DigitalProductCheckout
+            products={items}
+            removeItem={removeItem}
+            driveDelivery={items.some((item) =>
+              item.deliveryKind ? item.deliveryKind === "drive" : item.driveDelivery
+            )}
+          />
         ) : <p>El carrito está vacío.</p>}
       </div>
     </main>

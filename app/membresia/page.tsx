@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { PricingSection } from "@/components/membership/pricing-section";
+import { MembershipTestimonialsSection } from "@/components/testimonials/MembershipTestimonialsSection";
 import {
   createLatestAttemptTracker,
   loadMembershipTiers,
@@ -355,6 +356,9 @@ export default function MembresiaPage() {
             </div>
           </div>
         </section>
+
+        {/* Testimonials linked to membership (auto-hidden when empty) */}
+        <MembershipTestimonialsSection />
 
         {/* CTA Section */}
         <section className="py-16 px-6 bg-gradient-to-b from-[#8A4BAF]/10 to-[#f8f0f5]">

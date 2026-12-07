@@ -7,11 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { loadMembership } from "./helpers/membership-loader.mjs";
 
+const offerPresentation = loadMembership("lib/digital-products/offer-presentation.ts");
 const catalog = loadMembership("lib/digital-products/catalog.ts", {
+  "@/lib/digital-products/offer-presentation": offerPresentation,
   "@/sanity/lib/projections": loadMembership("sanity/lib/projections.ts"),
 });
 const { HomeProducts } = loadMembership("components/products/HomeProducts.tsx", {
   "@/lib/digital-products/catalog": catalog,
+  "@/lib/digital-products/offer-presentation": offerPresentation,
   "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
   "next/image": { default: ({ sizes: _sizes, ...props }) => React.createElement("img", props) },
 });

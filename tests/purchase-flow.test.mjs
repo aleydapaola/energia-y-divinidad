@@ -767,12 +767,22 @@ test("digital product pages display the same nested or legacy CMS price that che
     };
     const fetch = async (query, params) =>
       (await evaluate(parse(query), { dataset: [doc], params })).get();
+    const offerPresentation = load("lib/digital-products/offer-presentation.ts");
     const deps = {
       "@/sanity/lib/client": { client: { fetch, withConfig: () => ({ fetch }) } },
       "@/sanity/lib/projections": load("sanity/lib/projections.ts"),
+      "@/lib/digital-products/offer-presentation": offerPresentation,
       "@/lib/digital-products/catalog": load("lib/digital-products/catalog.ts", {
+        "@/lib/digital-products/offer-presentation": offerPresentation,
         "@/sanity/lib/projections": load("sanity/lib/projections.ts"),
       }),
+      "@/components/testimonials/OfferTestimonialsSection": {
+        OfferTestimonialsSection: () => null,
+      },
+      "@/lib/sanity/queries/testimonials": { getTestimonialsForOffer: async () => [] },
+      "@/lib/testimonials": {
+        loadTestimonialsSafely: async () => ({ items: [], state: "empty" }),
+      },
       "next/navigation": {
         notFound() {
           throw new Error("Unexpected missing product");

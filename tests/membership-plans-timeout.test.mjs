@@ -181,6 +181,9 @@ test("M2.3: MembresiaPage renders accessible loading, timeout and error recovery
       "@/components/layout/Footer": { Footer: () => null },
       "@/components/layout/Header": { Header: () => null },
       "@/components/membership/pricing-section": { PricingSection: () => null },
+      "@/components/testimonials/MembershipTestimonialsSection": {
+        MembershipTestimonialsSection: () => null,
+      },
       "@/lib/membership-plans-loader": {
         createLatestAttemptTracker,
         loadMembershipTiers,

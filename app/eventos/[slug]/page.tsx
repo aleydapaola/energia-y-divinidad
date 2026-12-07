@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { CatalogPresentation, PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { EventPerksSection } from "@/components/eventos/EventPerksSection";
 import WaitlistButton from "@/components/eventos/WaitlistButton";
+import { OfferTestimonialsSection } from "@/components/testimonials/OfferTestimonialsSection";
 import { presentationBlocks } from "@/lib/catalog-presentation";
 import { features } from "@/lib/config/features";
 import { withEventAvailability } from "@/lib/events/capacity";
@@ -22,6 +23,8 @@ import {
   canBookEvent,
   getTimeUntilEvent,
 } from "@/lib/sanity/queries/events";
+import { getTestimonialsForOffer } from "@/lib/sanity/queries/testimonials";
+import { loadTestimonialsSafely } from "@/lib/testimonials";
 
 import type { EventPerk } from "@/types/events";
 
@@ -79,7 +82,12 @@ export default async function EventDetailPage({ params }: EventPageProps) {
     notFound();
   }
 
-  const [event] = await withEventAvailability(prisma, [catalogEvent]);
+  const [[event], eventTestimonials] = await Promise.all([
+    withEventAvailability(prisma, [catalogEvent]),
+    loadTestimonialsSafely(() => getTestimonialsForOffer(catalogEvent._id), {
+      surface: "offer_detail",
+    }),
+  ]);
   const available = hasAvailableSpots(event);
   const isSoldOut = event.status === "sold_out" || !available;
   const isPast = event.status === "completed";
@@ -452,6 +460,11 @@ export default async function EventDetailPage({ params }: EventPageProps) {
           </div>
         </section>
       )}
+      <OfferTestimonialsSection
+        testimonials={eventTestimonials.items}
+        heading={`Testimonios sobre ${event.title}`}
+        className="bg-[#f8f0f5]/60 px-4 py-12 sm:py-16"
+      />
     </div>
   );
 }

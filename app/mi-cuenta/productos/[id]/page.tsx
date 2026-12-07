@@ -2,6 +2,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
+import {
+  isServiceProductWithoutDrive,
+  resolveProductPresentation,
+  type ProductOfferDetails,
+  type ProductOfferModality,
+} from "@/lib/digital-products/offer-presentation";
 import { ownedProductFiles, type LegacyProductFiles } from "@/lib/digital-products/owned-files";
 import { client } from "@/sanity/lib/client";
 
@@ -17,24 +23,67 @@ export default async function OwnedProduct({ params }: { params: Promise<{ id: s
     notFound();
   }
   const snapshot = access.snapshots[0];
-  const product = snapshot ? { title: snapshot.title, digitalDeliveryVersion: 1, ...snapshot.files }
-    : access.allowCatalogFiles ? await client.fetch<LegacyProductFiles & { title: string; digitalDeliveryVersion?: number } | null>(
-      `*[_type == "product" && _id == $id][0]{title,digitalDeliveryVersion,digitalFiles[]{_key,title,description,asset->{url,originalFilename}},privateDigitalFiles[]{_key,title,description,originalFilename,size}}`,
-      { id }
-    ) : null;
+  type ProductRecord = LegacyProductFiles & {
+    title: string;
+    digitalDeliveryVersion?: number;
+    offerModality?: ProductOfferModality | string | null;
+    offerDetails?: ProductOfferDetails | null;
+  };
+  const catalogMeta = await client.fetch<{
+    offerModality?: ProductOfferModality | string | null;
+    offerDetails?: ProductOfferDetails | null;
+  } | null>(
+    `*[_type == "product" && _id == $id][0]{offerModality, offerDetails{deliverySummary, startInstructions, accountPurpose, includesDriveAccess}}`,
+    { id }
+  );
+  const product: ProductRecord | null = snapshot
+    ? {
+        title: snapshot.title,
+        digitalDeliveryVersion: 1,
+        ...snapshot.files,
+        ...(catalogMeta ?? {}),
+      }
+    : access.allowCatalogFiles
+      ? await client.fetch<ProductRecord | null>(
+          `*[_type == "product" && _id == $id][0]{title,digitalDeliveryVersion,offerModality,offerDetails{deliverySummary,startInstructions,accountPurpose,includesDriveAccess},digitalFiles[]{_key,title,description,asset->{url,originalFilename}},privateDigitalFiles[]{_key,title,description,originalFilename,size}}`,
+          { id }
+        )
+      : null;
   if (!product && !access.allowCatalogFiles) {
     redirect("/mi-cuenta/compras");
   }
   if (!product) {
     notFound();
   }
-  if (product.digitalDeliveryVersion === 2) {
+  const serviceWithoutDrive = isServiceProductWithoutDrive(product);
+  if (product.digitalDeliveryVersion === 2 && !serviceWithoutDrive) {
     redirect("/mi-cuenta/compras");
   }
+  const presentation = resolveProductPresentation(product);
+  const hasDownloadableFiles = Boolean(
+    product.digitalFiles?.length || product.privateDigitalFiles?.length
+  );
   return (
     <section className="bg-white p-6 rounded-2xl space-y-5">
+      {presentation.badge && (
+        <p className="inline-block rounded-full bg-[#f8f0f5] px-3 py-1 text-xs font-semibold text-[#654177]">
+          {presentation.badge}
+        </p>
+      )}
       <h1 className="text-3xl font-gazeta">{product.title}</h1>
-      <p>Tu pago está verificado. Estos son los archivos de tu compra:</p>
+      {serviceWithoutDrive && !hasDownloadableFiles ? (
+        <div className="space-y-3 rounded-xl border border-[#8A4BAF]/20 bg-[#f8f0f5]/60 p-4 text-[#654177]">
+          <p className="font-semibold">Tu compra está confirmada y registrada en tu cuenta.</p>
+          {presentation.deliveryLabel && <p>{presentation.deliveryLabel}</p>}
+          {presentation.firstStep && (
+            <p>
+              <strong>Siguiente paso:</strong> {presentation.firstStep}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p>Tu pago está verificado. Estos son los archivos de tu compra:</p>
+      )}
       {product.privateDigitalFiles?.map((file: PrivateProductFile) => (
         <article key={file._key} className="p-4 rounded-xl border space-y-2 break-words">
           <h2 className="font-semibold">
@@ -73,7 +122,7 @@ export default async function OwnedProduct({ params }: { params: Promise<{ id: s
             </article>
           )
       )}
-      {!product.digitalFiles?.length && !product.privateDigitalFiles?.length && (
+      {!serviceWithoutDrive && !hasDownloadableFiles && (
         <p>
           Los archivos de este producto todavía no están disponibles. Conserva la confirmación de tu
           pedido.

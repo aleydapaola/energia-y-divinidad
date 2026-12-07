@@ -43,7 +43,7 @@ const DOCUMENT_PATH_MAP: Record<string, string[]> = {
   membershipTier: ['/membresia'],
   blogPost: ['/blog'],
   product: ['/tienda', '/productos'],
-  testimonial: ['/', '/testimonios'],
+  testimonial: ['/', '/testimonios', '/sesiones', '/membresia'],
 }
 
 /**

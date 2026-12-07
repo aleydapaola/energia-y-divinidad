@@ -148,7 +148,7 @@ test("T2.2: testimonial revalidation invalidates tag testimonials and / + /testi
   assert.ok(tags.includes("testimonials"));
   assert.ok(!tags.includes("product"));
   assert.ok(!tags.includes("course"));
-  assert.deepEqual(paths, ["/", "/testimonios"]);
+  assert.deepEqual(paths, ["/", "/testimonios", "/sesiones", "/membresia"]);
 });
 
 test("TestimoniosPage renders neutral states on empty and error, and renders exact eligible items when ready", async () => {
@@ -195,4 +195,56 @@ test("TestimoniosPage renders neutral states on empty and error, and renders exa
   assert.ok(readyHtml.includes("🇨🇴"));
   assert.ok(readyHtml.includes("<blockquote"));
   assert.ok(!readyHtml.includes("Alicia"));
+});
+
+test("OfferTestimonialsSection hides automatically when empty and renders linked testimonials when present", () => {
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const React = require("react");
+  const Link = ({ href, children, ...props }) =>
+    React.createElement("a", { href, ...props }, children);
+
+  const { TestimonialCard } = loadModule("components/testimonials/TestimonialCard.tsx", {});
+  const { OfferTestimonialsSection } = loadModule(
+    "components/testimonials/OfferTestimonialsSection.tsx",
+    {
+      "next/link": { default: Link },
+      "@/components/testimonials/TestimonialCard": { TestimonialCard },
+      "@/lib/testimonials": { normalizeEligibleTestimonials },
+    }
+  );
+
+  // Auto-hides completely when no linked testimonials exist (or only unpublished)
+  const emptyMarkup = renderToStaticMarkup(
+    React.createElement(OfferTestimonialsSection, { testimonials: [] })
+  );
+  assert.equal(emptyMarkup, "");
+
+  const unpublishedMarkup = renderToStaticMarkup(
+    React.createElement(OfferTestimonialsSection, {
+      testimonials: [{ ...makeSyntheticTestimonial(1), published: false }],
+    })
+  );
+  assert.equal(unpublishedMarkup, "");
+
+  // Renders associated testimonials with accessible TestimonialCard and link to /testimonios
+  const filledMarkup = renderToStaticMarkup(
+    React.createElement(OfferTestimonialsSection, {
+      testimonials: [makeSyntheticTestimonial(1), makeSyntheticTestimonial(2)],
+      heading: "Testimonios sobre Volver a ti",
+    })
+  );
+  assert.match(filledMarkup, /Testimonios sobre Volver a ti/);
+  assert.match(filledMarkup, /PRUEBA — Testimonio sintético #1 — NO REAL\./);
+  assert.match(filledMarkup, /PRUEBA — Testimonio sintético #2 — NO REAL\./);
+  assert.match(filledMarkup, /href="\/testimonios"/);
+});
+
+test("Sanity testimonial schema exposes relatedOffers for products, courses, membership tiers, sessions, and events", () => {
+  const schema = loadModule("sanity/schemas/testimonial.ts", {
+    sanity: { defineType: (x) => x, defineField: (x) => x },
+  }).default;
+  const field = schema.fields.find((item) => item.name === "relatedOffers");
+  assert.ok(field, "relatedOffers field must exist in Sanity testimonial schema");
+  const allowedTypes = field.of[0].to.map((entry) => entry.type);
+  assert.deepEqual(allowedTypes, ["product", "course", "membershipTier", "sessionConfig", "event"]);
 });

@@ -26,6 +26,8 @@ export async function quoteCatalogItem(input: {
     price?: number;
     priceUSD?: number;
     productType?: string;
+    offerModality?: string | null;
+    offerDetails?: { includesDriveAccess?: boolean | null } | null;
     digitalDeliveryVersion?: number;
     privateDigitalFiles?: {
       internalFileRef?: string;
@@ -47,7 +49,7 @@ export async function quoteCatalogItem(input: {
     maxPerBooking?: number;
     capacity?: number;
     visibility?: string;
-  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},productType,digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
+  } | null>(`*[_type == $type && published == true && !(status in ["paused", "sold_out", "discontinued", "coming_soon", "inactive"]) && !(_id in path("drafts.**")) && ($type == "sessionConfig" || _id == $id)][0]{_id,title,status,${pricingProjection},productType,offerModality,offerDetails{includesDriveAccess},digitalDeliveryVersion,privateDigitalFiles[]{internalFileRef${input.snapshotProductFiles ? ",_key,title,description,pathname,originalFilename" : ""}}${input.snapshotProductFiles ? ",digitalFiles[]{_key,title,description,asset->{url,originalFilename}}" : ""},earlyBirdPrice,earlyBirdDeadline,eventDate,maxPerBooking,capacity,visibility}`, { type, id: productId });
   let privateAuthorized = false;
   if (doc?.visibility === "private" && productType === "course" && input.userId) {
     const { canViewPrivateCourse } = await import("@/lib/services/course-invitations");
@@ -162,9 +164,13 @@ export async function quoteCatalogItem(input: {
       };
     }
   }
-  // Load the private delivery service only for new Drive products. Legacy checkout stays unchanged.
+  // Load the private delivery service only for Drive products (never for service modalities without Drive).
+  const isServiceWithoutDrive =
+    ["annual_accompaniment", "session_package", "custom_audio"].includes(
+      String(doc.offerModality || "")
+    ) && doc.offerDetails?.includesDriveAccess !== true;
   const driveDelivery =
-    productType === "product" && doc.digitalDeliveryVersion === 2
+    productType === "product" && doc.digitalDeliveryVersion === 2 && !isServiceWithoutDrive
       ? await (
           await import("@/lib/digital-products/drive-delivery")
         ).driveCheckoutSnapshot(

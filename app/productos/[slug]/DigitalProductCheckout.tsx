@@ -18,7 +18,37 @@ type Product = {
   price?: number;
   priceUSD?: number;
   installments?: SanityInstallmentsConfig | null;
+  driveDelivery?: boolean;
+  deliveryKind?: "service" | "drive" | "account_files" | "free_online";
+  checkoutInstruction?: string;
 };
+
+function resolveItemDeliveryKind(
+  product: Product,
+  fallbackDriveDelivery: boolean
+): "service" | "drive" | "account_files" | "free_online" {
+  if (product.deliveryKind) {
+    return product.deliveryKind;
+  }
+  if (typeof product.driveDelivery === "boolean") {
+    return product.driveDelivery ? "drive" : "account_files";
+  }
+  return fallbackDriveDelivery ? "drive" : "account_files";
+}
+
+function resolveItemInstruction(product: Product, fallbackDriveDelivery: boolean): string {
+  if (product.checkoutInstruction?.trim()) {
+    return product.checkoutInstruction.trim();
+  }
+  const kind = resolveItemDeliveryKind(product, fallbackDriveDelivery);
+  if (kind === "drive") {
+    return "Después de verificar el pago, el servidor concede permiso de lector solo al correo verificado de tu cuenta. El nombre del producto en Mis compras abrirá la carpeta cuando Drive confirme el acceso. Si falla la entrega, puedes reintentarla sin volver a pagar.";
+  }
+  if (kind === "service") {
+    return "Después de verificar el pago, tu compra quedará registrada en Mis compras y recibirás las indicaciones para iniciar tu acompañamiento o servicio.";
+  }
+  return "Después de verificar el pago encontrarás los archivos y las instrucciones en Mis compras.";
+}
 
 export function DigitalProductCheckout({
   products,
@@ -31,7 +61,10 @@ export function DigitalProductCheckout({
 }) {
   const { data: session } = useSession();
   const cart = !!removeItem;
-  const needsSignIn = driveDelivery && !session?.user?.id;
+  const hasDriveDelivery = products.some(
+    (product) => resolveItemDeliveryKind(product, driveDelivery) === "drive"
+  );
+  const needsSignIn = hasDriveDelivery && !session?.user?.id;
   const router = useRouter();
   const available = digitalCartPaymentMethods(products);
   const [selectedMethod, setMethod] = useState<string>(available[0] || "");
@@ -168,6 +201,9 @@ export function DigitalProductCheckout({
             >
               <div className="min-w-0 break-words">
                 <p>{product.title}</p>
+                <p className="text-xs text-[#654177]">
+                  {resolveItemInstruction(product, driveDelivery)}
+                </p>
                 {method ? (
                   <p>{formatAmount(price(product) ?? 0)}</p>
                 ) : (
@@ -243,12 +279,24 @@ export function DigitalProductCheckout({
           </label>
         </>
       )}
-      <p>
-        {driveDelivery
-          ? "Después de verificar el pago, el servidor concede permiso de lector solo al correo verificado de tu cuenta. El nombre del producto en Mis compras abrirá la carpeta cuando Drive confirme el acceso. Si falla la entrega, puedes reintentarla sin volver a pagar."
-          : "Después de verificar el pago encontrarás los archivos y las instrucciones en Mis compras."}{" "}
-        Recibirás un correo con el acceso a tu cuenta.
-      </p>
+      {cart ? (
+        <div className="space-y-2 rounded-xl border border-[#8A4BAF]/15 bg-[#f8f0f5]/60 p-4 text-sm text-[#654177]">
+          <p className="font-semibold">Cómo recibirás cada artículo</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {products.map((product) => (
+              <li key={`delivery-${product.id}`}>
+                <strong>{product.title}:</strong> {resolveItemInstruction(product, driveDelivery)}
+              </li>
+            ))}
+          </ul>
+          <p>Recibirás un correo con el resumen y el acceso a tu cuenta.</p>
+        </div>
+      ) : (
+        <p>
+          {resolveItemInstruction(products[0], driveDelivery)}{" "}
+          Recibirás un correo con el acceso a tu cuenta.
+        </p>
+      )}
       <PurchasePolicy kind="product" />
       {error && (
         <p role="alert" className="text-red-700">

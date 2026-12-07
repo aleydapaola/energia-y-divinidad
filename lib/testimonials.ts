@@ -1,7 +1,7 @@
 import type { Testimonial } from "@/lib/sanity/queries/testimonials";
 
 export type TestimonialsLoadState = "ready" | "empty" | "error";
-export type TestimonialsSurface = "home" | "testimonials_page";
+export type TestimonialsSurface = "home" | "testimonials_page" | "offer_detail";
 
 export interface TestimonialsLoadResult {
   items: Testimonial[];
@@ -80,7 +80,9 @@ export async function loadTestimonialsSafely(
 
     const items = normalizeEligibleTestimonials(raw, options.limit);
     if (items.length === 0) {
-      emit({ surface: options.surface, state: "empty", count: 0 });
+      if (options.surface !== "offer_detail") {
+        emit({ surface: options.surface, state: "empty", count: 0 });
+      }
       return { items: [], state: "empty" };
     }
 

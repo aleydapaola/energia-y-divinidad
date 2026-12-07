@@ -26,6 +26,25 @@ export default defineType({
       validation: (Rule) => Rule.required(),
     }),
     defineField({
+      name: 'relatedOffers',
+      title: 'Servicios, formaciones, productos o membresías asociados',
+      type: 'array',
+      description:
+        'Opcional. Selecciona una o varias ofertas donde mostrar este testimonio al final de su página. Si no eliges ninguna, seguirá apareciendo en la sección general.',
+      of: [
+        {
+          type: 'reference',
+          to: [
+            { type: 'product' },
+            { type: 'course' },
+            { type: 'membershipTier' },
+            { type: 'sessionConfig' },
+            { type: 'event' },
+          ],
+        },
+      ],
+    }),
+    defineField({
       name: 'countryEmoji',
       title: 'Emoji de bandera del país',
       type: 'string',

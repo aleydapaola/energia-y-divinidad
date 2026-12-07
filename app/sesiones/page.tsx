@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { PresentationAction } from "@/components/catalog/CatalogPresentation";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
+import { OfferTestimonialsSection } from "@/components/testimonials/OfferTestimonialsSection";
 import { auth } from "@/lib/auth";
 import { getBookingSettings, type WeeklySchedule } from "@/lib/sanity/queries/bookingSettings";
 import { getSessionPresentationLinks } from "@/lib/sanity/queries/session-presentations";
@@ -12,6 +13,8 @@ import {
   getSessionBySlug,
   getDeliveryMethodLabel,
 } from "@/lib/sanity/queries/sessions";
+import { getTestimonialsByOfferType } from "@/lib/sanity/queries/testimonials";
+import { loadTestimonialsSafely } from "@/lib/testimonials";
 
 import { SesionesPageClient } from "./SesionesPageClient";
 
@@ -113,12 +116,16 @@ export default async function SesionesPage() {
   const userSession = await auth();
 
   // Cargar datos desde Sanity
-  const [sessions, bookingSettings, activeSession, presentations] = await Promise.all([
-    getFeaturedSessions(1), // Obtener la sesion destacada principal
-    getBookingSettings(),
-    getActiveSession(),
-    getSessionPresentationLinks(),
-  ]);
+  const [sessions, bookingSettings, activeSession, presentations, sessionTestimonials] =
+    await Promise.all([
+      getFeaturedSessions(1), // Obtener la sesion destacada principal
+      getBookingSettings(),
+      getActiveSession(),
+      getSessionPresentationLinks(),
+      loadTestimonialsSafely(() => getTestimonialsByOfferType("sessionConfig"), {
+        surface: "offer_detail",
+      }),
+    ]);
 
   // Usar la primera sesion destacada, o intentar por slug, o usar default
   let session: Awaited<ReturnType<typeof getSessionBySlug>> = sessions[0] || null;
@@ -197,6 +204,11 @@ export default async function SesionesPage() {
             timezoneNote={timezoneNote}
           />
         </Suspense>
+        <OfferTestimonialsSection
+          testimonials={sessionTestimonials.items}
+          heading="Experiencias en sesiones de canalización"
+          className="bg-[#f8f0f5]/60 px-4 py-14 sm:py-16"
+        />
       </main>
       <Footer />
     </>

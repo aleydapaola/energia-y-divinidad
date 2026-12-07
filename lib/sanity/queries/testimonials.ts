@@ -34,6 +34,32 @@ export function getPublishedTestimonials(): Promise<Testimonial[]> {
   return sanityFetch({ query, tags: ['testimonials'] })
 }
 
+export function getTestimonialsForOffer(documentId: string): Promise<Testimonial[]> {
+  const cleanId = documentId.trim()
+  if (!cleanId) {
+    return Promise.resolve([])
+  }
+  const query = `
+    *[_type == "testimonial" && published == true && references($documentId)] | order(displayOrder asc) {
+      ${testimonialFields}
+    }
+  `
+
+  return sanityFetch({ query, params: { documentId: cleanId }, tags: ['testimonials'] })
+}
+
+export function getTestimonialsByOfferType(
+  offerType: 'sessionConfig' | 'membershipTier'
+): Promise<Testimonial[]> {
+  const query = `
+    *[_type == "testimonial" && published == true && count(relatedOffers[@->_type == $offerType]) > 0] | order(displayOrder asc) {
+      ${testimonialFields}
+    }
+  `
+
+  return sanityFetch({ query, params: { offerType }, tags: ['testimonials'] })
+}
+
 export async function getRandomTestimonials(count: number = 3): Promise<Testimonial[]> {
   const all = await getPublishedTestimonials()
   if (all.length <= count) {return all}

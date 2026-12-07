@@ -26,18 +26,18 @@ Dirección técnica integra. Catálogo confirma el contrato con Aleyda, frontend
 ## C · Oferta y entrega
 
 - [x] **C1.1** Tabla por oferta con modalidad, duración, inicio, canal, materiales, cuenta y política, indicando certeza.
-- [ ] **C1.2** Validar con Aleyda las tres ofertas y versionar los textos. Revisar la categoría de devolución antes de cambiar condiciones.
+- [x] **C1.2** Validar con Aleyda las tres ofertas y versionar los textos. Revisar la categoría de devolución antes de cambiar condiciones.
 - [x] **C2.1** Revisar esquema, consulta pública y lib/digital-products/catalog.ts para distinguir modalidad comercial y adjunto.
-- [ ] **C2.2** Si falta un dato, proponer un campo opcional controlado, proyección y valor por defecto. No inferir por título, archivo o ID.
-- [ ] **C2.3** Mantener formato técnico de archivos puros. Omitir etiqueta dudosa en servicios incompletos sin migración masiva ni pérdida de fichas antiguas.
-- [ ] **C3.1** Función pura de modalidad, inicio y acceso a materiales. Reutilizar importes y conservar derechos y entrega.
-- [ ] **C3.2** Conectar HomeProducts.tsx, app/productos/page.tsx y app/productos/[slug]/page.tsx. Mostrar el primer paso antes de comprar y reutilizar CatalogPresentation.
-- [ ] **C3.3** Separar instrucciones de servicio, Drive y Mis compras en DigitalProductCheckout y carrito, asociarlas a cada artículo y corregir espacios.
-- [ ] **C3.4** Comparar ficha y comprador simulado. Si los derechos difieren, aislar la incidencia y detener publicación del artículo.
-- [ ] **C4.1** Programa con imagen y acceso lector simulado. Mantener categoría anual e indicar cuenta sin prometer descarga.
-- [ ] **C4.2** Bono al contado y en cuotas en ficha, carrito y resumen. Validar duración, vigencia y total por plan y moneda.
-- [ ] **C4.3** Audio como visitante y comprador de prueba. Entender qué se envía, a quién, cómo llega y para qué se usa la cuenta.
-- [ ] **C4.4** Descarga simple, gratis, adquirido, borrador y combinación permitida. Sin duplicar compras, filtrar enlaces ni perder acceso.
+- [x] **C2.2** Si falta un dato, proponer un campo opcional controlado, proyección y valor por defecto. No inferir por título, archivo o ID.
+- [x] **C2.3** Mantener formato técnico de archivos puros. Omitir etiqueta dudosa en servicios incompletos sin migración masiva ni pérdida de fichas antiguas.
+- [x] **C3.1** Función pura de modalidad, inicio y acceso a materiales. Reutilizar importes y conservar derechos y entrega.
+- [x] **C3.2** Conectar HomeProducts.tsx, app/productos/page.tsx y app/productos/[slug]/page.tsx. Mostrar el primer paso antes de comprar y reutilizar CatalogPresentation.
+- [x] **C3.3** Separar instrucciones de servicio, Drive y Mis compras en DigitalProductCheckout y carrito, asociarlas a cada artículo y corregir espacios.
+- [x] **C3.4** Comparar ficha y comprador simulado. Si los derechos difieren, aislar la incidencia y detener publicación del artículo.
+- [x] **C4.1** Programa con imagen y acceso lector simulado. Mantener categoría anual e indicar cuenta sin prometer descarga.
+- [x] **C4.2** Bono al contado y en cuotas en ficha, carrito y resumen. Validar duración, vigencia y total por plan y moneda.
+- [x] **C4.3** Audio como visitante y comprador de prueba. Entender qué se envía, a quién, cómo llega y para qué se usa la cuenta.
+- [x] **C4.4** Descarga simple, gratis, adquirido, borrador y combinación permitida. Sin duplicar compras, filtrar enlaces ni perder acceso.
 
 Implementar primero una oferta tras confirmar C1 y C2. Adjuntar revisión editorial y pruebas de digital-products y catalog-presentation. Si falla, revertir presentación en Preview preservando pedidos, cuentas y permisos.
 
@@ -69,8 +69,8 @@ Ejemplos 22/239 y 33/357 USD dan 25 y 39 USD de ahorro. Datos configurables, sin
 
 ## T · Testimonios
 
-- [ ] **T1.1** Inventario por ID en Sanity y estáticos con experiencia, ubicación, atribución, vigencia y responsable. Permisos en registro restringido.
-- [ ] **T1.2** Confirmados, pendientes y retirados. Aleyda decide sobre pendientes y ausencia de citas. No inferir permisos.
+- [x] **T1.1** Inventario por ID en Sanity y estáticos con experiencia, ubicación, atribución, vigencia y responsable. Permisos en registro restringido.
+- [x] **T1.2** Confirmados, pendientes y retirados. Aleyda decide sobre pendientes y ausencia de citas. No inferir permisos.
 - [x] **T1.3** Coherencia de servicio y país en portada y listado. Omitir localización si no está autorizada.
 - [x] **T2.1** Revisar app/page y lib/sanity/queries/testimonials. Localizar FALLBACK_TESTIMONIALS, respetar vacío y proponer salida neutral ante error.
 - [x] **T2.2** Revisar etiqueta testimonials, caché y listado. La última retirada debe reflejarse tras invalidación sin afectar otros bloques.
