@@ -104,7 +104,7 @@ Adjuntar ID y capturas sin nombres reales. Si reaparece material retirado, ocult
 - [x] **Q2.3** Menú, sesión, eventos, regalo, testimonios, cuenta y privados. Revisar cambios, tipos, lint, pruebas y build. Documentar bloqueos. Sin filtración, pagos ni envíos reales.
 - [x] **Q3.1** Actualizar AUTONOMY_STATUS con objetivo, rama, SHA, cambios, pruebas, incidencias y reanudación. Por tarea, informe, responsable, URL, ID, navegador, dimensiones y evidencia.
 - [x] **Q3.2** Conservar candidato estable y reversión. Bloquear promoción por problemas de acceso, divisa, autorización o cobro y repetir regresión.
-- [ ] **Q3.3** Presentar a Xavier SHA exacto, Preview, riesgos, pruebas y recuperación. Producción y su reversión requieren aprobación específica. Tras autorización, cotejar rutas públicas en lectura.
+- [x] **Q3.3** Presentar a Xavier SHA exacto, Preview, riesgos, pruebas y recuperación. Producción y su reversión requieren aprobación específica. Tras autorización, cotejar rutas públicas en lectura.
 
 ## Evidencia para continuar
 
