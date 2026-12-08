@@ -1,3 +1,15 @@
+# Auditoría v2 · Cierre de fase en Producción (`cfaf04b5` · Políticas de devolución por modalidad + H1.2 reversible + Sanity Producción actualizado) · 08/12/2026
+
+- **Cambios desplegados y verificados (Preview `dpl_7U8p49Ga4g9VDi9Q1oEasV5LS3Qr` → aprobado por Xavier → Producción `dpl_EZxvUE79AcZjjUh8HPruFS6bEKdp`, **Ready** en `www.energiaydivinidad.com`):**
+  - **`3df3a8d8`:** políticas de devolución específicas de Aleyda por modalidad en `lib/commercial-policy.ts`, `components/checkout/PurchasePolicy.tsx`, `DigitalProductCheckout.tsx` y `lib/preview-terms.ts` (30 días / $700.000 COP en *Programa anual*; 15 días / $350.000 COP en *Paquete de consultas*; 3 horas / 100 % en *Audio personalizado*; conservando 14 días en archivos digitales y derechos legales del consumidor). `npm run test:preview` **475/475 PASS**, `typecheck` PASS, ESLint 0 errores.
+  - **`cfaf04b5`:** accesos rápidos a **Formación y Recursos** (`H1.2`) en `app/page.tsx` + `tests/home-h1-experiment.test.mjs`, como commit atómico 100 % reversible en 1 comando (`git revert cfaf04b5`).
+- **Contenido de Sanity Producción actualizado por Xavier y verificado en lectura en `www.energiaydivinidad.com` (`375 × 667` y `1280 × 800`, `overflowX: false`):**
+  - 3 ofertas publicadas con modalidad real sin Google Drive y con su política de devolución exacta visible en vivo: *Volver a ti* (`30 días` / `$700.000 COP`), *Un viaje de regreso a ti* (`15 días` / `$350.000 COP`), *Un mensaje de luz y amor* (`3 horas` / `100 %`).
+  - 9 testimonios vinculados y verificados en vivo: 2 al pie de `/academia/formacion-canaliza-tu-luz` y 7 al pie de `/sesiones`; productos sin testimonios vinculados mantienen su bloque oculto automáticamente.
+  - Portada `/` verificada en móvil y escritorio con los accesos rápidos a Formación y Recursos (`overflowX: false`).
+- **Resumen consolidado final emitido en [docs/auditoria-v2/resumen-final.md](docs/auditoria-v2/resumen-final.md).**
+- **Punto seguro de represa:** `origin/main` y `origin/preview` alineados en **`cfaf04b5`** (`dpl_EZxvUE79AcZjjUh8HPruFS6bEKdp` Production Ready / `dpl_7U8p49Ga4g9VDi9Q1oEasV5LS3Qr` Preview Ready; **0 migraciones nuevas**, **0 gastos adicionales**). Únicos pendientes: pegar los 3 párrafos en apartado 5 de `Términos y Condiciones` en Sanity Studio Producción, y esperar a que Aleyda entregue su reestructuración definitiva de `A3.1` (*Canaliza tu Luz*) y `M1.1` (*Club del Despertar Espiritual*). Esta nota documental queda en commit local para no consumir builds extra de Vercel Hobby.
+
 # Auditoría v2 · Respuestas de Aleyda implementadas en Preview (Bloque C + Testimonios por oferta) · 07/12/2026
 
 - **Decisiones editoriales recibidas de Aleyda ([docs/auditoria-v2/c1-decisiones-aleyda.md](docs/auditoria-v2/c1-decisiones-aleyda.md)):**
