@@ -3,7 +3,10 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import type { ProductDeliveryKind } from "@/lib/digital-products/offer-presentation";
+import type {
+  ProductDeliveryKind,
+  ProductOfferModality,
+} from "@/lib/digital-products/offer-presentation";
 
 export interface DigitalCartItem {
   id: string;
@@ -12,6 +15,7 @@ export interface DigitalCartItem {
   price?: number;
   priceUSD?: number;
   driveDelivery: boolean;
+  offerModality?: ProductOfferModality | string | null;
   deliveryKind?: ProductDeliveryKind;
   checkoutInstruction?: string;
 }

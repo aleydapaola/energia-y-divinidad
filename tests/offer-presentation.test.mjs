@@ -340,3 +340,53 @@ test("C3.4: quoteCatalogItem skips Drive snapshot for service modalities without
   assert.deepEqual(driveQuote.driveDelivery, { environment: "preview", folderId: "folder-1" });
   assert.equal(driveSnapshotCalls, 1);
 });
+
+test("C1.2 / refund policies: PurchasePolicy renders modality-specific policies (30d/15d/3h) and preserves 14d for downloadable files", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const Link = ({ href, children, ...props }) =>
+    React.createElement("a", { href, ...props }, children);
+  const policyMod = loadTs("lib/commercial-policy.ts");
+  const { PurchasePolicy } = loadTs("components/checkout/PurchasePolicy.tsx", {
+    react: React,
+    "next/link": { default: Link },
+    "@/lib/commercial-policy": policyMod,
+  });
+
+  const annualHtml = renderToStaticMarkup(
+    React.createElement(PurchasePolicy, {
+      kind: "product",
+      modalities: ["annual_accompaniment"],
+    })
+  );
+  assert.match(annualHtml, /30 días calendario/);
+  assert.match(annualHtml, /\$700\.000 COP/);
+
+  const packageHtml = renderToStaticMarkup(
+    React.createElement(PurchasePolicy, {
+      kind: "product",
+      modalities: ["session_package"],
+    })
+  );
+  assert.match(packageHtml, /15 días calendario/);
+  assert.match(packageHtml, /\$350\.000 COP/);
+
+  const audioHtml = renderToStaticMarkup(
+    React.createElement(PurchasePolicy, {
+      kind: "product",
+      modalities: ["custom_audio"],
+    })
+  );
+  assert.match(audioHtml, /3 horas/);
+  assert.match(audioHtml, /100 %/);
+
+  const mixedHtml = renderToStaticMarkup(
+    React.createElement(PurchasePolicy, {
+      kind: "product",
+      modalities: ["custom_audio", "downloadable_files", "custom_audio"],
+    })
+  );
+  assert.match(mixedHtml, /3 horas/);
+  assert.match(mixedHtml, /14 días naturales/);
+  assert.equal((mixedHtml.match(/3 horas/g) || []).length, 1);
+});

@@ -19,6 +19,7 @@ type Product = {
   priceUSD?: number;
   installments?: SanityInstallmentsConfig | null;
   driveDelivery?: boolean;
+  offerModality?: string | null;
   deliveryKind?: "service" | "drive" | "account_files" | "free_online";
   checkoutInstruction?: string;
 };
@@ -297,7 +298,10 @@ export function DigitalProductCheckout({
           Recibirás un correo con el acceso a tu cuenta.
         </p>
       )}
-      <PurchasePolicy kind="product" />
+      <PurchasePolicy
+        kind="product"
+        modalities={products.map((product) => product.offerModality)}
+      />
       {error && (
         <p role="alert" className="text-red-700">
           {error}

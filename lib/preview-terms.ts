@@ -1,11 +1,14 @@
 import {
+  ANNUAL_ACCOMPANIMENT_REFUND_POLICY,
   COMMERCIAL_POLICY_VERSION,
   COURSE_REFUND_POLICY,
+  CUSTOM_AUDIO_REFUND_POLICY,
   DIGITAL_REFUND_POLICY,
   EVENT_REFUND_POLICY,
   MEMBERSHIP_CANCELLATION_POLICY,
   REFUND_REQUEST_POLICY,
   CONSUMER_RIGHTS_POLICY,
+  SESSION_PACKAGE_REFUND_POLICY,
 } from "./commercial-policy";
 import { HOLDER_IDENTIFICATION, getHolderIdentification } from "./legal-holder";
 import { INDIVIDUAL_SESSION_POLICY, SESSION_RESCHEDULE_POLICY } from "./session-policy";
@@ -64,6 +67,9 @@ export function getPreviewTermsPage(env: Record<string, string | undefined> = pr
     ],
     ["normal", COURSE_REFUND_POLICY],
     ["normal", DIGITAL_REFUND_POLICY],
+    ["normal", ANNUAL_ACCOMPANIMENT_REFUND_POLICY],
+    ["normal", SESSION_PACKAGE_REFUND_POLICY],
+    ["normal", CUSTOM_AUDIO_REFUND_POLICY],
     ["normal", EVENT_REFUND_POLICY],
     ["h2", "6. Membresías y renovaciones"],
     [

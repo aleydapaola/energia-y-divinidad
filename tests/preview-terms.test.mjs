@@ -95,6 +95,9 @@ test("terms draft is available only for isolated Preview/local contents and neve
   for (const key of [
     "COURSE_REFUND_POLICY",
     "DIGITAL_REFUND_POLICY",
+    "ANNUAL_ACCOMPANIMENT_REFUND_POLICY",
+    "SESSION_PACKAGE_REFUND_POLICY",
+    "CUSTOM_AUDIO_REFUND_POLICY",
     "EVENT_REFUND_POLICY",
     "MEMBERSHIP_CANCELLATION_POLICY",
     "REFUND_REQUEST_POLICY",

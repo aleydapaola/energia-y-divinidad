@@ -81,6 +81,7 @@ export default async function Product({ params }: ProductPageProps) {
     priceUSD: product.priceUSD,
     installments,
     driveDelivery,
+    offerModality: product.offerModality ?? null,
     deliveryKind: presentation.deliveryKind,
     checkoutInstruction: presentation.checkoutInstruction,
   };
