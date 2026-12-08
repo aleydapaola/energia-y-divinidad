@@ -47,7 +47,14 @@ const sampleTiers = [
     ctaButtonText: "Quiero mi Periodo de Prueba",
     pricing: { monthlyPriceUSD: 22, yearlyPriceUSD: 239, yearlyDiscount: 15 },
     trialPeriod: { enabled: true, durationDays: 7 },
-    features: [{ feature: "Encuentro mensual", included: true }],
+    features: [
+      {
+        feature: "Encuentro mensual",
+        description: "Acceso en vivo al encuentro mensual de canalización.",
+        included: true,
+      },
+      { feature: "Acceso desde la web", included: true },
+    ],
   },
   {
     _id: "tier-divinidad",
@@ -88,7 +95,7 @@ test("M1.3: calculates exact annual savings in minor units for 22/239 and 33/357
   assert.equal(calculateAnnualSavings(sampleTiers[0], "EUR"), null);
 });
 
-test("M1.2 / M1.4: PricingSection renders compact comparison summary before long benefits with plan-specific accessible buttons", () => {
+test("M1.2 / M1.4: PricingSection renders full cards without redundant switcher and collapses long feature descriptions", () => {
   const { renderToStaticMarkup } = require("react-dom/server");
   const React = require("react");
   const Link = ({ href, children, ...props }) =>
@@ -101,8 +108,8 @@ test("M1.2 / M1.4: PricingSection renders compact comparison summary before long
     "@/lib/membership-pricing": pricingHelper,
   });
 
-  const renderSection = (interval, tiers = sampleTiers, selectedTierId = null) => {
-    const states = ["USD", interval, selectedTierId];
+  const renderSection = (interval, tiers = sampleTiers) => {
+    const states = ["USD", interval];
     let idx = 0;
     const { PricingSection } = loadComponent("components/membership/pricing-section.tsx", {
       react: { ...React, useState: () => [states[idx++], () => {}] },
@@ -116,17 +123,19 @@ test("M1.2 / M1.4: PricingSection renders compact comparison summary before long
   };
 
   const monthlyHtml = renderSection("monthly");
-  const summaryIdx = monthlyHtml.indexOf('aria-label="Resumen comparativo de planes"');
-  const fullCardsIdx = monthlyHtml.indexOf('id="pricing"');
-  assert.ok(
-    summaryIdx > -1 && fullCardsIdx > summaryIdx,
-    "Mobile comparison switcher must appear before full cards"
-  );
-  // Mobile-only switcher eliminates desktop duplication and duplicate primary CTAs
-  assert.ok(monthlyHtml.includes("md:hidden"));
+  assert.ok(monthlyHtml.includes('id="pricing"'));
+  assert.ok(monthlyHtml.includes('id="plan-esencia"'));
+  assert.ok(monthlyHtml.includes('id="plan-divinidad"'));
+  // Zero redundant switcher or hidden cards
+  assert.ok(!monthlyHtml.includes("Resumen comparativo de planes"));
   assert.ok(!monthlyHtml.includes("Elegir Esencia"));
   assert.ok(!monthlyHtml.includes("Elegir Divinidad"));
-  assert.ok(monthlyHtml.includes("Ver plan Divinidad →"));
+  assert.ok(!monthlyHtml.includes("hidden md:flex"));
+  // Collapsible benefit details keep cards compact while preserving full copy
+  assert.ok(monthlyHtml.includes("<details"));
+  assert.ok(monthlyHtml.includes("<summary"));
+  assert.ok(monthlyHtml.includes("Pulsa un beneficio para ver el detalle"));
+  assert.ok(monthlyHtml.includes("Acceso en vivo al encuentro mensual de canalización."));
   assert.ok(monthlyHtml.includes("— Plan Esencia"));
   assert.ok(monthlyHtml.includes("— Plan Divinidad"));
 

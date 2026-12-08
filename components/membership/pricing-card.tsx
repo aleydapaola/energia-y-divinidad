@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Crown, ArrowUp, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Crown, ArrowUp, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { membershipPresentationHref } from "@/lib/catalog-presentation";
@@ -178,23 +178,46 @@ export function PricingCard({
       )}
 
       {/* Features */}
-      <div className="space-y-3 flex-1">
-        <p className="text-sm font-dm-sans font-semibold text-[#654177]">Incluye:</p>
+      <div className="space-y-1.5 flex-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
+          <p className="text-sm font-dm-sans font-semibold text-[#654177]">Incluye:</p>
+          {tier.features?.some((f) => f.included && f.description) && (
+            <p className="text-xs font-dm-sans text-[#654177]/65">
+              Pulsa un beneficio para ver el detalle
+            </p>
+          )}
+        </div>
         {tier.features
           ?.filter((f) => f.included)
-          .map((feature, index) => (
-            <div key={index} className="flex items-start gap-2">
-              <Check className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" aria-hidden="true" />
-              <div>
-                <p className="text-sm text-[#654177] font-dm-sans">{feature.feature}</p>
-                {feature.description && (
-                  <p className="text-xs text-[#654177]/60 font-dm-sans mt-0.5">
-                    {feature.description}
-                  </p>
-                )}
+          .map((feature, index) =>
+            feature.description ? (
+              <details key={index} className="group rounded-lg">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-2 -mx-2 py-2 text-sm text-[#654177] font-dm-sans transition-colors hover:bg-[#f8f0f5]/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4944a4] [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-start gap-2.5 min-w-0">
+                    <Check
+                      className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium leading-snug">{feature.feature}</span>
+                  </span>
+                  <ChevronDown
+                    className="w-4 h-4 text-[#8A4BAF] flex-shrink-0 transition-transform duration-200 group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <p className="pl-7 pr-2 pb-2.5 pt-0.5 text-xs leading-relaxed text-[#654177]/80 font-dm-sans">
+                  {feature.description}
+                </p>
+              </details>
+            ) : (
+              <div key={index} className="flex items-start gap-2.5 py-1.5">
+                <Check className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-sm text-[#654177] font-dm-sans leading-snug">
+                  {feature.feature}
+                </p>
               </div>
-            </div>
-          ))}
+            )
+          )}
       </div>
 
       {/* Trial Period */}
