@@ -101,8 +101,8 @@ test("M1.2 / M1.4: PricingSection renders compact comparison summary before long
     "@/lib/membership-pricing": pricingHelper,
   });
 
-  const renderSection = (interval, tiers = sampleTiers) => {
-    const states = ["USD", interval];
+  const renderSection = (interval, tiers = sampleTiers, selectedTierId = null) => {
+    const states = ["USD", interval, selectedTierId];
     let idx = 0;
     const { PricingSection } = loadComponent("components/membership/pricing-section.tsx", {
       react: { ...React, useState: () => [states[idx++], () => {}] },
@@ -120,10 +120,13 @@ test("M1.2 / M1.4: PricingSection renders compact comparison summary before long
   const fullCardsIdx = monthlyHtml.indexOf('id="pricing"');
   assert.ok(
     summaryIdx > -1 && fullCardsIdx > summaryIdx,
-    "Comparison summary must appear before full cards"
+    "Mobile comparison switcher must appear before full cards"
   );
-  assert.ok(monthlyHtml.includes("Elegir Esencia"));
-  assert.ok(monthlyHtml.includes("Elegir Divinidad"));
+  // Mobile-only switcher eliminates desktop duplication and duplicate primary CTAs
+  assert.ok(monthlyHtml.includes("md:hidden"));
+  assert.ok(!monthlyHtml.includes("Elegir Esencia"));
+  assert.ok(!monthlyHtml.includes("Elegir Divinidad"));
+  assert.ok(monthlyHtml.includes("Ver plan Divinidad →"));
   assert.ok(monthlyHtml.includes("— Plan Esencia"));
   assert.ok(monthlyHtml.includes("— Plan Divinidad"));
 
