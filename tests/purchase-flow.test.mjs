@@ -759,7 +759,7 @@ test("an occupied session slot is rejected before starting either payment provid
 test("a holiday published after selection prevents a new checkout in either payment method", async () => {
   const { parse, evaluate } = require("groq-js");
   const session = { ...config, _id: "channeling", _type: "sessionConfig", holidays: [] };
-  const dataset = [{ ...session, _id: "archived", status: "paused" }, session];
+  const dataset = [session];
   const queries = load("lib/sanity/queries/sessionConfig.ts", {
     "@/sanity/lib/client": { client: { fetch: async (query, params, options) => {
       assert.equal(options.cache, "no-store");
@@ -789,6 +789,11 @@ test("a holiday published after selection prevents a new checkout in either paym
     assert.deepEqual(h.orders, []);
     assert.equal(h.delivered(), 0);
   }
+  // The existing agenda still controls bookings if Studio contains a second, legacy document.
+  session.status = "paused";
+  dataset.push({ ...session, _id: "legacy", status: "active", holidays: [] });
+  assert.equal((await queries.getSessionConfig())._id, session._id);
+  assert.equal(await queries.getActiveSession(), null);
 });
 
 test("digital product pages display the same nested or legacy CMS price that checkout charges", async () => {

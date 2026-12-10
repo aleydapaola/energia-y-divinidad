@@ -162,7 +162,7 @@ const sessionConfigFields = `
  * Obtiene la configuración de sesión (singleton)
  */
 export async function getSessionConfig(): Promise<SessionConfig | null> {
-  const query = `*[_type == "sessionConfig"] | order((published == true && status == "active") desc, _id asc)[0] {
+  const query = `*[_type == "sessionConfig"][0] {
     ${sessionConfigFields}
   }`
   return client.fetch<SessionConfig | null>(query, {}, { cache: 'no-store' })
