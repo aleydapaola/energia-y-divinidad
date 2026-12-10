@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import * as holdStore from "../lib/checkout/hold-store.ts";
 import * as safety from "../lib/preview-safety.ts";
+import { config, loadScheduling } from "./helpers/session-scheduling.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -276,6 +277,8 @@ function checkoutHarness(scheduling = {}, { owns = false, products } = {}) {
   let delivered = 0;
   const providerKeys = [];
   const db = {
+    booking: { findMany: () => Promise.resolve([]) },
+    checkoutHold: { findMany: () => Promise.resolve([]) },
     $executeRaw: async () => 1,
     $transaction: async (run) => run(db),
     user: { findUnique: async () => ({ email: "preview@example.com", emailVerified: new Date() }) },
@@ -749,6 +752,41 @@ test("an occupied session slot is rejected before starting either payment provid
     assert.equal(response.status, 400);
     assert.equal(checked, 1);
     assert.equal(h.orders.length, 0);
+    assert.equal(h.delivered(), 0);
+  }
+});
+
+test("a holiday published after selection prevents a new checkout in either payment method", async () => {
+  const { parse, evaluate } = require("groq-js");
+  const session = { ...config, _id: "channeling", _type: "sessionConfig", holidays: [] };
+  const dataset = [{ ...session, _id: "archived", status: "paused" }, session];
+  const queries = load("lib/sanity/queries/sessionConfig.ts", {
+    "@/sanity/lib/client": { client: { fetch: async (query, params, options) => {
+      assert.equal(options.cache, "no-store");
+      return (await evaluate(parse(query), { dataset, params })).get();
+    } } },
+    "@/sanity/lib/fetch": {},
+    "@/sanity/lib/projections": load("sanity/lib/projections.ts"),
+  });
+  const reader = { booking: { findMany: () => Promise.resolve([]) } };
+  const service = loadScheduling(reader);
+  const day = "2099-10-27";
+  const before = await queries.getActiveSession();
+  assert.equal(before._id, session._id);
+  const open = await service.sessionAvailability(day, { config: before, reader });
+  assert.ok(open.slots.some((slot) => slot.time === "10:00" && slot.available));
+  session.holidays = [{ date: day, recurring: false, name: "Prueba" }];
+  const after = await queries.getActiveSession();
+  assert.equal((await service.sessionAvailability(day, { config: after, reader })).available, false);
+  for (const method of ["breb", "paypal"]) {
+    const h = checkoutHarness({ ...service, schedulingConfig: queries.getSessionConfig });
+    const response = await h.oneTimeCheckout(req({
+      productType: "session", productId: base._id, scheduledAt: new Date(day + "T10:00:00-05:00").toISOString(),
+    }), method);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no está disponible en la agenda/);
+    assert.deepEqual(h.providerKeys, []);
+    assert.deepEqual(h.orders, []);
     assert.equal(h.delivered(), 0);
   }
 });

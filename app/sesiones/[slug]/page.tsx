@@ -10,7 +10,6 @@ import { Footer } from '@/components/layout/Footer'
 import { Header } from '@/components/layout/Header'
 import { SessionBookingSection } from '@/components/sesiones/SessionBookingSection'
 import { presentationBlocks } from '@/lib/catalog-presentation'
-import { getBookingSettings } from '@/lib/sanity/queries/bookingSettings'
 import { getSessionPresentation } from '@/lib/sanity/queries/session-presentations'
 import { getSessionBySlug ,
   getSessionTypeLabel,
@@ -59,9 +58,8 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
 
 export default async function SessionDetailPage({ params }: SessionPageProps) {
   const { slug } = await params
-  const [session, bookingSettings, editorial] = await Promise.all([
+  const [session, editorial] = await Promise.all([
     getSessionBySlug(slug),
-    getBookingSettings(),
     getSessionPresentation('presentation'),
   ])
 
@@ -279,11 +277,11 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
             </h2>
             <SessionBookingSection
               session={session}
-              holidays={bookingSettings?.holidays || []}
-              blockedDates={bookingSettings?.blockedDates || []}
-              timezones={bookingSettings?.availableTimezones || []}
-              timezoneNote={bookingSettings?.timezoneNote}
-              weeklySchedule={bookingSettings?.weeklySchedule}
+              holidays={session.holidays || []}
+              blockedDates={session.blockedDates || []}
+              timezones={session.availableTimezones || []}
+              timezoneNote={session.timezoneNote}
+              weeklySchedule={session.weeklySchedule}
             />
           </div>
         </div>

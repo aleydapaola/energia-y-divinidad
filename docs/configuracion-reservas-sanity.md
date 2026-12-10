@@ -9,52 +9,20 @@ Esta guia explica como configurar los detalles de sesiones, dias habiles, festiv
 
 ---
 
-## 1. Configuracion de Reservas (bookingSettings)
+## 1. Agenda de canalización
 
-Este es un documento **singleton** (solo debe existir uno) que controla la configuracion global del sistema de reservas.
+En Studio abre **Sesiones** y elige el documento existente de canalización. La agenda, los feriados y las vacaciones se publican desde ese mismo documento (`sessionConfig`).
 
-### Crear el documento
+### Bloquear o desbloquear una fecha
 
-1. En Sanity Studio, buscar **"Configuracion de Reservas"** en el menu lateral
-2. Click en **"Create"** o **"Crear"**
-3. Solo necesitas crear este documento una vez
+1. Abre **Horarios** o **Feriados y vacaciones** y busca **Bloquear una fecha**. Ambas pestañas muestran la misma lista.
+2. Añade un feriado y elige la fecha según la hora de Colombia. Puedes cambiar el nombre propuesto. Deja **Se repite cada año** desactivado para un cierre puntual.
+3. Para cerrar varios días sueltos, añade una entrada por fecha. Pulsa **Publicar** para aplicar los cambios.
+4. Para reabrir uno, localiza su fecha completa, elimina solo esa entrada desde su menú y publica. Se ofrecerán las franjas permitidas por el horario habitual, las reservas y los demás bloqueos.
 
-### Campos disponibles
+En **Horario habitual · se repite cada semana**, quitar las franjas de un día de la semana afecta a todas sus apariciones. Si encuentras un día semanal vacío y desconoces el motivo, confirma con Aleyda qué franjas deben volver antes de editarlo.
 
-#### Dias Festivos
-
-Aqui se agregan los dias en que NO se aceptan reservas (festivos nacionales, dias especiales, etc.)
-
-| Campo | Descripcion | Ejemplo |
-|-------|-------------|---------|
-| **Fecha** | Dia del festivo | 2026-01-01 |
-| **Nombre del Festivo** | Descripcion | Ano Nuevo |
-| **Se repite cada ano** | Si es recurrente | Si (para Navidad, Ano Nuevo, etc.) |
-
-**Festivos colombianos sugeridos para agregar:**
-
-```
-2026-01-01 - Ano Nuevo (recurrente: Si)
-2026-01-12 - Dia de los Reyes Magos
-2026-03-23 - Dia de San Jose
-2026-04-02 - Jueves Santo
-2026-04-03 - Viernes Santo
-2026-05-01 - Dia del Trabajo (recurrente: Si)
-2026-05-18 - Ascension del Senor
-2026-06-08 - Corpus Christi
-2026-06-15 - Sagrado Corazon de Jesus
-2026-06-29 - San Pedro y San Pablo
-2026-07-20 - Dia de la Independencia (recurrente: Si)
-2026-08-07 - Batalla de Boyaca (recurrente: Si)
-2026-08-17 - Asuncion de la Virgen
-2026-10-12 - Dia de la Raza
-2026-11-02 - Todos los Santos
-2026-11-16 - Independencia de Cartagena
-2026-12-08 - Dia de la Inmaculada Concepcion (recurrente: Si)
-2026-12-25 - Navidad (recurrente: Si)
-```
-
-> **Nota:** Los festivos marcados como "recurrente" se aplicaran automaticamente cada ano en la misma fecha.
+El feriado cierra las nuevas plazas del día. Las citas confirmadas se conservan y los pagos que ya están en captura o reportados mantienen su protección. Puedes revisar las citas en [Administración → Sesiones](/admin/bookings).
 
 #### Fechas Bloqueadas
 
@@ -119,7 +87,7 @@ Cada sesion tiene su propia configuracion de disponibilidad.
 
 ### Editar una sesion existente
 
-1. En Sanity Studio, ir a **"Sesiones 1:1"**
+1. En Sanity Studio, ir a **"Sesiones"**
 2. Seleccionar la sesion a editar
 3. Modificar los campos necesarios
 
@@ -135,7 +103,7 @@ Cada sesion tiene su propia configuracion de disponibilidad.
 | **Precio (COP)** | Precio en pesos | 150000 |
 | **Precio (USD)** | Precio en dolares | 40 |
 
-#### Horarios Disponibles (availabilitySchedule)
+#### Horario habitual (weeklySchedule)
 
 Aqui se configuran los horarios de atencion por dia de la semana.
 
@@ -191,7 +159,7 @@ Los datos se cargan automaticamente:
 
 - **Duracion**: Se muestra "60 minutos" (desde `session.duration`)
 - **Modalidad**: Se muestra "Videollamada" (desde `session.deliveryMethod`)
-- **Dias**: Se muestra "Lunes a Viernes" (calculado desde `availabilitySchedule`)
+- **Dias**: Se muestra "Lunes a Viernes" (calculado desde `weeklySchedule`)
 - **Precio**: Se muestra "$150.000 COP" y "~40 USD"
 
 ### Calendario
@@ -214,7 +182,7 @@ Los datos se cargan automaticamente:
 
 ### Ejemplo 1: Configuracion basica
 
-**bookingSettings:**
+**Agenda de la sesión:**
 ```
 Festivos:
 - 2026-01-01, Ano Nuevo, recurrente
@@ -250,7 +218,7 @@ Destacada: Si
 
 ### Ejemplo 2: Configuracion avanzada
 
-**bookingSettings:**
+**Agenda de la sesión:**
 ```
 Festivos:
 - (todos los festivos colombianos)
@@ -296,40 +264,40 @@ Estado: Activa
 
 ### Como agrego un nuevo festivo?
 
-1. Ir a Configuracion de Reservas
-2. En "Dias Festivos", click en "Add item"
+1. Abrir la sesión de canalización en Studio → Feriados y vacaciones
+2. En «Bloquear una fecha», añadir un feriado
 3. Llenar fecha, nombre y si es recurrente
 4. Guardar (Publish)
 
 ### Como bloqueo fechas para vacaciones?
 
-1. Ir a Configuracion de Reservas
+1. Abrir la sesión de canalización en Studio → Feriados y vacaciones
 2. En "Fechas Bloqueadas", click en "Add item"
 3. Poner fecha inicio, fecha fin y motivo
 4. Guardar (Publish)
 
 ### Como cambio los dias de atencion?
 
-1. Ir a Sesiones 1:1 > seleccionar sesion
-2. En "Horarios Disponibles", modificar cada dia
-3. Para cerrar un dia, eliminar todos los items de ese dia
+1. Ir a Sesiones y seleccionar la sesión de canalización
+2. En «Horario habitual · se repite cada semana», modificar las franjas semanales
+3. Para cerrar ese día todas las semanas, eliminar sus franjas. Para una sola fecha, usar «Bloquear una fecha».
 4. Guardar (Publish)
 
 ### Como cambio el precio?
 
-1. Ir a Sesiones 1:1 > seleccionar sesion
+1. Ir a Sesiones y seleccionar la sesión de canalización
 2. Modificar "Precio (COP)" y "Precio (USD)"
 3. Guardar (Publish)
 
 ### Como pauso temporalmente las reservas?
 
-1. Ir a Sesiones 1:1 > seleccionar sesion
+1. Ir a Sesiones y seleccionar la sesión de canalización
 2. Cambiar "Estado" a "Pausada"
 3. Guardar (Publish)
 
 ### Los cambios se ven inmediatamente?
 
-Si, los cambios en Sanity se reflejan en la web en unos segundos (el CDN puede tener cache de hasta 60 segundos).
+Publica el documento y recarga el calendario para ver la agenda actual. El servidor comprueba la agenda publicada al reservar.
 
 ---
 
@@ -337,7 +305,7 @@ Si, los cambios en Sanity se reflejan en la web en unos segundos (el CDN puede t
 
 ### Los festivos no aparecen bloqueados
 
-- Verificar que el documento "Configuracion de Reservas" este publicado
+- Verificar que el documento de canalización este publicado
 - Verificar que las fechas esten en formato correcto (YYYY-MM-DD)
 - Limpiar cache del navegador
 
@@ -349,5 +317,5 @@ Si, los cambios en Sanity se reflejan en la web en unos segundos (el CDN puede t
 
 ### El selector de zona horaria no aparece
 
-- Verificar que haya al menos una zona horaria configurada en bookingSettings
+- Verificar que haya al menos una zona horaria configurada en la sesión
 - Si no hay ninguna, se usan las 4 zonas por defecto automaticamente

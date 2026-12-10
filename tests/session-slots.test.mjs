@@ -202,3 +202,32 @@ test("weekly schedule accepts single-digit hours like 8:00 from Sanity and norma
     );
   }
 });
+
+test("removing one personal holiday restores only that Colombia date and its free slots", () => {
+  const firstTuesday = "2099-10-27";
+  const nextTuesday = "2099-11-03";
+  const thursday = "2099-10-29";
+  const occupied = [{ scheduledAt: new Date(firstTuesday + "T08:00:00-05:00"), duration: 90 }];
+  const schedule = { ...config, weeklySchedule: { ...config.weeklySchedule, friday: [] } };
+  const lookup = (day, holidays, blockedDates = []) =>
+    buildSessionSlots(day, { ...schedule, holidays, blockedDates }, occupied, { now });
+  const firstSlots = lookup(firstTuesday, []).slots;
+  const nextSlots = lookup(nextTuesday, []).slots;
+  assert.ok(firstSlots.some((slot) => slot.available));
+  assert.equal(firstSlots.find((slot) => slot.time === "08:00").available, false);
+  assert.ok(nextSlots.some((slot) => slot.available));
+
+  const holiday = (date) => ({ date, recurring: false });
+  assert.equal(lookup(firstTuesday, [holiday(firstTuesday)]).available, false);
+  assert.deepEqual(lookup(nextTuesday, [holiday(firstTuesday)]).slots, nextSlots);
+  const remaining = [holiday(nextTuesday), holiday(thursday)];
+  for (const day of [firstTuesday, nextTuesday, thursday]) {
+    assert.equal(lookup(day, [...remaining, holiday(firstTuesday)]).available, false);
+  }
+  assert.deepEqual(lookup(firstTuesday, remaining).slots, firstSlots);
+  for (const day of [nextTuesday, thursday, "2099-10-30"]) {
+    assert.equal(lookup(day, remaining).available, false);
+  }
+  assert.equal(lookup(firstTuesday, remaining, [{ startDate: firstTuesday, endDate: thursday }]).available, false);
+  assert.equal(lookup(firstTuesday, [...remaining, { date: "2000-10-27", recurring: true }]).available, false);
+});

@@ -5,18 +5,15 @@ import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { OfferTestimonialsSection } from "@/components/testimonials/OfferTestimonialsSection";
 import { auth } from "@/lib/auth";
-import { getBookingSettings, type WeeklySchedule } from "@/lib/sanity/queries/bookingSettings";
 import { getSessionPresentationLinks } from "@/lib/sanity/queries/session-presentations";
-import { getActiveSession } from "@/lib/sanity/queries/sessionConfig";
-import {
-  getFeaturedSessions,
-  getSessionBySlug,
-  getDeliveryMethodLabel,
-} from "@/lib/sanity/queries/sessions";
+import { getSessionConfig } from "@/lib/sanity/queries/sessionConfig";
+import { getDeliveryMethodLabel } from "@/lib/sanity/queries/sessions";
 import { getTestimonialsByOfferType } from "@/lib/sanity/queries/testimonials";
 import { loadTestimonialsSafely } from "@/lib/testimonials";
 
 import { SesionesPageClient } from "./SesionesPageClient";
+
+import type { WeeklySchedule } from "@/lib/sanity/queries/bookingSettings";
 
 // Datos por defecto si no hay sesion configurada en Sanity
 const DEFAULT_SESSION = {
@@ -116,28 +113,20 @@ export default async function SesionesPage() {
   const userSession = await auth();
 
   // Cargar datos desde Sanity
-  const [sessions, bookingSettings, activeSession, presentations, sessionTestimonials] =
+  const [bookingSettings, presentations, sessionTestimonials] =
     await Promise.all([
-      getFeaturedSessions(1), // Obtener la sesion destacada principal
-      getBookingSettings(),
-      getActiveSession(),
+      getSessionConfig(),
       getSessionPresentationLinks(),
       loadTestimonialsSafely(() => getTestimonialsByOfferType("sessionConfig"), {
         surface: "offer_detail",
       }),
     ]);
 
-  // Usar la primera sesion destacada, o intentar por slug, o usar default
-  let session: Awaited<ReturnType<typeof getSessionBySlug>> = sessions[0] || null;
-  if (!session) {
-    session = await getSessionBySlug("canalizacion");
-    if (!session) {
-      session = await getSessionBySlug("sesion-acompanamiento");
-    }
-  }
-
-  // Preparar datos para el cliente
-  const sessionData = session || DEFAULT_SESSION;
+  const activeSession = bookingSettings?.published && bookingSettings.status === "active"
+    ? bookingSettings
+    : null;
+  const sessionData = activeSession || DEFAULT_SESSION;
+  const schedule = activeSession ? activeSession.weeklySchedule : DEFAULT_SESSION.availabilitySchedule;
   const sessionForCalendar = {
     _id: sessionData._id,
     title: sessionData.title,
@@ -147,7 +136,7 @@ export default async function SesionesPage() {
     priceUSD: sessionData.priceUSD || 100,
     priceEUR: sessionData.priceEUR || 100,
     maxAdvanceBooking: sessionData.maxAdvanceBooking || 30,
-    availabilitySchedule: activeSession?.weeklySchedule ?? sessionData.availabilitySchedule,
+    availabilitySchedule: schedule,
   };
 
   // Datos de la sesion para mostrar en la UI
@@ -156,9 +145,7 @@ export default async function SesionesPage() {
     deliveryMethod: getDeliveryMethodLabel(
       activeSession?.deliveryMethod ?? sessionData.deliveryMethod
     ),
-    availableDays: getAvailableDaysText(
-      activeSession?.weeklySchedule ?? sessionData.availabilitySchedule
-    ),
+    availableDays: getAvailableDaysText(schedule),
     prices: activeSession
       ? [
           activeSession.price > 0 ? `${formatPrice(activeSession.price)} COP` : null,

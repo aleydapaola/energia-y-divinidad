@@ -1,3 +1,4 @@
+import { client } from '@/sanity/lib/client'
 import { sanityFetch } from '@/sanity/lib/fetch'
 import { mainImageProjection, seoProjection } from '@/sanity/lib/projections'
 
@@ -161,20 +162,18 @@ const sessionConfigFields = `
  * Obtiene la configuración de sesión (singleton)
  */
 export async function getSessionConfig(): Promise<SessionConfig | null> {
-  const query = `*[_type == "sessionConfig"][0] {
+  const query = `*[_type == "sessionConfig"] | order((published == true && status == "active") desc, _id asc)[0] {
     ${sessionConfigFields}
   }`
-  return sanityFetch({ query, tags: ['session'] })
+  return client.fetch<SessionConfig | null>(query, {}, { cache: 'no-store' })
 }
 
 /**
  * Obtiene la sesión activa y publicada
  */
 export async function getActiveSession(): Promise<SessionConfig | null> {
-  const query = `*[_type == "sessionConfig" && published == true && status == "active"][0] {
-    ${sessionConfigFields}
-  }`
-  return sanityFetch({ query, tags: ['session'] })
+  const config = await getSessionConfig()
+  return config?.published && config.status === 'active' ? config : null
 }
 
 /**

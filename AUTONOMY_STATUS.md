@@ -1631,3 +1631,11 @@ Siguiente tarea exacta F0.2.3/F2.1: incorporar creación con IDs protegidos desd
   3. **Tests:** añadido `tests/mailchimp-quota.test.mjs`.
 - **Verificación local:** `npm run test:preview` **446/446 PASS**, `npm run typecheck` **PASS (0 errores)**, ESLint dirigido **0 errores**.
 - **Siguiente paso:** verificar despliegue Preview de `feat/free-tier-safeguards` (móvil `375 px` y escritorio) y esperar aprobación explícita antes de llevar a `main`/Production.
+
+## 2026-12-10 · Feriados puntuales en sesiones de canalización
+
+Base de Preview verificada en Git y Vercel: `98e8aff202388319ce4de9cd166f09a7666f9112`, despliegue `dpl_TKfQSeSvVQTBbpjA36Wpjgg4NmoA`. Rama de trabajo `feat/feriados-sesiones`. El editor de Sesiones expone la misma lista de fechas en Horarios y en Feriados y vacaciones. La agenda publicada se lee sin caché para el calendario, la consulta de horas y las nuevas reservas. Se preservan el horario semanal, los bloqueos existentes, las citas y las protecciones de pago. No hay migraciones propias ni fechas precargadas.
+
+Comprobaciones locales con `local:check`, extracción del esquema de Studio, tipos, lint dirigido, build y 478 pruebas aprobadas. El calendario real, con datos ficticios en memoria, deshabilitó uno de dos martes y mantuvo las horas del otro. Al quitar uno de tres feriados se mantuvieron los otros dos. Verificado en navegador aislado, primero a 375 px y luego a 1280 px. La conversión de Colombia a una hora del día siguiente en Madrid mantuvo la fecha de agenda. El checkout simulado de Bre-B y PayPal rechaza una hora seleccionada antes de publicar el feriado sin crear pedido.
+
+Pendiente de verificar el candidato remoto y el recorrido autenticado de publicación y retirada desde Studio en un entorno de prueba aislado. La Preview base pidió autenticación en Vercel. No se editaron datos de agenda reales ni se ejecutaron cobros.

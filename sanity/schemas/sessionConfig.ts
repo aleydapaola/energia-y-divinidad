@@ -10,7 +10,7 @@ export default defineType({
   groups: [
     { name: 'session', title: 'Sesión', default: true },
     { name: 'schedule', title: 'Horarios' },
-    { name: 'holidays', title: 'Festivos y Vacaciones' },
+    { name: 'holidays', title: 'Feriados y vacaciones' },
     { name: 'timezones', title: 'Husos Horarios' },
     { name: 'advanced', title: 'Avanzado' },
     presentationGroup,
@@ -174,12 +174,60 @@ export default defineType({
     }),
 
     // ==========================================
-    // HORARIOS SEMANALES DE DISPONIBILIDAD
+    // FERIADOS PUNTUALES Y HORARIOS SEMANALES
     // ==========================================
     defineField({
+      name: 'holidays',
+      title: 'Bloquear una fecha',
+      description: 'Añade una fecha de Colombia por feriado y publica. Para desbloquearla, elimina su entrada y publica. Las citas confirmadas se conservan. Puedes revisarlas en Administración → Sesiones.',
+      type: 'array',
+      group: ['schedule', 'holidays'],
+      of: [
+        {
+          type: 'object',
+          title: 'Feriado',
+          fields: [
+            {
+              name: 'date',
+              title: 'Fecha',
+              type: 'date',
+              validation: (Rule) => Rule.required(),
+            },
+            {
+              name: 'name',
+              title: 'Nombre del feriado',
+              type: 'string',
+              initialValue: 'Feriado',
+              validation: (Rule) => Rule.required(),
+            },
+            {
+              name: 'recurring',
+              title: 'Se repite cada año',
+              description: 'Activar si este festivo se repite el mismo día cada año (ej: Navidad)',
+              type: 'boolean',
+              initialValue: false,
+            },
+          ],
+          preview: {
+            select: {
+              date: 'date',
+              name: 'name',
+              recurring: 'recurring',
+            },
+            prepare({ date, name, recurring }) {
+              return {
+                title: date || 'Elige una fecha',
+                subtitle: [name, recurring ? 'Cada año' : 'Solo esta fecha'].filter(Boolean).join(' · '),
+              }
+            },
+          },
+        },
+      ],
+    }),
+    defineField({
       name: 'weeklySchedule',
-      title: 'Horarios Semanales de Disponibilidad',
-      description: 'Configura las franjas horarias disponibles para cada día de la semana. Puedes añadir múltiples franjas por día (ej: mañana y tarde).',
+      title: 'Horario habitual · se repite cada semana',
+      description: 'Si quitas todas las franjas de un martes, cierras todos los martes. Para cerrar un solo día, usa «Bloquear una fecha».',
       type: 'object',
       group: 'schedule',
       fields: [
@@ -448,52 +496,6 @@ export default defineType({
     // ==========================================
     // FESTIVOS Y FECHAS BLOQUEADAS
     // ==========================================
-    defineField({
-      name: 'holidays',
-      title: 'Días Festivos',
-      description: 'Días festivos en los que no se aceptan reservas',
-      type: 'array',
-      group: 'holidays',
-      of: [
-        {
-          type: 'object',
-          fields: [
-            {
-              name: 'date',
-              title: 'Fecha',
-              type: 'date',
-              validation: (Rule) => Rule.required(),
-            },
-            {
-              name: 'name',
-              title: 'Nombre del Festivo',
-              type: 'string',
-              validation: (Rule) => Rule.required(),
-            },
-            {
-              name: 'recurring',
-              title: 'Se repite cada año',
-              description: 'Activar si este festivo se repite el mismo día cada año (ej: Navidad)',
-              type: 'boolean',
-              initialValue: false,
-            },
-          ],
-          preview: {
-            select: {
-              date: 'date',
-              name: 'name',
-              recurring: 'recurring',
-            },
-            prepare({ date, name, recurring }) {
-              return {
-                title: name || 'Sin nombre',
-                subtitle: `${date || 'Sin fecha'}${recurring ? ' (recurrente)' : ''}`,
-              }
-            },
-          },
-        },
-      ],
-    }),
     defineField({
       name: 'blockedDates',
       title: 'Fechas Bloqueadas',
