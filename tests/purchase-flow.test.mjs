@@ -756,7 +756,7 @@ test("an occupied session slot is rejected before starting either payment provid
   }
 });
 
-test("a holiday published after selection prevents a new checkout in either payment method", async () => {
+test("a holiday or time block published after selection prevents checkout in either payment method", async () => {
   const { parse, evaluate } = require("groq-js");
   const session = { ...config, _id: "channeling", _type: "sessionConfig", holidays: [] };
   const dataset = [session];
@@ -775,19 +775,25 @@ test("a holiday published after selection prevents a new checkout in either paym
   assert.equal(before._id, session._id);
   const open = await service.sessionAvailability(day, { config: before, reader });
   assert.ok(open.slots.some((slot) => slot.time === "10:00" && slot.available));
-  session.holidays = [{ date: day, recurring: false, name: "Prueba" }];
-  const after = await queries.getActiveSession();
-  assert.equal((await service.sessionAvailability(day, { config: after, reader })).available, false);
-  for (const method of ["breb", "paypal"]) {
-    const h = checkoutHarness({ ...service, schedulingConfig: queries.getSessionConfig });
-    const response = await h.oneTimeCheckout(req({
-      productType: "session", productId: base._id, scheduledAt: new Date(day + "T10:00:00-05:00").toISOString(),
-    }), method);
-    assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /no está disponible en la agenda/);
-    assert.deepEqual(h.providerKeys, []);
-    assert.deepEqual(h.orders, []);
-    assert.equal(h.delivered(), 0);
+  for (const fullDay of [false, true]) {
+    session.holidays = fullDay ? [{ date: day, recurring: false, name: "Prueba" }] : [];
+    session.blockedTimeRanges = fullDay ? [] : [{ date: day, start: "11:00", end: "11:15" }];
+    const after = await queries.getActiveSession();
+    const result = await service.sessionAvailability(day, { config: after, reader });
+    assert.equal(result.available, !fullDay);
+    assert.equal(result.slots.some((slot) => slot.time === "10:00"), false);
+    assert.equal(result.slots.some((slot) => slot.time === "12:00" && slot.available), !fullDay);
+    for (const method of ["breb", "paypal"]) {
+      const h = checkoutHarness({ ...service, schedulingConfig: queries.getSessionConfig });
+      const response = await h.oneTimeCheckout(req({
+        productType: "session", productId: base._id, scheduledAt: new Date(day + "T10:00:00-05:00").toISOString(),
+      }), method);
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /no está disponible en la agenda/);
+      assert.deepEqual(h.providerKeys, []);
+      assert.deepEqual(h.orders, []);
+      assert.equal(h.delivered(), 0);
+    }
   }
   // The existing agenda still controls bookings if Studio contains a second, legacy document.
   session.status = "paused";

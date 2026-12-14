@@ -9,6 +9,7 @@ import { getSessionPresentationLinks } from "@/lib/sanity/queries/session-presen
 import { getSessionConfig } from "@/lib/sanity/queries/sessionConfig";
 import { getDeliveryMethodLabel } from "@/lib/sanity/queries/sessions";
 import { getTestimonialsByOfferType } from "@/lib/sanity/queries/testimonials";
+import { calendarBlockedDates } from "@/lib/session-slots";
 import { loadTestimonialsSafely } from "@/lib/testimonials";
 
 import { SesionesPageClient } from "./SesionesPageClient";
@@ -160,7 +161,7 @@ export default async function SesionesPage() {
 
   // Datos de bookingSettings
   const holidays = bookingSettings?.holidays || [];
-  const blockedDates = bookingSettings?.blockedDates || [];
+  const blockedDates = bookingSettings ? calendarBlockedDates(bookingSettings) : [];
   const timezones = bookingSettings?.availableTimezones || [];
   const timezoneNote =
     bookingSettings?.timezoneNote || "La sesión será en hora de Colombia (GMT-5)";

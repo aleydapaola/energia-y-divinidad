@@ -1,6 +1,14 @@
-import { defineType, defineField } from 'sanity'
+import { defineType, defineField, type StringInputProps } from 'sanity'
 
 import { presentationField, presentationGroup } from './objects/catalogPresentation'
+
+// Keep Studio's field bindings and use the device's time picker (stored as HH:mm).
+function SessionTimeInput(props: StringInputProps) {
+  const elementProps = { ...props.elementProps, type: 'time', style: { minHeight: 44, fontSize: 16 } }
+  return props.renderDefault({ ...props, elementProps })
+}
+
+const clockTime = /^([01]\d|2[0-3]):[0-5]\d$/
 
 export default defineType({
   name: 'sessionConfig',
@@ -174,12 +182,61 @@ export default defineType({
     }),
 
     // ==========================================
-    // FERIADOS PUNTUALES Y HORARIOS SEMANALES
+    // BLOQUEOS PUNTUALES Y HORARIOS SEMANALES
     // ==========================================
     defineField({
+      name: 'blockedTimeRanges',
+      title: 'Bloquear horas de una fecha',
+      description: 'Solo para esa fecha, en hora de Colombia. Añade una entrada por franja y publica. Se ocultarán las sesiones que se crucen con esas horas. Las citas confirmadas se conservan.',
+      type: 'array',
+      group: ['schedule', 'holidays'],
+      of: [
+        {
+          type: 'object',
+          title: 'Franja bloqueada',
+          fields: [
+            {
+              name: 'date',
+              title: 'Fecha en Colombia',
+              type: 'date',
+              validation: (Rule) => Rule.required(),
+            },
+            {
+              name: 'start',
+              title: 'Desde',
+              type: 'string',
+              description: 'Ejemplo 15:00 (3 p. m.)',
+              components: { input: SessionTimeInput },
+              validation: (Rule) => Rule.required().regex(clockTime, { name: 'hora' }),
+            },
+            {
+              name: 'end',
+              title: 'Hasta',
+              type: 'string',
+              description: 'Ejemplo 17:00 (5 p. m.) del mismo día',
+              components: { input: SessionTimeInput },
+              validation: (Rule) => Rule.required().regex(clockTime, { name: 'hora' }).custom((end, context) => {
+                const start = (context.parent as { start?: string } | undefined)?.start
+                return !start || !end || end > start || 'La hora de fin debe ser posterior al inicio, en la misma fecha.'
+              }),
+            },
+          ],
+          preview: {
+            select: { date: 'date', start: 'start', end: 'end' },
+            prepare({ date, start, end }) {
+              return {
+                title: date || 'Elige una fecha',
+                subtitle: `${start || '??:??'} – ${end || '??:??'} · Colombia`,
+              }
+            },
+          },
+        },
+      ],
+    }),
+    defineField({
       name: 'holidays',
-      title: 'Bloquear una fecha',
-      description: 'Añade una fecha de Colombia por feriado y publica. Para desbloquearla, elimina su entrada y publica. Las citas confirmadas se conservan. Puedes revisarlas en Administración → Sesiones.',
+      title: 'Bloquear el día completo',
+      description: 'Cierra todas las horas de la fecha en Colombia. Para reabrir el día, elimina su entrada y publica. Las citas confirmadas se conservan.',
       type: 'array',
       group: ['schedule', 'holidays'],
       of: [
@@ -227,7 +284,7 @@ export default defineType({
     defineField({
       name: 'weeklySchedule',
       title: 'Horario habitual · se repite cada semana',
-      description: 'Si quitas todas las franjas de un martes, cierras todos los martes. Para cerrar un solo día, usa «Bloquear una fecha».',
+      description: 'Los cambios aquí afectan a todas las semanas. Para una sola fecha, usa «Bloquear horas de una fecha» o «Bloquear el día completo».',
       type: 'object',
       group: 'schedule',
       fields: [

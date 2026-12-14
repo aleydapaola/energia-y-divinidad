@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   buildSessionSlots,
+  calendarBlockedDates,
   sessionIntervalsConflict,
   validSessionDate,
 } from "../lib/session-slots.ts";
@@ -37,6 +38,91 @@ test("slots block partial overlaps, retain exact buffer boundaries and stored du
     sessionIntervalsConflict(at("10:00"), 90, { scheduledAt: at("08:00"), duration: null }, config),
     false
   );
+});
+
+test("a one-off 15:00–17:00 block skips overlapping sessions without shifting the weekly grid", () => {
+  const monday = "2026-12-14";
+  const schedule = {
+    ...config,
+    weeklySchedule: { monday: [{ start: "10:00", end: "20:00" }] },
+    blockedTimeRanges: [{ date: monday, start: "15:00", end: "17:00" }],
+  };
+  const starts = (day, duration) =>
+    buildSessionSlots(day, schedule, [], { now: new Date("2026-12-13T23:00Z"), duration })
+      .slots.filter((slot) => slot.available)
+      .map((slot) => slot.time);
+  assert.deepEqual(starts(monday), ["10:00", "12:00", "18:00"]);
+  assert.deepEqual(starts("2026-12-21"), ["10:00", "12:00", "14:00", "16:00", "18:00"]);
+  // A shorter session can finish at 15:00 even with a 30-minute booking buffer.
+  assert.deepEqual(starts(monday, 60), ["10:00", "12:00", "14:00", "18:00"]);
+});
+
+test("several one-off blocks can close a date and be removed separately without reopening bookings or vacations", () => {
+  const morning = { date, start: "08:00", end: "10:00" };
+  const afternoon = { date, start: "13:15", end: "17:30" };
+  const otherDay = { date: "2099-11-02", start: "00:00", end: "24:00" };
+  const vacation = { startDate: "2099-11-03", endDate: "2099-11-05" };
+  const schedule = {
+    ...config,
+    blockedDates: [vacation],
+    blockedTimeRanges: [morning, afternoon, otherDay],
+  };
+  const occupied = [{ scheduledAt: at("10:00"), duration: 90 }];
+  const remaining = () => buildSessionSlots(date, schedule, occupied, { now });
+  assert.deepEqual(
+    remaining().slots.map((slot) => slot.time),
+    ["10:00"]
+  );
+  assert.equal(remaining().available, false);
+  const otherClosed = { startDate: otherDay.date, endDate: otherDay.date };
+  assert.deepEqual(calendarBlockedDates(schedule), [vacation, otherClosed]);
+  // Overlapping blocks are additive, including the last five minutes of this block.
+  schedule.blockedTimeRanges.push({ date, start: "09:45", end: "10:05" });
+  assert.deepEqual(remaining().slots, []);
+  assert.deepEqual(calendarBlockedDates(schedule), [
+    vacation,
+    { startDate: date, endDate: date },
+    otherClosed,
+  ]);
+  schedule.blockedTimeRanges = [afternoon, otherDay];
+  assert.deepEqual(
+    remaining().slots.map(({ time, available }) => [time, available]),
+    [
+      ["08:00", true],
+      ["10:00", false],
+    ]
+  );
+  assert.deepEqual(calendarBlockedDates(schedule), [vacation, otherClosed]);
+  assert.equal(buildSessionSlots(vacation.startDate, schedule, [], { now }).available, false);
+});
+
+test("a malformed imported block cannot open that date or disable other dates", () => {
+  for (const end of ["15:00", "14:00", "25:00", ""]) {
+    const schedule = { ...config, blockedTimeRanges: [{ date, start: "15:00", end }] };
+    assert.throws(() => buildSessionSlots(date, schedule, [], { now }), /inválid/);
+    assert.deepEqual(calendarBlockedDates(schedule), [{ startDate: date, endDate: date }]);
+    assert.equal(buildSessionSlots("2099-11-02", schedule, [], { now }).available, true);
+  }
+});
+
+test("Colombia date and minute boundaries apply to rescheduling before any write", async () => {
+  let writes = 0;
+  const db = singleBookingDb(candidate, () => {
+    writes++;
+  });
+  const schedule = {
+    ...config,
+    weeklySchedule: { monday: [{ start: "19:00", end: "24:00" }] },
+    blockedTimeRanges: [{ date, start: "20:29", end: "21:00" }],
+  };
+  const service = loadScheduling(db, schedule);
+  const move = (time) =>
+    service.moveSessionBooking({ id: "test", actorId: "owner", newDate: at(time) });
+  assert.equal(at("19:00").toISOString().slice(0, 10), "2099-10-27");
+  await assert.rejects(move("19:00"), /no está disponible en la agenda/);
+  assert.equal(writes, 0);
+  await move("21:00");
+  assert.equal(writes, 1);
 });
 
 test("availability respects Colombia day, tomorrow lead time, holidays, blocks and maximum advance", () => {

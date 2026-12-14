@@ -1,3 +1,9 @@
+export interface SessionTimeBlock {
+  date: string;
+  start: string;
+  end: string;
+}
+
 export interface SessionSchedule {
   title: string;
   duration: number;
@@ -14,6 +20,7 @@ export interface SessionSchedule {
   >;
   holidays?: { date: string; recurring: boolean }[];
   blockedDates?: { startDate: string; endDate: string }[];
+  blockedTimeRanges?: SessionTimeBlock[];
 }
 
 export interface SessionInterval {
@@ -147,6 +154,16 @@ export function buildSessionSlots(
     const [h, m] = normalized.split(":").map(Number);
     return h * 60 + m;
   };
+  const blocks = (config.blockedTimeRanges ?? [])
+    .filter((block) => block.date === date)
+    .map((block) => {
+      const start = toMinutes(block.start);
+      const end = toMinutes(block.end);
+      if (start >= end) {
+        throw new Error("Bloqueo horario inválido");
+      }
+      return { start, end };
+    });
   const timeLabel = (minutes: number) =>
     `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   const slots: { time: string; available: boolean; label: string }[] = [];
@@ -159,6 +176,11 @@ export function buildSessionSlots(
       throw new Error("Franja de agenda inválida");
     }
     for (let minute = first; minute + duration <= end; minute += step) {
+      // Keep the normal start times. Only session time overlaps a block, not the
+      // buffer between bookings. Both endpoints may touch without overlapping.
+      if (blocks.some((block) => minute < block.end && minute + duration > block.start)) {
+        continue;
+      }
       const time = timeLabel(minute);
       if (seen.has(time)) {
         continue;
@@ -182,4 +204,24 @@ export function buildSessionSlots(
     date,
     ...(!ranges.length ? { reason: "No hay horario disponible este día" } : {}),
   };
+}
+
+/** Grey out a date in both public calendars if its blocks remove every start. */
+export function calendarBlockedDates(config: SessionSchedule) {
+  const ranges = [...(config.blockedDates ?? [])];
+  const dates = new Set(config.blockedTimeRanges?.map((block) => block.date));
+  for (const date of dates) {
+    if (!validSessionDate(date)) {
+      continue;
+    }
+    try {
+      if (buildSessionSlots(date, config, []).slots.length) {
+        continue;
+      }
+    } catch {
+      // Invalid imported hours must not take down the calendar for other dates.
+    }
+    ranges.push({ startDate: date, endDate: date });
+  }
+  return ranges;
 }

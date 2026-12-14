@@ -11,6 +11,8 @@ import {
   WeeklySchedule,
 } from './sessionConfig'
 
+import type { SessionTimeBlock } from '@/lib/session-slots'
+
 // Re-export types with legacy names for compatibility
 export interface Session {
   _id: string
@@ -46,6 +48,7 @@ export interface Session {
   contraindications?: any[]
   holidays?: Array<{ date: string; name: string; recurring: boolean }>
   blockedDates?: Array<{ startDate: string; endDate: string; reason?: string }>
+  blockedTimeRanges?: SessionTimeBlock[]
   availableTimezones?: Array<{ label: string; value: string; offsetHours: number; isDefault: boolean }>
   timezoneNote?: string
   seo?: { metaTitle?: string; metaDescription?: string }

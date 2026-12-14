@@ -2,6 +2,8 @@ import { client } from '@/sanity/lib/client'
 import { sanityFetch } from '@/sanity/lib/fetch'
 import { mainImageProjection, seoProjection } from '@/sanity/lib/projections'
 
+import type { SessionTimeBlock } from '@/lib/session-slots'
+
 // ==========================================
 // INTERFACES
 // ==========================================
@@ -75,6 +77,7 @@ export interface SessionConfig {
   // Festivos y bloqueos
   holidays?: Holiday[]
   blockedDates?: BlockedDateRange[]
+  blockedTimeRanges?: SessionTimeBlock[]
   // Husos horarios
   availableTimezones?: Timezone[]
   timezoneNote?: string
@@ -126,6 +129,7 @@ const sessionConfigFields = `
   bufferTime,
   bookingLeadTime,
   maxAdvanceBooking,
+  blockedTimeRanges[] { date, start, end },
   holidays[] {
     date,
     name,

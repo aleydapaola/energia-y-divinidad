@@ -13,16 +13,27 @@ Esta guia explica como configurar los detalles de sesiones, dias habiles, festiv
 
 En Studio abre **Sesiones** y elige el documento existente de canalización. La agenda, los feriados y las vacaciones se publican desde ese mismo documento (`sessionConfig`).
 
-### Bloquear o desbloquear una fecha
+### Bloquear solo unas horas
 
-1. Abre **Horarios** o **Feriados y vacaciones** y busca **Bloquear una fecha**. Ambas pestañas muestran la misma lista.
+1. En **Horarios** o **Feriados y vacaciones**, busca **Bloquear horas de una fecha**. Ambas pestañas muestran la misma lista.
+2. Añade una **Franja bloqueada**. Por ejemplo, selecciona el lunes 14 de diciembre de 2026 y marca **Desde** las 15:00 (3 p. m.) **Hasta** las 17:00 (5 p. m.), en hora de Colombia. El fin debe ser posterior al inicio y del mismo día.
+3. Si también necesitas cerrar otra franja, añade otra entrada con la misma fecha. Pulsa **Publicar**.
+4. Para reabrir una franja, elimina únicamente esa entrada y vuelve a publicar. Se respetan las reservas existentes y los demás bloqueos.
+
+Se oculta cualquier sesión que coincida en parte o por completo con la franja. Por ejemplo, se oculta una de 14:00 a 15:30. Se mantienen los turnos habituales que terminan a las 15:00 o empiezan a las 17:00, si están libres. Si no queda ningún turno, la fecha aparece deshabilitada. El siguiente lunes conserva su horario habitual.
+
+### Bloquear o desbloquear un día completo
+
+1. Abre **Horarios** o **Feriados y vacaciones** y busca **Bloquear el día completo**.
 2. Añade un feriado y elige la fecha según la hora de Colombia. Puedes cambiar el nombre propuesto. Deja **Se repite cada año** desactivado para un cierre puntual.
 3. Para cerrar varios días sueltos, añade una entrada por fecha. Pulsa **Publicar** para aplicar los cambios.
 4. Para reabrir uno, localiza su fecha completa, elimina solo esa entrada desde su menú y publica. Se ofrecerán las franjas permitidas por el horario habitual, las reservas y los demás bloqueos.
 
 En **Horario habitual · se repite cada semana**, quitar las franjas de un día de la semana afecta a todas sus apariciones. Si encuentras un día semanal vacío y desconoces el motivo, confirma con Aleyda qué franjas deben volver antes de editarlo.
 
-El feriado cierra las nuevas plazas del día. Las citas confirmadas se conservan y los pagos que ya están en captura o reportados mantienen su protección. Puedes revisar las citas en [Administración → Sesiones](/admin/bookings).
+Si ya cerraste todo el día y quieres bloquear solo unas horas, añade las franjas, quita el cierre de día completo y publica ambos cambios juntos. Revisa también que la fecha no esté dentro de unas vacaciones.
+
+Los bloqueos afectan a las nuevas reservas de canalización. Las citas confirmadas se conservan y los pagos que ya están en captura o reportados mantienen su protección. Puedes revisar las citas en [Administración → Sesiones](/admin/bookings).
 
 #### Fechas Bloqueadas
 
@@ -265,7 +276,7 @@ Estado: Activa
 ### Como agrego un nuevo festivo?
 
 1. Abrir la sesión de canalización en Studio → Feriados y vacaciones
-2. En «Bloquear una fecha», añadir un feriado
+2. En «Bloquear el día completo», añadir un feriado
 3. Llenar fecha, nombre y si es recurrente
 4. Guardar (Publish)
 

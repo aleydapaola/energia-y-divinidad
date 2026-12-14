@@ -53,20 +53,28 @@ La seccion **Sesiones** contiene TODA la configuracion de tu sesion: informacion
 | Pestana | Que contiene |
 |---------|--------------|
 | **Sesion** | Titulo, descripcion, imagen, precio, duracion |
-| **Horarios** | Tus franjas horarias semanales |
-| **Festivos y Vacaciones** | Dias festivos y fechas bloqueadas |
+| **Horarios** | Bloqueos puntuales y horario semanal |
+| **Feriados y vacaciones** | Horas, días completos y periodos bloqueados |
 | **Husos Horarios** | Zonas horarias para clientes internacionales |
 | **Avanzado** | SEO, formularios, estado |
 
 ---
 
-## 2. Configurar tu Horarios Semanales
+## 2. Horarios de canalización
+
+### Cerrar unas horas de un solo día
+
+En **Horarios → Bloquear horas de una fecha**, añade una franja. Elige la fecha en Colombia y marca **Desde** y **Hasta**. Por ejemplo, el lunes 14 de diciembre, de **15:00 a 17:00**. Pulsa **Publicar**. Las citas que se crucen con esa franja dejarán de ofrecerse. El resto del lunes y los demás lunes mantienen sus horarios. Las reservas confirmadas se conservan.
+
+Puedes añadir varias franjas con la misma fecha. Para reabrir una, elimina esa entrada y publica. Si antes bloqueaste el día completo, quita también ese bloqueo antes de publicar.
+
+### Cambiar el horario de todas las semanas
 
 En la pestana **Horarios**, configura las franjas horarias para cada dia.
 
 **IMPORTANTE**: Puedes agregar MULTIPLES franjas por dia (manana y tarde).
 
-**Tus horarios actuales:**
+**Ejemplo de horario semanal**
 
 | Dia | Franja 1 | Franja 2 |
 |-----|----------|----------|
@@ -97,7 +105,7 @@ El sistema automaticamente:
 
 ## 3. Agregar Dias Festivos
 
-En la pestana **Festivos y Vacaciones**, seccion **Dias Festivos**:
+En **Feriados y vacaciones**, abre **Bloquear el día completo**.
 
 1. Haz clic en **Add item** para cada festivo
 2. Completa:
@@ -132,7 +140,7 @@ En la pestana **Festivos y Vacaciones**, seccion **Dias Festivos**:
 
 ## 4. Bloquear Fechas (vacaciones, retiros)
 
-En la pestana **Festivos y Vacaciones**, seccion **Fechas Bloqueadas**:
+En **Feriados y vacaciones**, abre **Fechas Bloqueadas**.
 
 1. Haz clic en **Add item**
 2. Completa:

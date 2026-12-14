@@ -16,6 +16,7 @@ import { getSessionBySlug ,
   getDeliveryMethodLabel,
   formatDuration,
 } from '@/lib/sanity/queries/sessions'
+import { calendarBlockedDates } from '@/lib/session-slots'
 
 interface SessionPageProps {
   params: Promise<{ slug: string }>
@@ -278,7 +279,7 @@ export default async function SessionDetailPage({ params }: SessionPageProps) {
             <SessionBookingSection
               session={session}
               holidays={session.holidays || []}
-              blockedDates={session.blockedDates || []}
+              blockedDates={calendarBlockedDates(session)}
               timezones={session.availableTimezones || []}
               timezoneNote={session.timezoneNote}
               weeklySchedule={session.weeklySchedule}

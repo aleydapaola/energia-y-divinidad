@@ -276,7 +276,7 @@ export function BookingCalendar({
       {/* Layout vertical: Calendario arriba, horarios abajo */}
       <div className="space-y-0">
         {/* Calendario - Ocupa todo el ancho */}
-        <div className="p-3 sm:p-4 md:p-6 border-b border-gray-200 min-h-[320px] sm:min-h-[380px] md:min-h-[500px]">
+        <div className="px-1 py-3 sm:p-4 md:p-6 border-b border-gray-200 min-h-[320px] sm:min-h-[380px] md:min-h-[500px]">
           <style
             dangerouslySetInnerHTML={{
               __html: `
@@ -299,6 +299,11 @@ export function BookingCalendar({
             }
 
             .booking-calendar .rdp-month {
+              width: 100%;
+            }
+
+            .booking-calendar .rdp-month_grid {
+              table-layout: fixed;
               width: 100%;
             }
 
@@ -353,6 +358,7 @@ export function BookingCalendar({
 
             .booking-calendar .rdp-day {
               padding: 0.1rem;
+              min-width: 0;
             }
 
             /* Estilos base para botones de día (react-day-picker v9) */
@@ -360,7 +366,7 @@ export function BookingCalendar({
               width: 100%;
               height: 100%;
               min-height: 2.75rem;
-              min-width: 2.75rem;
+              min-width: 0;
               display: flex;
               align-items: center;
               justify-content: center;
@@ -388,7 +394,6 @@ export function BookingCalendar({
             @media (min-width: 640px) {
               .booking-calendar .rdp-day button {
                 min-height: 3rem;
-                min-width: 3rem;
                 font-size: 1rem;
               }
             }
@@ -396,7 +401,6 @@ export function BookingCalendar({
             @media (min-width: 768px) {
               .booking-calendar .rdp-day button {
                 min-height: 3.5rem;
-                min-width: 3.5rem;
                 font-size: 1.0625rem;
               }
             }
@@ -490,7 +494,7 @@ export function BookingCalendar({
             onSelect={handleDateSelect}
             disabled={disabledDays}
             locale={esRdp}
-            className="booking-calendar"
+            className="booking-calendar px-0 sm:px-3"
             modifiers={{
               available: (checkDate) => isDateAvailableLocal(checkDate) && !isPastDate(checkDate),
             }}
