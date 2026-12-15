@@ -25,6 +25,9 @@ function load(path, deps = {}) {
       return load("lib/commercial-policy.ts");
     }
 
+    if (name === "./payment-methods") {
+      return load("lib/checkout/payment-methods.ts");
+    }
     if (name === "@/lib/checkout/hold-store") {
       return holdStore;
     }

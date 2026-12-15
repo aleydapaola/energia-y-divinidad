@@ -11,7 +11,7 @@ import {
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
 import { digitalCartPaymentMethods, productPaymentMethods } from "@/lib/digital-products/prices";
-import { purchaseMethods } from "@/lib/purchase-methods";
+import { checkoutEndpoint, purchaseMethods } from "@/lib/purchase-methods";
 type Product = {
   id: string;
   title: string;
@@ -69,13 +69,20 @@ export function DigitalProductCheckout({
   const router = useRouter();
   const available = digitalCartPaymentMethods(products);
   const [selectedMethod, setMethod] = useState<string>(available[0] || "");
-  const method = available.find((value) => value === selectedMethod) || available[0] || "";
+  const method =
+    selectedMethod === "other_manual" && available.length
+      ? "other_manual"
+      : available.find((value) => value === selectedMethod) || available[0] || "";
+  const [otherCurrency, setOtherCurrency] = useState<"COP" | "USD">("USD");
   const [installmentCount, setInstallmentCount] = useState(1);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const currency: "COP" | "USD" = method === "breb_manual" ? "COP" : "USD";
+  const selectedCurrency = method === "breb_manual" ? "COP" : "USD";
+  const requestCurrency = available.length === 1 && available[0] === "breb_manual" ? "COP" : "USD";
+  const manualCurrency = available.length > 1 ? otherCurrency : requestCurrency;
+  const currency = method === "other_manual" ? manualCurrency : selectedCurrency;
   const price = (product: Product) => (currency === "COP" ? product.price : product.priceUSD);
   const baseAmount =
     products.reduce((total, product) => total + Math.round((price(product) ?? 0) * 100), 0) / 100;
@@ -118,29 +125,24 @@ export function DigitalProductCheckout({
       } catch {
         guestCheckoutKey.current ||= crypto.randomUUID();
       }
-      const response = await fetch(
-        `/api/checkout/${method === "breb_manual" ? "breb" : "paypal"}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            productType: "product",
-            ...(cart
-              ? {
-                  products: products.map((product) => ({ id: product.id, amount: price(product) })),
-                }
-              : { productId: products[0].id }),
-            ...(effectiveInstallmentCount > 1
-              ? { installmentCount: effectiveInstallmentCount }
-              : {}),
-            checkoutKey: guestCheckoutKey.current,
-            currency,
-            amount,
-            guestEmail: customerEmail,
-            guestName: session?.user?.name || name,
-          }),
-        }
-      );
+      const response = await fetch(checkoutEndpoint(method), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productType: "product",
+          ...(cart
+            ? {
+                products: products.map((product) => ({ id: product.id, amount: price(product) })),
+              }
+            : { productId: products[0].id }),
+          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
+          checkoutKey: guestCheckoutKey.current,
+          currency,
+          amount,
+          guestEmail: customerEmail,
+          guestName: session?.user?.name || name,
+        }),
+      });
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error);
@@ -156,14 +158,20 @@ export function DigitalProductCheckout({
       setBusy(false);
     }
   }
-  const paymentLabel = method === "breb_manual" ? "Continuar con Bre-B" : "Continuar con PayPal";
+  const continueLabel = method === "breb_manual" ? "Continuar con Bre-B" : "Continuar con PayPal";
+  const paymentLabel =
+    method === "other_manual" ? `Solicitar pago de ${formatAmount(amount)}` : continueLabel;
   return (
     <form onSubmit={submit} className="bg-white p-6 rounded-2xl space-y-5 min-w-0 break-words">
       <h2 className="text-2xl">{cart ? "Completar pedido" : `Comprar ${products[0].title}`}</h2>
       <fieldset className="space-y-3 min-w-0">
         <legend className="mb-2">Método de pago</legend>
         {purchaseMethods("colombia")
-          .filter((option) => available.some((method) => method === option.method))
+          .filter((option) =>
+            option.method === "other_manual"
+              ? available.length > 0
+              : available.some((method) => method === option.method)
+          )
           .map((option) => (
             <label
               key={option.method}
@@ -179,11 +187,28 @@ export function DigitalProductCheckout({
               />
               <span className="min-w-0 break-words">
                 <strong>{option.label}</strong>
-                <span className="block text-sm">{option.description}</span>
+                <span className="block text-sm">
+                  {option.method === "other_manual"
+                    ? "Acuerda el medio con Aleyda por WhatsApp o correo. La compra se activa cuando verifique el ingreso."
+                    : option.description}
+                </span>
               </span>
             </label>
           ))}
       </fieldset>
+      {method === "other_manual" && available.length > 1 && (
+        <label className="block">
+          Moneda del pedido
+          <select
+            className="mt-1 block w-full min-h-11 rounded-lg border px-3"
+            value={currency}
+            onChange={(event) => setOtherCurrency(event.target.value === "COP" ? "COP" : "USD")}
+          >
+            <option value="USD">Dólares (USD)</option>
+            <option value="COP">Pesos colombianos (COP)</option>
+          </select>
+        </label>
+      )}
       {method && baseAmount > 0 && !cart && (
         <InstallmentSelector
           config={singleProductInstallments}
@@ -294,8 +319,8 @@ export function DigitalProductCheckout({
         </div>
       ) : (
         <p>
-          {resolveItemInstruction(products[0], driveDelivery)}{" "}
-          Recibirás un correo con el acceso a tu cuenta.
+          {resolveItemInstruction(products[0], driveDelivery)} Recibirás un correo con el acceso a
+          tu cuenta.
         </p>
       )}
       <PurchasePolicy

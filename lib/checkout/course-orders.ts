@@ -38,6 +38,26 @@ export async function createCourseCatalogOrder(
           "Tienes un acuerdo personalizado para esta formación. Paga desde Mi cuenta → Cuotas."
         );
       }
+      // Reopening the same signed-in request must not produce another pending sale.
+      if (data.userId && data.paymentMethod === "OTHER_MANUAL" && data.metadata) {
+        const previous = await tx.order.findFirst({
+          where: {
+            userId: data.userId,
+            orderType: "COURSE",
+            itemId: data.itemId,
+            paymentMethod: "OTHER_MANUAL",
+            paymentStatus: "PENDING",
+            amount: data.amount,
+            currency: data.currency,
+            discountCodeId: data.discountCodeId ?? null,
+            metadata: { equals: data.metadata },
+          },
+          include: { user: true },
+        });
+        if (previous) {
+          return previous;
+        }
+      }
     }
     return tx.order.create({ data, include: { user: true } });
   });

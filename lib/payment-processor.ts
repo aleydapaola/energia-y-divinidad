@@ -78,7 +78,9 @@ export async function processApprovedPayment(
   options?: { skipEmail?: boolean; transactionId?: string }
 ): Promise<ProcessPaymentResult> {
   if (
-    !["PAYPAL_DIRECT", "PAYPAL_CARD", "BREB_MANUAL", "FREE"].includes(order.paymentMethod || "")
+    !["PAYPAL_DIRECT", "PAYPAL_CARD", "BREB_MANUAL", "OTHER_MANUAL", "FREE"].includes(
+      order.paymentMethod || ""
+    )
   ) {
     return {
       success: false,
@@ -101,10 +103,24 @@ export async function processApprovedPayment(
         });
         if (
           !fresh ||
-          !["PAYPAL_DIRECT", "PAYPAL_CARD", "BREB_MANUAL", "FREE"].includes(fresh.paymentMethod) ||
+          !["PAYPAL_DIRECT", "PAYPAL_CARD", "BREB_MANUAL", "OTHER_MANUAL", "FREE"].includes(
+            fresh.paymentMethod
+          ) ||
           !["COMPLETED", "PROCESSING"].includes(fresh.paymentStatus)
         ) {
           return { success: false, error: "El pago no está verificado" };
+        }
+        if (fresh.paymentMethod === "OTHER_MANUAL") {
+          const proof = (fresh.metadata ?? {}) as Record<string, unknown>;
+          if (
+            !proof.manuallyConfirmedBy ||
+            !proof.paymentMethodName ||
+            !proof.transactionReference ||
+            proof.amountMatches !== true ||
+            proof.receivedAmount !== Number(fresh.amount)
+          ) {
+            return { success: false, error: "El ingreso requiere verificación manual" };
+          }
         }
         if (fresh.orderType === "PRODUCT" && fresh.digitalProducts?.length) {
           if (fresh.paymentStatus !== "COMPLETED") {
@@ -142,6 +158,26 @@ export async function processApprovedPayment(
                 orderId: fresh.id,
               })),
             });
+            if ((fresh.metadata as { installmentPlan?: unknown } | null)?.installmentPlan) {
+              // Only a single digital item can be purchased in installments.
+              const { createInstallmentPlanFromFirstOrder } =
+                await import("@/lib/services/installments");
+              const entitlement = await lock.entitlement.findFirstOrThrow({
+                where: { orderId: fresh.id, userId, type: "PRODUCT", resourceId: fresh.itemId },
+                select: { id: true },
+              });
+              const plan = await createInstallmentPlanFromFirstOrder(
+                {
+                  order: fresh,
+                  userId,
+                  entitlementId: entitlement.id,
+                },
+                lock
+              );
+              if (!plan) {
+                throw new Error("No se pudo crear el plan de cuotas del producto.");
+              }
+            }
             digitalConfirmation = { order: fresh, userId, setPasswordToken };
           }
           return { success: true, userId };
@@ -718,7 +754,10 @@ async function sendConfirmationEmail(
       itemName: order.itemName,
       amount: Number(order.amount),
       currency: order.currency as "COP" | "USD" | "EUR",
-      paymentMethod: order.paymentMethod || "Tarjeta",
+      paymentMethod:
+        order.paymentMethod === "OTHER_MANUAL"
+          ? "Otro medio de pago"
+          : order.paymentMethod || "Tarjeta",
       transactionId,
       setPasswordToken,
       sessionDate,
@@ -869,7 +908,10 @@ async function sendAdminSaleNotification(
       itemName: order.itemName,
       amount: Number(order.amount),
       currency: order.currency as "COP" | "USD" | "EUR",
-      paymentMethod: order.paymentMethod || "Tarjeta",
+      paymentMethod:
+        order.paymentMethod === "OTHER_MANUAL"
+          ? "Otro medio de pago"
+          : order.paymentMethod || "Tarjeta",
       orderNumber: order.orderNumber,
       transactionId,
       // Datos específicos según tipo

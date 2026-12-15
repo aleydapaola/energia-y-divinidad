@@ -22,7 +22,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   const body = z
     .object({
-      transactionReference: z.string().trim().min(3).max(120),
+      paymentMethodName: z
+        .string()
+        .trim()
+        .min(2)
+        .max(80)
+        .regex(/^[^<>\p{Cc}]+$/u)
+        .optional(),
+      transactionReference: z
+        .string()
+        .trim()
+        .min(3)
+        .max(120)
+        .regex(/^[^<>\p{Cc}]+$/u),
       // The account QR carries no amount, so the operator must state what arrived.
       receivedAmount: z.number().positive().finite(),
       verifiedInAccount: z.literal(true),
@@ -44,6 +56,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const expectedAmount = Math.round(Number(order.amount) * 100) / 100;
   const receivedAmount = Math.round(body.data.receivedAmount * 100) / 100;
   const amountMatches = receivedAmount === expectedAmount;
+  const isOther = order.paymentMethod === "OTHER_MANUAL";
+  const methodName = isOther ? body.data.paymentMethodName : undefined;
+  if (isOther && !methodName) {
+    return NextResponse.json({ error: "Indica el medio de pago acordado." }, { status: 400 });
+  }
+  if (isOther && (!amountMatches || receivedAmount !== body.data.receivedAmount)) {
+    return NextResponse.json(
+      {
+        error: `El ingreso debe coincidir con el pedido de ${expectedAmount} ${order.currency}. Revisa el importe y la moneda antes de confirmar.`,
+      },
+      { status: 409 }
+    );
+  }
   if (!amountMatches && !body.data.amountDiscrepancyReason) {
     return NextResponse.json(
       {
@@ -54,11 +79,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 409 }
     );
   }
-  if (order.paymentMethod !== "BREB_MANUAL") {
+  if (!isOther && order.paymentMethod !== "BREB_MANUAL") {
     return NextResponse.json(
       {
         error:
-          "Solo se confirman manualmente pedidos Bre-B. Los pedidos históricos requieren revisión.",
+          "Solo se pueden confirmar los pagos por Bre-B u otro medio acordado. Los pedidos históricos requieren revisión.",
       },
       { status: 400 }
     );
@@ -74,13 +99,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 409 }
     );
   }
-  const digitalOrder = (order.metadata as { digitalProductOrder?: boolean } | null)?.digitalProductOrder;
+  const digitalOrder = (order.metadata as { digitalProductOrder?: boolean } | null)
+    ?.digitalProductOrder;
   const transactionReference = body.data.transactionReference;
   const operatorId = session.user.id;
   const finalize = async (tx: Prisma.TransactionClient) => {
     if (digitalOrder) {
       const changed = await tx.order.updateMany({
-        where: { id, paymentStatus: "PROCESSING" }, data: { paymentStatus: "COMPLETED" },
+        where: { id, paymentStatus: "PROCESSING" },
+        data: { paymentStatus: "COMPLETED" },
       });
       if (!changed.count) {
         return;
@@ -113,10 +140,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           body.data.amountDiscrepancyReason ||
           body.data.notes ||
           (process.env.VERCEL_ENV !== "production" &&
-          (order.metadata as { brebSimulation?: boolean } | null)?.brebSimulation
+          (isOther || (order.metadata as { brebSimulation?: boolean } | null)?.brebSimulation)
             ? "Simulación de Preview comprobada; no se ha recibido dinero real"
             : "Ingreso comprobado en la cuenta receptora"),
         metadata: {
+          ...(methodName ? { paymentMethodName: methodName } : {}),
           transactionReference: body.data.transactionReference,
           expectedAmount,
           receivedAmount,
@@ -132,7 +160,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const used = await tx.order.findFirst({
       where: {
         id: { not: id },
-        paymentMethod: order.paymentMethod,
+        paymentMethod: { in: ["BREB_MANUAL", "OTHER_MANUAL"] },
         paymentStatus: { in: ["PROCESSING", "COMPLETED"] },
         metadata: { path: ["transactionReference"], equals: body.data.transactionReference },
       },
@@ -141,11 +169,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return false;
     }
     const result = await tx.order.updateMany({
-      where: { id, paymentStatus: "PENDING" },
+      where: {
+        id,
+        paymentStatus: "PENDING",
+        amount: order.amount,
+        currency: order.currency,
+        paymentMethod: order.paymentMethod,
+      },
       data: {
         paymentStatus: "PROCESSING",
         metadata: {
           ...(order.metadata as object),
+          ...(methodName ? { paymentMethodName: methodName } : {}),
           transactionReference: body.data.transactionReference,
           receivedAmount,
           amountMatches,
@@ -159,10 +194,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (result.count || !digitalOrder) {
       return result.count === 1;
     }
-    return !!await tx.order.findFirst({ where: {
-      id, paymentStatus: { in: ["PROCESSING", "COMPLETED"] },
-      metadata: { path: ["transactionReference"], equals: transactionReference },
-    } });
+    return !!(await tx.order.findFirst({
+      where: {
+        id,
+        paymentStatus: { in: ["PROCESSING", "COMPLETED"] },
+        metadata: { path: ["transactionReference"], equals: transactionReference },
+      },
+    }));
   });
   if (!claimed) {
     return NextResponse.json(
@@ -184,7 +222,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!result.success) {
     if (!digitalOrder) {
       await prisma.order.updateMany({
-        where: { id, paymentStatus: "PROCESSING" }, data: { paymentStatus: "PENDING" },
+        where: { id, paymentStatus: "PROCESSING" },
+        data: { paymentStatus: "PENDING" },
       });
     }
     return NextResponse.json(
@@ -195,11 +234,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!digitalOrder) {
     await prisma.$transaction(finalize);
   }
-  if (!digitalOrder && (order.metadata as { deliveryProvider?: string } | null)?.deliveryProvider === "GOOGLE_DRIVE") {
+  if (
+    !digitalOrder &&
+    (order.metadata as { deliveryProvider?: string } | null)?.deliveryProvider === "GOOGLE_DRIVE"
+  ) {
     try {
-      const { deliverOrderDriveProducts } = await import("@/lib/digital-products/drive-auto-delivery");
+      const { deliverOrderDriveProducts } =
+        await import("@/lib/digital-products/drive-auto-delivery");
       await deliverOrderDriveProducts(order.id);
-    } catch { console.warn("Entrega Drive pendiente; no se vuelve a confirmar el cobro."); }
+    } catch {
+      console.warn("Entrega Drive pendiente; no se vuelve a confirmar el cobro.");
+    }
   }
   return NextResponse.json({ success: true });
 }

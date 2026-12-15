@@ -13,7 +13,7 @@ import { getAppUrl } from "@/lib/utils";
 import { client } from "@/sanity/lib/client";
 import { COURSES_BY_IDS_QUERY } from "@/sanity/lib/queries";
 
-type PaymentMethod = "breb_manual" | "FREE" | "paypal_direct" | "paypal_card";
+type PaymentMethod = "other_manual" | "breb_manual" | "FREE" | "paypal_direct" | "paypal_card";
 
 interface CartItem {
   courseId: string;
@@ -25,6 +25,7 @@ interface CheckoutBody {
   items: CartItem[];
   currency: "COP" | "USD";
   paymentMethod: PaymentMethod;
+  amount?: number;
   discountCode?: string;
   installmentCount?: number;
 }
@@ -59,8 +60,15 @@ export async function POST(request: NextRequest) {
     const hasInstallments = Boolean(installmentCount && installmentCount > 1);
     const breb = paymentMethod === "breb_manual" ? getBrebConfiguration() : null;
 
-    if (!["breb_manual", "paypal_direct", "paypal_card", "FREE"].includes(paymentMethod)) {
-      return NextResponse.json({ error: "Selecciona PayPal o Bre-B." }, { status: 400 });
+    if (
+      !["other_manual", "breb_manual", "paypal_direct", "paypal_card", "FREE"].includes(
+        paymentMethod
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Selecciona PayPal o Bre-B, o solicita otro medio." },
+        { status: 400 }
+      );
     }
     if (breb && (!breb.enabled || currency !== "COP")) {
       return NextResponse.json(
@@ -247,11 +255,25 @@ export async function POST(request: NextRequest) {
       ? installmentPlanMeta.installmentAmount
       : Math.max(0, subtotal - discountAmount);
 
-    // Generar referencia
-    const reference = `${paymentMethod === "breb_manual" ? "BREB" : "PP"}-${randomUUID()}`;
-    if (paymentMethod === "breb_manual") {
-      await allowOrderInBrowser(reference);
+    if (
+      paymentMethod === "other_manual" &&
+      (typeof body.amount !== "number" ||
+        Math.round(body.amount * 100) !== Math.round(finalAmount * 100))
+    ) {
+      return NextResponse.json(
+        { error: "El importe ha cambiado. Revisa el carrito antes de solicitar el pago." },
+        { status: 409 }
+      );
     }
+    // Generar referencia
+    const prefixes = {
+      other_manual: "OTRO",
+      breb_manual: "BREB",
+      paypal_direct: "PP",
+      paypal_card: "PP",
+      FREE: "FREE",
+    };
+    const reference = `${prefixes[paymentMethod]}-${randomUUID()}`;
 
     // Crear nombre del pedido
     const orderName =
@@ -264,7 +286,9 @@ export async function POST(request: NextRequest) {
     // ============================================
     if (finalAmount === 0) {
       // Crear orden completada sin pasar por pasarela
-      const order = await (await import("@/lib/checkout/course-orders")).createCourseCatalogOrder({
+      const order = await (
+        await import("@/lib/checkout/course-orders")
+      ).createCourseCatalogOrder({
         userId: session.user.id,
         orderNumber: reference,
         orderType: "COURSE",
@@ -325,7 +349,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "El pedido requiere un pago." }, { status: 400 });
     }
     // Crear orden pendiente
-    const order = await (await import("@/lib/checkout/course-orders")).createCourseCatalogOrder({
+    const order = await (
+      await import("@/lib/checkout/course-orders")
+    ).createCourseCatalogOrder({
       userId: session.user.id,
       orderNumber: reference,
       orderType: "COURSE",
@@ -347,17 +373,17 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const appUrl = getAppUrl();
-
-    // Procesar según método de pago
-    if (paymentMethod === "breb_manual") {
+    if (paymentMethod === "breb_manual" || paymentMethod === "other_manual") {
+      await allowOrderInBrowser(order.orderNumber);
+      const page = paymentMethod === "other_manual" ? "otro-medio" : "breb-pending";
       return NextResponse.json({
         success: true,
-        reference,
-        redirectUrl: `/pago/breb-pending?ref=${reference}`,
+        reference: order.orderNumber,
+        redirectUrl: `/pago/${page}?ref=${encodeURIComponent(order.orderNumber)}`,
       });
     }
     {
+      const appUrl = getAppUrl();
       // PayPal (Internacional - COP/USD)
       const paypalResult = await createPayPalOrder({
         amount: finalAmount,
@@ -406,6 +432,8 @@ export async function POST(request: NextRequest) {
 
 function getPaymentMethodEnum(method: PaymentMethod) {
   switch (method) {
+    case "other_manual":
+      return "OTHER_MANUAL";
     case "breb_manual":
       return "BREB_MANUAL";
     case "FREE":

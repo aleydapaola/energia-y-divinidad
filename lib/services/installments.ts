@@ -19,6 +19,11 @@ import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/utils";
 
 import { InstallmentError } from "./installment-error";
+import {
+  checkoutMethods,
+  manualCheckoutResult,
+  type CheckoutMethod,
+} from "../checkout/payment-methods";
 
 import type { Prisma } from "@prisma/client";
 
@@ -234,7 +239,7 @@ export function recordPaidInstallmentOrder(
       const verified = await tx.order.findUnique({ where: { id: order.id } });
       const confirmation = (verified?.metadata ?? {}) as Record<string, unknown>;
       const confirmedTransfer =
-        verified?.paymentMethod === "BREB_MANUAL" &&
+        (verified?.paymentMethod === "BREB_MANUAL" || verified?.paymentMethod === "OTHER_MANUAL") &&
         verified.paymentStatus === "PROCESSING" &&
         typeof confirmation.manuallyConfirmedBy === "string" &&
         typeof confirmation.transactionReference === "string" &&
@@ -421,7 +426,7 @@ export function recordPaidInstallmentOrder(
 export async function initiateInstallmentCheckout(params: {
   installmentId: string;
   userId: string;
-  method: "breb" | "paypal";
+  method: CheckoutMethod;
 }) {
   const { installmentId, userId, method } = params;
 
@@ -457,8 +462,8 @@ export async function initiateInstallmentCheckout(params: {
     );
   }
 
-  const expectedCurrency = method === "breb" ? "COP" : "USD";
-  if (installment.currency !== expectedCurrency) {
+  const expectedCurrency = checkoutMethods[method].currency;
+  if (expectedCurrency && installment.currency !== expectedCurrency) {
     throw new InstallmentError(
       `Esta cuota está configurada en ${installment.currency}. Usa ${
         installment.currency === "COP" ? "Bre-B" : "PayPal"
@@ -481,7 +486,7 @@ export async function initiateInstallmentCheckout(params: {
     throw new InstallmentError("PayPal no está disponible.", 503, "PAYPAL_UNAVAILABLE");
   }
 
-  const paymentMethod = method === "breb" ? "BREB_MANUAL" : "PAYPAL_DIRECT";
+  const { paymentMethod, prefix } = checkoutMethods[method];
   const amount = Number(installment.amount);
   const quotaLabel = installment.plan.personalized
     ? `Cuota ${installment.installmentNumber}`
@@ -495,11 +500,8 @@ export async function initiateInstallmentCheckout(params: {
     installment.order.paymentMethod === paymentMethod
   ) {
     await allowOrderInBrowser(installment.order.orderNumber);
-    if (method === "breb") {
-      return {
-        reference: installment.order.orderNumber,
-        redirectUrl: `/pago/breb-pending?ref=${installment.order.orderNumber}`,
-      };
+    if (method !== "paypal") {
+      return manualCheckoutResult(method, installment.order.orderNumber);
     }
     const existingMeta = (installment.order.metadata ?? {}) as { paypalApprovalUrl?: string };
     if (existingMeta.paypalApprovalUrl) {
@@ -522,7 +524,7 @@ export async function initiateInstallmentCheckout(params: {
     );
   }
 
-  const reference = `${method === "breb" ? "BREB" : "PP"}-C${installment.installmentNumber}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const reference = `${prefix}-C${installment.installmentNumber}-${randomUUID().slice(0, 8).toUpperCase()}`;
   await allowOrderInBrowser(reference);
 
   const order = await prisma.$transaction(async (tx) => {
@@ -579,11 +581,8 @@ export async function initiateInstallmentCheckout(params: {
     return createdOrder;
   });
 
-  if (method === "breb") {
-    return {
-      reference,
-      redirectUrl: `/pago/breb-pending?ref=${reference}`,
-    };
+  if (method !== "paypal") {
+    return manualCheckoutResult(method, reference);
   }
 
   const result = await createPayPalOrder(

@@ -820,21 +820,31 @@ export function AdminInstallmentsClient({
                             Cancelada
                           </span>
                         )}
-                        {(item.status === "PENDING" || item.status === "OVERDUE") && (
-                          <button
-                            type="button"
-                            disabled={busyInstallmentId === item.id}
-                            onClick={() => handleMarkPaid(plan, item)}
-                            className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#654177] hover:bg-[#563666] text-white px-3 py-1.5 text-xs font-semibold font-dm-sans disabled:opacity-50"
-                          >
-                            {busyInstallmentId === item.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <CheckCircle className="w-3.5 h-3.5" />
-                            )}
-                            Confirmar pago manual
-                          </button>
-                        )}
+                        {item.orderId &&
+                          (item.status === "PENDING" || item.status === "OVERDUE") && (
+                            <Link
+                              href={`/admin/orders/${item.orderId}`}
+                              className="inline-flex min-h-11 items-center rounded-lg border border-[#654177] px-3 py-2 text-sm font-medium text-[#654177]"
+                            >
+                              Revisar pedido
+                            </Link>
+                          )}
+                        {!item.orderId &&
+                          (item.status === "PENDING" || item.status === "OVERDUE") && (
+                            <button
+                              type="button"
+                              disabled={busyInstallmentId === item.id}
+                              onClick={() => handleMarkPaid(plan, item)}
+                              className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#654177] hover:bg-[#563666] text-white px-3 py-1.5 text-xs font-semibold font-dm-sans disabled:opacity-50"
+                            >
+                              {busyInstallmentId === item.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              )}
+                              Confirmar pago manual
+                            </button>
+                          )}
                       </div>
                     </div>
                   ))}

@@ -25,7 +25,7 @@ import {
   getAvailableInstallmentOptions,
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
-import { purchaseMethods } from "@/lib/purchase-methods";
+import { purchaseCurrency, purchaseMethods } from "@/lib/purchase-methods";
 import {
   useCartStore,
   useCartSummary,
@@ -34,7 +34,7 @@ import {
 } from "@/lib/stores/cart-store";
 import { urlFor } from "@/sanity/lib/image";
 
-import type { PaymentMethodType } from "@/lib/membership-access";
+import type { PaymentMethodType } from "@/lib/purchase-methods";
 
 type PaymentRegion = "colombia" | "international";
 
@@ -78,7 +78,7 @@ export function AcademiaCheckoutClient({
       singleCourseInstallments = singleCourse.installments ?? null;
     }
   }
-  const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
+  const activeCurrency: "COP" | "USD" = currency;
   let singleBasePrice = 0;
   if (singleCourse) {
     singleBasePrice = activeCurrency === "COP" ? singleCourse.price : singleCourse.priceUSD || 0;
@@ -217,9 +217,10 @@ export function AcademiaCheckoutClient({
           items: items.map((item) => ({
             courseId: item.id,
             courseName: item.title,
-            price: selectedMethod === "breb_manual" ? item.price : item.priceUSD,
+            price: activeCurrency === "COP" ? item.price : item.priceUSD,
           })),
-          currency: selectedMethod === "breb_manual" ? "COP" : "USD",
+          currency: activeCurrency,
+          amount: payableNow,
           paymentMethod: selectedMethod,
           discountCode: effectiveInstallmentCount > 1 ? undefined : discount?.code,
           ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
@@ -236,7 +237,7 @@ export function AcademiaCheckoutClient({
         clearCart();
         router.push(data.redirectUrl || "/academia/mis-cursos");
       } else if (data.redirectUrl) {
-        // Bre-B pending order
+        // Pedido pendiente de verificación manual
         router.push(data.redirectUrl);
       } else if (data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
@@ -269,6 +270,8 @@ export function AcademiaCheckoutClient({
   } else if (isFree) {
     payButtonLabel = "Obtener Gratis";
     totalLabel = "Gratis";
+  } else if (selectedMethod === "other_manual") {
+    payButtonLabel = `Solicitar pago de ${formatPrice(payableNow, displayCurrency)}`;
   } else if (activeInstallment) {
     payButtonLabel = `Pagar 1.ª cuota (${formatPrice(payableNow, displayCurrency)})`;
   }
@@ -496,12 +499,17 @@ export function AcademiaCheckoutClient({
                           {currentOptions.map((option) => (
                             <button
                               key={option.method}
+                              aria-pressed={selectedMethod === option.method}
                               type="button"
                               onClick={() => {
                                 setSelectedMethod(option.method);
-                                useCartStore
-                                  .getState()
-                                  .setCurrency(option.method === "breb_manual" ? "COP" : "USD");
+                                const nextCurrency = purchaseCurrency(
+                                  option.method,
+                                  selectedRegion
+                                );
+                                if (nextCurrency !== currency) {
+                                  useCartStore.getState().setCurrency(nextCurrency);
+                                }
                               }}
                               className={`w-full p-4 rounded-xl border-2 transition-all flex items-center gap-4 ${
                                 selectedMethod === option.method
@@ -619,9 +627,11 @@ export function AcademiaCheckoutClient({
                 {/* Gateway Info */}
                 {!isFree && (
                   <p className="mt-4 font-dm-sans text-xs text-center text-gray-400">
-                    {selectedMethod?.startsWith("paypal")
-                      ? "Pago procesado de forma segura por PayPal"
-                      : "Selecciona una región y método de pago"}
+                    {!selectedMethod && "Selecciona una región y método de pago"}
+                    {selectedMethod?.startsWith("paypal") &&
+                      "Pago procesado de forma segura por PayPal"}
+                    {selectedMethod?.endsWith("_manual") &&
+                      "Tu pedido quedará pendiente hasta que Aleyda verifique el ingreso."}
                   </p>
                 )}
 

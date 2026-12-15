@@ -201,6 +201,6 @@ export function formatPrice(amount: number, currency: "COP" | "USD"): string {
     currency: "USD",
     currencyDisplay: "code",
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(amount);
 }

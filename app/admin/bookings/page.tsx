@@ -25,7 +25,7 @@ export default async function AdminBookingsPage() {
     scheduledAt: b.scheduledAt?.toISOString() || null,
     duration: b.duration,
     paymentStatus: b.paymentStatus,
-    paymentMethod: b.paymentMethod,
+    paymentMethod: b.paymentMethod === "OTHER_MANUAL" ? "Otro medio de pago" : b.paymentMethod,
     amount: b.amount ? Number(b.amount) : null,
     currency: b.currency,
     rescheduleCount: b.rescheduleCount,

@@ -197,6 +197,7 @@ enum PaymentMethod {
 
   // Bre-B (Colombia - pago manual con QR/llave)
   BREB_MANUAL
+  OTHER_MANUAL // Medio externo acordado y verificado por administración
 
   // Gratis (descuento 100%)
   FREE

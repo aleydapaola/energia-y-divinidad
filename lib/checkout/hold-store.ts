@@ -5,8 +5,9 @@ export const CHECKOUT_HOLD_MINUTES = 20;
 export function requiresCheckoutHold(order: { orderType?: string; metadata?: unknown }) {
   const metadata = (order.metadata || {}) as Record<string, unknown>;
   return (
-    order.orderType === "EVENT" ||
-    (order.orderType === "SESSION" && metadata.productType !== "pack" && !!metadata.scheduledAt)
+    !metadata.installmentPayment &&
+    (order.orderType === "EVENT" ||
+      (order.orderType === "SESSION" && metadata.productType !== "pack" && !!metadata.scheduledAt))
   );
 }
 

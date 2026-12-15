@@ -1,3 +1,4 @@
+import { otherPaymentLabel } from '@/lib/manual-payment'
 import { prisma } from "@/lib/prisma"
 
 import { AdminEventsList } from "./AdminEventsList"
@@ -25,7 +26,7 @@ export default async function AdminEventsPage() {
     eventId: o.itemId,
     amount: Number(o.amount),
     currency: o.currency,
-    paymentMethod: o.paymentMethod,
+    paymentMethod: otherPaymentLabel(o) ?? o.paymentMethod,
     paymentStatus: o.paymentStatus,
     createdAt: o.createdAt.toISOString(),
   }))

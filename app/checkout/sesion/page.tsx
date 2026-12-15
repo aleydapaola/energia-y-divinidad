@@ -23,9 +23,9 @@ import {
   getAvailableInstallmentOptions,
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
-import { purchaseMethods } from "@/lib/purchase-methods";
+import { checkoutEndpoint, purchaseCurrency, purchaseMethods } from "@/lib/purchase-methods";
 
-import type { PaymentMethodType } from "@/lib/membership-access";
+import type { PaymentMethodType } from "@/lib/purchase-methods";
 
 type PaymentRegion = "colombia" | "international";
 
@@ -94,7 +94,7 @@ function SessionCheckoutContent() {
       });
   }, []);
 
-  const activeCurrency: "COP" | "USD" = selectedMethod === "breb_manual" ? "COP" : "USD";
+  const activeCurrency: "COP" | "USD" = purchaseCurrency(selectedMethod, selectedRegion);
   const activeBasePrice = PRICES[type][activeCurrency];
   const activeInstallmentConfig = PRICES.installments?.[type] ?? null;
   const availableInstallments = getAvailableInstallmentOptions(
@@ -206,40 +206,20 @@ function SessionCheckoutContent() {
         scheduledAt = selectedDate.toISOString();
       }
 
-      // Determine endpoint and body
-      let endpoint: string;
-      let body: Record<string, unknown>;
-
-      if (selectedMethod === "breb_manual") {
-        endpoint = "/api/checkout/breb";
-        body = {
-          productType: type === "pack" ? "pack" : "session",
-          productId: "session-canalizacion",
-          productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
-          amount: activeInstallment ? activeInstallment.installmentAmount : PRICES[type].COP,
-          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
-          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
-          guestEmail,
-          guestName: guestName || undefined,
-          scheduledAt,
-        };
-      } else {
-        // PayPal - always USD
-        endpoint = "/api/checkout/paypal";
-        body = {
-          productType: type === "pack" ? "pack" : "session",
-          productId: "session-canalizacion",
-          productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
-          amount: activeInstallment ? activeInstallment.installmentAmount : PRICES[type].USD,
-          currency: "USD",
-          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
-          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
-          guestEmail,
-          guestName: guestName || undefined,
-          sessionSlug: type === "single" ? "sesion-canalizacion" : undefined,
-          scheduledAt,
-        };
-      }
+      const endpoint = checkoutEndpoint(selectedMethod);
+      const body = {
+        productType: type === "pack" ? "pack" : "session",
+        productId: "session-canalizacion",
+        productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
+        amount: activeInstallment ? activeInstallment.installmentAmount : activeBasePrice,
+        currency: activeCurrency,
+        discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+        ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
+        guestEmail,
+        guestName: guestName || undefined,
+        sessionSlug: type === "single" ? "sesion-canalizacion" : undefined,
+        scheduledAt,
+      };
 
       const response = await fetch(endpoint, {
         method: "POST",
@@ -272,16 +252,18 @@ function SessionCheckoutContent() {
   };
 
   const currentPrice = PRICES[type] || PRICES.single;
-  const useUSD = selectedMethod === "paypal_direct";
+  const useUSD = activeCurrency === "USD";
   const basePrice = useUSD ? currentPrice.USD : currentPrice.COP;
   const displayCurrency: "COP" | "USD" = useUSD ? "USD" : "COP";
   const displayPrice = appliedDiscount ? appliedDiscount.finalAmount : basePrice;
   const amountDueNow = activeInstallment ? activeInstallment.installmentAmount : displayPrice;
   const hasPrice = priceStatus === "ready" && !!selectedMethod && basePrice > 0;
   const formattedAmountDue = `${formatPrice(amountDueNow, displayCurrency)} ${displayCurrency}`;
-  const payLabel = activeInstallment
+  const payNow = activeInstallment
     ? `Pagar 1.ª cuota (${formattedAmountDue})`
     : `Pagar ${formattedAmountDue}`;
+  const payLabel =
+    selectedMethod === "other_manual" ? `Solicitar pago de ${formattedAmountDue}` : payNow;
   const submitLabel = hasPrice ? payLabel : "Continuar al pago";
 
   const handleApplyDiscount = async () => {
@@ -524,6 +506,7 @@ function SessionCheckoutContent() {
                       {currentOptions.map((option) => (
                         <button
                           key={option.method}
+                          aria-pressed={selectedMethod === option.method}
                           type="button"
                           onClick={() => handleMethodSelect(option.method)}
                           className={`w-full p-4 rounded-xl border-2 transition-all flex items-center gap-4 ${
@@ -700,8 +683,9 @@ function SessionCheckoutContent() {
                 {/* Submit Button */}
                 {type === "single" && selectedDate && (
                   <p className="mb-4 text-sm text-[#654177]">
-                    Al continuar, guardamos esta hora durante 20 minutos para completar el pago. Si
-                    pagas por Bre-B, comunica la transferencia dentro de ese plazo.
+                    {selectedMethod === "other_manual"
+                      ? "La hora se guarda 20 minutos. Antes de pagar, confirma con Aleyda que sigue disponible."
+                      : "Al continuar, guardamos esta hora durante 20 minutos para completar el pago. Si pagas por Bre-B, comunica la transferencia dentro de ese plazo."}
                   </p>
                 )}
                 <button
@@ -728,7 +712,7 @@ function SessionCheckoutContent() {
                 <p className="mt-4 font-dm-sans text-sm text-center text-gray-700">
                   {selectedMethod?.startsWith("paypal")
                     ? "Si completas el pago en PayPal, podrás comprobar el estado de tu reserva al volver."
-                    : selectedMethod === "breb_manual"
+                    : selectedMethod
                       ? "Tu reserva quedará pendiente hasta que verifiquemos la transferencia."
                       : "Selecciona una región y método de pago"}
                 </p>

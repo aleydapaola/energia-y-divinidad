@@ -8,6 +8,7 @@ import { formatInstallmentDate } from "@/lib/checkout/installments";
 
 interface UserInstallmentItem {
   paymentStatus?: string | null;
+  paymentMethod?: string | null;
   id: string;
   installmentNumber: number;
   amount: number;
@@ -67,11 +68,12 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function handlePayInstallment(item: UserInstallmentItem) {
+  async function handlePayInstallment(item: UserInstallmentItem, other = false) {
     setPayingId(item.id);
     setError(null);
     setMessage(null);
-    const method = item.currency === "COP" ? "breb" : "paypal";
+    const defaultMethod = item.currency === "COP" ? "breb" : "paypal";
+    const method = other ? "other" : defaultMethod;
     try {
       const response = await fetch(`/api/installments/${item.id}/checkout`, {
         method: "POST",
@@ -218,6 +220,10 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                   ? ["PENDING", "OVERDUE"].includes(item.status)
                   : nextPayable?.id === item.id;
                 const isNext = payable && plan.status !== "CANCELLED";
+                const pending = item.paymentStatus === "PENDING";
+                const canStart =
+                  isNext && !["PROCESSING", "COMPLETED"].includes(item.paymentStatus ?? "");
+                const other = item.paymentMethod === "OTHER_MANUAL";
                 return (
                   <div
                     key={item.id}
@@ -249,7 +255,7 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                         )[item.paymentStatus] ?? item.paymentStatus}
                       </p>
                     )}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col items-center gap-2">
                       {item.status === "PAID" && (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 px-2.5 py-1 rounded-full">
                           <CheckCircle className="w-3.5 h-3.5" />
@@ -262,7 +268,7 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                           Cancelada
                         </span>
                       )}
-                      {isNext && (
+                      {canStart && (!pending || !other) && (
                         <button
                           type="button"
                           disabled={payingId === item.id}
@@ -275,6 +281,16 @@ export function UserInstallmentsClient({ initialPlans }: { initialPlans: UserIns
                             <CreditCard className="w-4 h-4" />
                           )}
                           Pagar con {item.currency === "COP" ? "Bre-B" : "PayPal"}
+                        </button>
+                      )}
+                      {canStart && (!pending || other) && (
+                        <button
+                          type="button"
+                          disabled={payingId === item.id}
+                          onClick={() => handlePayInstallment(item, true)}
+                          className="min-h-11 w-full rounded-lg border border-[#4944a4] px-4 py-2 text-sm font-medium text-[#4944a4] disabled:opacity-50"
+                        >
+                          {pending ? "Ver solicitud de pago" : "Solicitar otro medio de pago"}
                         </button>
                       )}
                       {!isNext && (item.status === "PENDING" || item.status === "OVERDUE") && (

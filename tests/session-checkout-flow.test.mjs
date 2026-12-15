@@ -165,3 +165,31 @@ test("a confirmed individual session bought without a date remains visible to ch
     ["paid-unscheduled", "future-session"]
   );
 });
+
+test("session requests keep their scheduled time and use the selected regional price", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [country, currency, amount] of [
+      ["colombia", "COP", 185000],
+      ["internacional", "USD", 50],
+    ]) {
+      const pushed = [];
+      let submitted;
+      globalThis.fetch = async (url, options) => {
+        submitted = { url, body: JSON.parse(options.body) };
+        return { ok: true, json: async () => ({ redirectUrl: "/pago/otro-medio?ref=OTRO-test" }) };
+      };
+      const tree = checkout(country, "other_manual", pushed);
+      await nodes(tree)
+        .find((n) => n.type === "form")
+        .props.onSubmit({ preventDefault() {} });
+      assert.equal(submitted.url, "/api/checkout/other");
+      assert.equal(submitted.body.amount, amount);
+      assert.equal(submitted.body.currency, currency);
+      assert.equal(submitted.body.scheduledAt, "2099-01-01T15:00:00.000Z");
+      assert.deepEqual(pushed, ["/pago/otro-medio?ref=OTRO-test"]);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

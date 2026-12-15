@@ -17,6 +17,8 @@ import { applyRateLimit } from "@/lib/rate-limit";
 import { assertSessionTimeAvailable, schedulingConfig } from "@/lib/session-scheduling";
 import { getAppUrl } from "@/lib/utils";
 
+import { checkoutMethods, manualCheckoutResult, type CheckoutMethod } from "./payment-methods";
+
 const inputSchema = z.object({
   productType: z.enum(["session", "pack", "event", "course", "product"]),
   productId: z.string().min(1).max(150).optional(),
@@ -49,7 +51,7 @@ const inputSchema = z.object({
   amount: z.number().nonnegative().finite().optional(),
 });
 
-export async function oneTimeCheckout(request: NextRequest, method: "breb" | "paypal") {
+export async function oneTimeCheckout(request: NextRequest, method: CheckoutMethod) {
   const limited = applyRateLimit(request, { maxRequests: 10, windowMs: 60000 });
   if (limited) {
     return limited;
@@ -64,7 +66,10 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
         { status: 400 }
       );
     }
-    const currency = method === "breb" ? "COP" : "USD";
+    const currency = checkoutMethods[method].currency ?? body.currency;
+    if (!currency) {
+      return NextResponse.json({ error: "Selecciona la moneda del pedido." }, { status: 400 });
+    }
     if (body.productType === "product") {
       const { checkoutDigitalProducts } = await import("@/lib/checkout/digital-products");
       return await checkoutDigitalProducts({
@@ -131,7 +136,7 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
       currency,
       courseIds: body.productType === "course" ? [quote.productId] : [],
     });
-    const prefix = isFreeEvent ? "FREE" : method === "breb" ? "BREB" : "PP";
+    const prefix = isFreeEvent ? "FREE" : checkoutMethods[method].prefix;
     const reference = `${prefix}-${randomUUID()}`;
     await allowOrderInBrowser(reference);
     const order = await createHeldCheckoutOrder(
@@ -149,8 +154,7 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
         discountCodeId: discount.discountCodeId,
         discountCode: discount.discountCode,
         currency,
-        paymentMethod:
-          discount.finalAmount === 0 ? "FREE" : method === "breb" ? "BREB_MANUAL" : "PAYPAL_DIRECT",
+        paymentMethod: discount.finalAmount === 0 ? "FREE" : checkoutMethods[method].paymentMethod,
         paymentStatus: discount.finalAmount === 0 ? "COMPLETED" : "PENDING",
         metadata: {
           ...quote.metadata,
@@ -179,11 +183,10 @@ export async function oneTimeCheckout(request: NextRequest, method: "breb" | "pa
         redirectUrl: `/pago/confirmacion?ref=${reference}`,
       });
     }
-    if (method === "breb") {
+    if (method !== "paypal") {
       return NextResponse.json({
         success: true,
-        reference,
-        redirectUrl: `/pago/breb-pending?ref=${reference}`,
+        ...manualCheckoutResult(method, order.orderNumber),
       });
     }
     const result = await createPayPalOrder({

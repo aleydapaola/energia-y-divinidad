@@ -12,7 +12,7 @@ export function ReleaseReservationButton({ orderId }: { orderId: string }) {
   if (!open) {
     return (
       <button onClick={() => setOpen(true)} className="mt-4 text-red-700 underline">
-        Rechazar aviso sin ingreso y liberar reserva
+        Cancelar pedido sin ingreso
       </button>
     );
   }
@@ -43,8 +43,8 @@ export function ReleaseReservationButton({ orderId }: { orderId: string }) {
       }}
     >
       <p>
-        Solo para pedidos sin ingreso recibido. Cancela el pedido y libera la hora o plaza; conserva
-        el aviso y no realiza una devolución.
+        Solo para pedidos sin ingreso recibido. Se conserva el historial y se libera la hora o plaza
+        si la hay. Esta acción no realiza una devolución.
       </p>
       <label className="block">
         Motivo
@@ -70,7 +70,7 @@ export function ReleaseReservationButton({ orderId }: { orderId: string }) {
         disabled={busy || !checked || reason.trim().length < 5}
         className="rounded bg-red-700 text-white p-2 disabled:opacity-50"
       >
-        {busy ? "Guardando…" : "Cancelar pedido sin ingreso y liberar"}
+        {busy ? "Guardando…" : "Cancelar pedido sin ingreso"}
       </button>
       <button
         type="button"

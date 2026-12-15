@@ -1,15 +1,25 @@
+import { otherPaymentLabel } from "@/lib/manual-payment";
 import { prisma } from "@/lib/prisma";
 
 import { AdminOrdersList } from "./AdminOrdersList";
 
 export default async function AdminOrdersPage() {
-  const orders = await prisma.order.findMany({
-    include: {
-      user: { select: { id: true, name: true, email: true, deletedAt: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  const [recent, pendingRequests] = await Promise.all([
+    prisma.order.findMany({
+      include: {
+        user: { select: { id: true, name: true, email: true, deletedAt: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    prisma.order.findMany({
+      where: { paymentMethod: "OTHER_MANUAL", paymentStatus: "PENDING" },
+      include: { user: { select: { id: true, name: true, email: true, deletedAt: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  const recentIds = new Set(recent.map((o) => o.id));
+  const orders = [...recent, ...pendingRequests.filter((o) => !recentIds.has(o.id))];
 
   const formatOrderUserName = (
     user: { name: string | null; email: string; deletedAt: Date | null } | null
@@ -34,6 +44,7 @@ export default async function AdminOrdersPage() {
     amount: Number(o.amount),
     currency: o.currency,
     paymentMethod: o.paymentMethod,
+    otherPaymentLabel: otherPaymentLabel(o),
     paymentStatus: o.paymentStatus,
     discountCode: o.discountCode,
     discountAmount: o.discountAmount ? Number(o.discountAmount) : null,

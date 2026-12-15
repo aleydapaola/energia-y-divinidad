@@ -29,6 +29,9 @@ function load(relative, dependencies = {}) {
     if (name === "@/lib/checkout/digital-products") {
       return load("lib/checkout/digital-products.ts", dependencies);
     }
+    if (name === "./payment-methods") {
+      return load("lib/checkout/payment-methods.ts");
+    }
     if (name === "@/lib/checkout/hold-store") {
       return holdStore;
     }
@@ -913,4 +916,39 @@ test("retired methods cannot deliver a previously completed order or touch the d
     assert.equal(result.success, false);
     assert.match(result.error, /retirado/);
   }
+});
+
+test("other payment requests use the server quote in the requested currency, never a gateway", async () => {
+  for (const [currency, amount] of [
+    ["USD", 20],
+    ["COP", 80000],
+  ]) {
+    const h = checkoutHarness();
+    const body = { productType: "product", productId: base._id, currency, amount };
+    for (const invalid of [{ currency: undefined }, { currency: "EUR" }, { amount: 1 }]) {
+      assert.equal((await h.oneTimeCheckout(req({ ...body, ...invalid }), "other")).status, 400);
+    }
+    assert.equal(h.orders.length, 0);
+    const result = await (await h.oneTimeCheckout(req(body), "other")).json();
+    assert.match(result.redirectUrl, /^\/pago\/otro-medio\?ref=OTRO-/);
+    assert.equal(h.orders[0].amount, amount);
+    assert.equal(h.orders[0].currency, currency);
+    assert.equal(h.orders[0].paymentMethod, "OTHER_MANUAL");
+    assert.equal(h.orders[0].paymentStatus, "PENDING");
+    assert.equal(h.delivered(), 0);
+    assert.deepEqual(h.providerKeys, []);
+  }
+});
+
+test("a repeat request for the same digital cart resumes its pending order", async () => {
+  const h = checkoutHarness({}, { products: twoDigitalProducts });
+  const body = { ...cartSelection, currency: "USD" };
+  const submit = async () => (await h.oneTimeCheckout(req(body), "other")).json();
+  const first = await submit();
+  assert.ok(first.reference);
+  assert.deepEqual(await submit(), first);
+  assert.equal(h.orders.length, 1);
+  assert.equal(h.orders[0].amount, 32.25);
+  assert.equal(h.delivered(), 0);
+  assert.deepEqual(h.providerKeys, []);
 });

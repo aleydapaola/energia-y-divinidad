@@ -13,6 +13,10 @@ export class CheckoutHoldError extends Error {
 
 function inventory(order: Resource) {
   const metadata = (order.metadata || {}) as Record<string, unknown>;
+  if (metadata.installmentPayment) {
+    // A subsequent installment pays an existing booking, never an additional seat.
+    return null;
+  }
   if (order.orderType === "SESSION" && metadata.productType !== "pack" && metadata.scheduledAt) {
     return {
       orderType: "SESSION" as const,

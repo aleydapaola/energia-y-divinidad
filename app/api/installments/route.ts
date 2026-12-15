@@ -14,7 +14,7 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     include: {
       installments: {
-        include: { order: { select: { paymentStatus: true } } },
+        include: { order: { select: { paymentStatus: true, paymentMethod: true } } },
         orderBy: { installmentNumber: "asc" },
       },
     },
@@ -44,6 +44,7 @@ export async function GET() {
         installments: plan.installments.map((item) => ({
           id: item.id,
           paymentStatus: item.order?.paymentStatus ?? null,
+          paymentMethod: item.order?.paymentMethod ?? null,
           installmentNumber: item.installmentNumber,
           amount: Number(item.amount),
           currency: item.currency,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { auth } from '@/lib/auth'
+import { otherPaymentLabel } from '@/lib/manual-payment'
 import { prisma } from '@/lib/prisma'
 
 export async function GET(request: NextRequest) {
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
       amount: Number(o.amount),
       currency: o.currency,
       paymentMethod: o.paymentMethod,
+      otherPaymentLabel: otherPaymentLabel(o),
       paymentStatus: o.paymentStatus,
       discountCode: o.discountCode,
       discountAmount: o.discountAmount ? Number(o.discountAmount) : null,

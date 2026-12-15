@@ -16,6 +16,7 @@ import { AdminDriveDeliveryControls } from "@/components/checkout/DriveDeliveryC
 import { BOOKING_TIME_ZONE } from "@/lib/booking-time";
 import { driveFolderUrl } from "@/lib/digital-products/drive-api";
 import { retainedDriveReader } from "@/lib/digital-products/drive-delivery";
+import { otherPaymentLabel } from "@/lib/manual-payment";
 import { prisma } from "@/lib/prisma";
 
 import { ConfirmPaymentButton } from "./ConfirmPaymentButton";
@@ -49,10 +50,12 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
     notFound();
   }
 
+  const isOther = order.paymentMethod === "OTHER_MANUAL";
   const simulation =
     process.env.VERCEL_ENV !== "production" &&
-    order.paymentMethod === "BREB_MANUAL" &&
-    (order.metadata as { brebSimulation?: boolean } | null)?.brebSimulation === true;
+    (isOther ||
+      (order.paymentMethod === "BREB_MANUAL" &&
+        (order.metadata as { brebSimulation?: boolean } | null)?.brebSimulation === true));
 
   // Obtener audit logs relacionados
   const auditLogs = await prisma.auditLog.findMany({
@@ -175,23 +178,52 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
 
   const statusConfig = getStatusConfig(order.paymentStatus);
   const delivery = order.driveDelivery;
-  const retainReader = !!delivery && !!await retainedDriveReader(prisma, delivery, id, order.itemId);
-  const driveProducts = await Promise.all(order.digitalProducts.flatMap((product) => {
-    const line = product.driveDelivery;
-    return line ? [retainedDriveReader(prisma, line, id, product.productId).then((retained) => ({
-      product, line, retained: !!retained,
-    }))] : [];
-  }));
+  const retainReader =
+    !!delivery && !!(await retainedDriveReader(prisma, delivery, id, order.itemId));
+  const driveProducts = await Promise.all(
+    order.digitalProducts.flatMap((product) => {
+      const line = product.driveDelivery;
+      return line
+        ? [
+            retainedDriveReader(prisma, line, id, product.productId).then((retained) => ({
+              product,
+              line,
+              retained: !!retained,
+            })),
+          ]
+        : [];
+    })
+  );
 
   return (
-    <div className="space-y-6">
-      {delivery && <AdminDriveDeliveryControls orderId={id} revision={delivery.revision} status={delivery.status} paymentStatus={order.paymentStatus}
-        recipientEmail={delivery.recipientEmail} pendingEmail={delivery.pendingRecipientEmail} folderUrl={driveFolderUrl(delivery.folderId)} retainReader={retainReader} />}
-      {driveProducts.map(({ product, line, retained }) => <AdminDriveDeliveryControls key={product.id}
-        orderId={id} productId={product.productId} title={product.title} revision={line.revision}
-        status={line.status} paymentStatus={order.paymentStatus}
-        recipientEmail={line.recipientEmail} pendingEmail={line.pendingRecipientEmail}
-        folderUrl={driveFolderUrl(line.folderId)} retainReader={retained} />)}
+    <div className="space-y-6 min-w-0 [overflow-wrap:anywhere]">
+      {delivery && (
+        <AdminDriveDeliveryControls
+          orderId={id}
+          revision={delivery.revision}
+          status={delivery.status}
+          paymentStatus={order.paymentStatus}
+          recipientEmail={delivery.recipientEmail}
+          pendingEmail={delivery.pendingRecipientEmail}
+          folderUrl={driveFolderUrl(delivery.folderId)}
+          retainReader={retainReader}
+        />
+      )}
+      {driveProducts.map(({ product, line, retained }) => (
+        <AdminDriveDeliveryControls
+          key={product.id}
+          orderId={id}
+          productId={product.productId}
+          title={product.title}
+          revision={line.revision}
+          status={line.status}
+          paymentStatus={order.paymentStatus}
+          recipientEmail={line.recipientEmail}
+          pendingEmail={line.pendingRecipientEmail}
+          folderUrl={driveFolderUrl(line.folderId)}
+          retainReader={retained}
+        />
+      ))}
       {/* Header */}
       <div className="flex items-center gap-4">
         <Link
@@ -226,6 +258,13 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
                 </div>
               </div>
               {/* Botón de confirmar pago para pagos manuales pendientes */}
+              {isOther && order.paymentStatus === "PENDING" && (
+                <p className="w-full text-sm text-gray-800">
+                  Otro medio de pago · {formatAmount(Number(order.amount), order.currency)}.
+                  Verifica el ingreso en la cuenta receptora antes de aceptar. Un mensaje o
+                  comprobante no acredita el pago.
+                </p>
+              )}
               {order.manualPayment && (
                 <div className="p-4 bg-amber-50 rounded-lg mb-4 break-words">
                   <strong>
@@ -235,12 +274,17 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
                         : "Transferencia verificada"
                       : "Aviso del cliente — pendiente de verificar"}
                   </strong>
-                  <p>Referencia comunicada: {order.manualPayment.referenceNumber}</p>
                   <p>
-                    {simulation
-                      ? "Aviso ficticio de Preview. No acredita ni solicita una transferencia real."
-                      : "No acredita el ingreso. Comprueba la cuenta Global66 antes de confirmar."}
+                    {isOther ? "Referencia del ingreso" : "Referencia comunicada"} ·{" "}
+                    {order.manualPayment.referenceNumber}
                   </p>
+                  {!isOther && (
+                    <p>
+                      {simulation
+                        ? "Aviso ficticio de Preview. No acredita ni solicita una transferencia real."
+                        : "No acredita el ingreso. Comprueba la cuenta Global66 antes de confirmar."}
+                    </p>
+                  )}
                 </div>
               )}
               <ConfirmPaymentButton
@@ -254,9 +298,12 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
                 driveDelivery={!!delivery || driveProducts.length > 0}
               />
             </div>
+            {isOther && !order.checkoutHold && order.paymentStatus === "PENDING" && (
+              <ReleaseReservationButton orderId={order.id} />
+            )}
             {order.checkoutHold &&
               order.paymentStatus === "PENDING" &&
-              order.paymentMethod === "BREB_MANUAL" && (
+              (isOther || order.paymentMethod === "BREB_MANUAL") && (
                 <div className="mt-4">
                   <p className="text-sm">
                     Reserva de hora o plaza:{" "}
@@ -299,18 +346,25 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
                 </div>
               </div>
 
-              {order.digitalProducts.length > 0 && <ul className="space-y-2">
-                {order.digitalProducts.map((product) => <li key={product.id} className="flex flex-wrap justify-between gap-x-3 break-words">
-                  <span>{product.title}</span>
-                  <span>{formatAmount(Number(product.amount), product.currency)}</span>
-                </li>)}
-              </ul>}
+              {order.digitalProducts.length > 0 && (
+                <ul className="space-y-2">
+                  {order.digitalProducts.map((product) => (
+                    <li
+                      key={product.id}
+                      className="flex flex-wrap justify-between gap-x-3 break-words"
+                    >
+                      <span>{product.title}</span>
+                      <span>{formatAmount(Number(product.amount), product.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-100">
                 <div>
                   <p className="text-sm text-gray-500 font-dm-sans">Método de pago</p>
                   <p className="font-medium text-gray-900 font-dm-sans flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-gray-400" />
-                    {getPaymentMethodLabel(order.paymentMethod)}
+                    {otherPaymentLabel(order) || getPaymentMethodLabel(order.paymentMethod)}
                   </p>
                 </div>
                 <div>

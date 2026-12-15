@@ -6,7 +6,7 @@ import { applyRateLimit } from "@/lib/rate-limit";
 import { initiateInstallmentCheckout, InstallmentError } from "@/lib/services/installments";
 
 const bodySchema = z.object({
-  method: z.enum(["breb", "paypal"]),
+  method: z.enum(["breb", "paypal", "other"]),
 });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -22,7 +22,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Selecciona PayPal o Bre-B." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Selecciona PayPal o Bre-B, o solicita otro medio." },
+      { status: 400 }
+    );
   }
 
   try {

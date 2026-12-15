@@ -54,7 +54,7 @@ export default async function MisComprasPage() {
           </span>
         );
       case "PENDING": {
-        let pendingLabel = "Pendiente de pago";
+        let pendingLabel = method === "OTHER_MANUAL" ? "Pendiente de aceptación" : "Pendiente de pago";
         if (method === "BREB_MANUAL") {
           pendingLabel = reported
             ? "Ingreso pendiente de verificación"
@@ -120,6 +120,9 @@ export default async function MisComprasPage() {
   }, {});
 
   const paymentMethodLabel = (method: string) => {
+    if (method === "OTHER_MANUAL") {
+      return "Otro medio de pago";
+    }
     if (method === "BREB_MANUAL") {
       return "Bre-B · Global66";
     }
@@ -223,7 +226,7 @@ export default async function MisComprasPage() {
                         <Calendar className="w-4 h-4" />
                         {formatDate(order.createdAt)}
                       </span>
-                      <span className="text-xs text-gray-400">#{order.orderNumber}</span>
+                      <span className="break-all text-xs text-gray-500">#{order.orderNumber}</span>
                     </div>
                   </div>
 
@@ -237,6 +240,14 @@ export default async function MisComprasPage() {
                       </p>
                     </div>
 
+                    {order.paymentStatus === "PENDING" && order.paymentMethod === "OTHER_MANUAL" && (
+                      <Link
+                        className="inline-flex min-h-11 items-center underline"
+                        href={`/pago/otro-medio?ref=${encodeURIComponent(order.orderNumber)}`}
+                      >
+                        Ver solicitud y contactar con Aleyda
+                      </Link>
+                    )}
                     {order.paymentStatus === "PENDING" && order.paymentMethod === "BREB_MANUAL" && (
                       <Link
                         className="underline"

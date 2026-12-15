@@ -27,9 +27,9 @@ import {
   type SanityInstallmentsConfig,
 } from "@/lib/checkout/installments";
 import { formatEventDate } from "@/lib/event-time";
-import { purchaseMethods } from "@/lib/purchase-methods";
+import { checkoutEndpoint, purchaseCurrency, purchaseMethods } from "@/lib/purchase-methods";
 
-import type { PaymentMethodType } from "@/lib/membership-access";
+import type { PaymentMethodType } from "@/lib/purchase-methods";
 
 interface Event {
   _id: string;
@@ -130,7 +130,7 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
     return isEarlyBird ? event.earlyBirdPrice! : event.price || 0;
   };
 
-  const getCurrency = (): "COP" | "USD" => (paymentMethod?.startsWith("paypal") ? "USD" : "COP");
+  const getCurrency = (): "COP" | "USD" => purchaseCurrency(paymentMethod, country);
   const unitPrice = getUnitPrice();
   const totalPrice = unitPrice * seats;
   const availableInstallments = !isFree
@@ -166,44 +166,21 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
       const currency = getCurrency();
       const amount = activeInstallment ? activeInstallment.installmentAmount : totalPrice;
 
-      // Determinar endpoint según método de pago
-      let endpoint: string;
-      let body: Record<string, unknown>;
-
-      if (paymentMethod === "breb_manual") {
-        // Pago manual via Bre-B (Colombia)
-        endpoint = "/api/checkout/breb";
-        body = {
-          productType: "event",
-          productId: event._id,
-          productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
-          amount,
-          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
-          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
-          guestEmail: customerEmail,
-          guestName: customerName,
-          scheduledAt: event.eventDate,
-          seats,
-          notes,
-        };
-      } else {
-        // Pago via PayPal (Internacional)
-        endpoint = "/api/checkout/paypal";
-        body = {
-          productType: "event",
-          productId: event._id,
-          productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
-          amount,
-          currency,
-          discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
-          ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
-          guestEmail: customerEmail,
-          guestName: customerName,
-          scheduledAt: event.eventDate, // Fecha del evento para el dashboard
-          seats,
-          notes,
-        };
-      }
+      const endpoint = checkoutEndpoint(paymentMethod);
+      const body = {
+        productType: "event",
+        productId: event._id,
+        productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
+        amount,
+        currency,
+        discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+        ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
+        guestEmail: customerEmail,
+        guestName: customerName,
+        scheduledAt: event.eventDate, // Fecha del evento para el dashboard
+        seats,
+        notes,
+      };
 
       const response = await fetch(endpoint, {
         method: "POST",
@@ -567,9 +544,11 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                         ))}
                       </div>
                       <p className="mt-3 text-xs text-gray-500 text-center">
-                        {paymentMethod === "breb_manual"
-                          ? "Transferencia a Global66 pendiente de verificación"
-                          : "Pago procesado de forma segura por PayPal"}
+                        {paymentMethod === "other_manual" && "Solicitud sin cobro automático"}
+                        {paymentMethod === "breb_manual" &&
+                          "Transferencia a Global66 pendiente de verificación"}
+                        {paymentMethod.startsWith("paypal") &&
+                          "Pago procesado de forma segura por PayPal"}
                       </p>
                     </div>
 
@@ -706,8 +685,9 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                 {/* Submit button */}
                 {!isFree && (
                   <p className="text-sm text-[#654177]">
-                    Al continuar, guardamos tus plazas durante 20 minutos para completar el pago. Si
-                    pagas por Bre-B, comunica la transferencia dentro de ese plazo.
+                    {paymentMethod === "other_manual"
+                      ? "Guardamos tus plazas 20 minutos. Antes de pagar, confirma con Aleyda que siguen disponibles."
+                      : "Al continuar, guardamos tus plazas durante 20 minutos para completar el pago. Si pagas por Bre-B, comunica la transferencia dentro de ese plazo."}
                   </p>
                 )}
                 <button
@@ -723,7 +703,10 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                   ) : isFree ? (
                     "Confirmar reserva gratuita"
                   ) : (
-                    <>Confirmar reserva - {formatPrice(finalTotalPrice, getCurrency())}</>
+                    <>
+                      {paymentMethod === "other_manual" ? "Solicitar pago" : "Confirmar reserva"} -{" "}
+                      {formatPrice(finalTotalPrice, getCurrency())}
+                    </>
                   )}
                 </button>
               </form>

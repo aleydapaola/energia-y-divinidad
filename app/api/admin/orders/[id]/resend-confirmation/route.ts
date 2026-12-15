@@ -65,7 +65,7 @@ export async function POST(
       itemName: order.itemName,
       amount: Number(order.amount),
       currency: order.currency as 'COP' | 'USD' | 'EUR',
-      paymentMethod: order.paymentMethod || 'N/A',
+      paymentMethod: order.paymentMethod === 'OTHER_MANUAL' ? 'Otro medio de pago' : order.paymentMethod || 'N/A',
       driveDelivery: order.orderType === 'PRODUCT' && (order.metadata as Record<string, unknown>)?.deliveryProvider === 'GOOGLE_DRIVE',
       transactionId: (order.metadata as Record<string, unknown>)?.transactionId as string | undefined,
     })

@@ -21,7 +21,7 @@ export async function reconcileInstallment(
     return { message: "La cuota ya está pagada." };
   }
   if (order.paymentMethod !== "PAYPAL_DIRECT") {
-    throw new InstallmentError("Confirma la transferencia desde la gestión del pedido Bre-B.", 409);
+    throw new InstallmentError("Confirma el ingreso desde el pedido en Gestión de Ventas.", 409);
   }
   const metadata = (order.metadata ?? {}) as Record<string, unknown>;
   let providerId = typeof metadata.paypalOrderId === "string" ? metadata.paypalOrderId : null;

@@ -32,13 +32,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   const { id } = await params;
   const order = await prisma.order.findUnique({ where: { id } });
-  if (!order || order.paymentMethod !== "BREB_MANUAL") {
+  if (!order || !["BREB_MANUAL", "OTHER_MANUAL"].includes(order.paymentMethod)) {
     return NextResponse.json({ error: "Pedido no disponible." }, { status: 404 });
   }
   const released = await prisma.$transaction(async (tx) => {
     await lockCheckoutInventory(tx, order);
     const hold = await tx.checkoutHold.findUnique({ where: { orderId: id } });
-    if (!hold || !["HELD", "REPORTED"].includes(hold.state)) {
+    if (
+      hold ? !["HELD", "REPORTED"].includes(hold.state) : order.paymentMethod !== "OTHER_MANUAL"
+    ) {
       return false;
     }
     const changed = await tx.order.updateMany({
@@ -48,7 +50,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (changed.count !== 1) {
       return false;
     }
-    await tx.checkoutHold.update({ where: { orderId: id }, data: { state: "RELEASED" } });
+    if (hold) {
+      await tx.checkoutHold.update({ where: { orderId: id }, data: { state: "RELEASED" } });
+    }
+    if (order.paymentMethod === "OTHER_MANUAL") {
+      // Una solicitud descartada no debe bloquear el siguiente intento de la cuota.
+      await tx.installment.updateMany({
+        where: { orderId: id, status: { in: ["PENDING", "OVERDUE"] } },
+        data: { orderId: null },
+      });
+    }
     await tx.manualPayment.updateMany({
       where: { orderId: id, approved: false },
       data: { rejectedReason: input.data.reason },
@@ -59,9 +70,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         actorEmail: actor.email || "",
         entityType: "order",
         entityId: id,
-        action: "CHECKOUT_RESERVATION_RELEASED",
-        before: { paymentStatus: "PENDING", holdState: hold.state },
-        after: { paymentStatus: "CANCELLED", holdState: "RELEASED" },
+        action: hold ? "CHECKOUT_RESERVATION_RELEASED" : "MANUAL_PAYMENT_REQUEST_CANCELLED",
+        before: { paymentStatus: "PENDING", holdState: hold?.state ?? null },
+        after: { paymentStatus: "CANCELLED", holdState: hold ? "RELEASED" : null },
         reason: input.data.reason,
         metadata: { verifiedNoIncomingPayment: true, refundExecuted: false },
       },

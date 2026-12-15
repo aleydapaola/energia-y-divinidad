@@ -16,10 +16,10 @@ import {
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 
-import { purchaseMethods } from "@/lib/purchase-methods";
+import { checkoutEndpoint, purchaseCurrency, purchaseMethods } from "@/lib/purchase-methods";
 import { Session } from "@/lib/sanity/queries/sessions";
 
-import type { PaymentMethodType } from "@/lib/membership-access";
+import type { PaymentMethodType } from "@/lib/purchase-methods";
 
 interface CheckoutFormProps {
   session: Session;
@@ -117,7 +117,7 @@ export function CheckoutForm({
     }).format(amount);
   };
 
-  const currentCurrency: "COP" | "USD" = paymentMethod === "breb_manual" ? "COP" : "USD";
+  const currentCurrency: "COP" | "USD" = purchaseCurrency(paymentMethod, country);
   const baseAmount = currentCurrency === "COP" ? session.price : session.priceUSD || 0;
   const finalAmount = appliedDiscount ? appliedDiscount.finalAmount : baseAmount;
 
@@ -207,8 +207,11 @@ export function CheckoutForm({
     if (!validateForm()) {
       return;
     }
-    if (!payWithCredit && !["breb_manual", "paypal_direct"].includes(paymentMethod)) {
-      setErrors({ submit: "Selecciona PayPal o Bre-B." });
+    if (
+      !payWithCredit &&
+      !["breb_manual", "paypal_direct", "other_manual"].includes(paymentMethod)
+    ) {
+      setErrors({ submit: "Selecciona un medio de pago." });
       return;
     }
 
@@ -241,8 +244,7 @@ export function CheckoutForm({
       const currency = currentCurrency;
       const amount = baseAmount;
 
-      const endpoint =
-        paymentMethod === "breb_manual" ? "/api/checkout/breb" : "/api/checkout/paypal";
+      const endpoint = checkoutEndpoint(paymentMethod);
       const body = {
         productType: "session",
         productId: session._id,
@@ -284,12 +286,19 @@ export function CheckoutForm({
   };
 
   // Opciones de pago según país
+  const paymentIcons = {
+    breb_manual: <Key className="w-5 h-5" />,
+    other_manual: <Coins className="w-5 h-5" />,
+    paypal_direct: <PayPalIcon />,
+    paypal_card: <PayPalIcon />,
+  };
+  const submitLabel = paymentMethod === "other_manual" ? "Solicitar pago" : "Continuar al Pago";
   const paymentOptions = purchaseMethods(country === "colombia" ? "colombia" : "international").map(
     (option) => ({
       value: option.method,
       label: option.label,
       description: option.description,
-      icon: option.method === "breb_manual" ? <Key className="w-5 h-5" /> : <PayPalIcon />,
+      icon: paymentIcons[option.method],
     })
   );
 
@@ -434,9 +443,11 @@ export function CheckoutForm({
 
             {/* Info de pasarela */}
             <p className="mt-3 text-xs text-gray-500 text-center">
-              {paymentMethod === "breb_manual"
-                ? "Transferencia Bre-B a Global66. La compra se activa al verificar el ingreso."
-                : "Pago procesado de forma segura por PayPal"}
+              {paymentMethod === "other_manual" &&
+                "La hora se guarda 20 minutos. Confirma la disponibilidad con Aleyda antes de pagar."}
+              {paymentMethod === "breb_manual" &&
+                "Transferencia Bre-B a Global66. La compra se activa al verificar el ingreso."}
+              {paymentMethod.startsWith("paypal") && "Pago procesado de forma segura por PayPal"}
             </p>
           </div>
         )}
@@ -663,7 +674,7 @@ export function CheckoutForm({
           ) : payWithCredit ? (
             "Reservar con Crédito"
           ) : (
-            "Continuar al Pago"
+            submitLabel
           )}
         </button>
 

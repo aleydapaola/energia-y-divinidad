@@ -28,6 +28,7 @@ interface OrderData {
   amount: number;
   currency: string;
   paymentMethod: string | null;
+  otherPaymentLabel: string | null;
   paymentStatus: string;
   discountCode: string | null;
   discountAmount: number | null;
@@ -63,6 +64,7 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [currencyFilter, setCurrencyFilter] = useState<CurrencyFilter>("ALL");
+  const [onlyRequests, setOnlyRequests] = useState(false);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [resendingEmail, setResendingEmail] = useState<string | null>(null);
 
@@ -73,13 +75,21 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
       order.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       order.userEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       order.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      order.otherPaymentLabel?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       order.itemName.toLowerCase().includes(searchTerm.toLowerCase());
 
     const statusMatch = statusFilter === "ALL" || order.paymentStatus === statusFilter;
     const typeMatch = typeFilter === "ALL" || order.orderType === typeFilter;
     const currencyMatch = currencyFilter === "ALL" || order.currency === currencyFilter;
 
-    return searchMatch && statusMatch && typeMatch && currencyMatch;
+    return (
+      searchMatch &&
+      statusMatch &&
+      typeMatch &&
+      currencyMatch &&
+      (!onlyRequests ||
+        (order.paymentStatus === "PENDING" && order.paymentMethod === "OTHER_MANUAL"))
+    );
   });
 
   const formatDate = (dateStr: string) => {
@@ -201,7 +211,10 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
 
   // Check if order can be manually confirmed
   const canConfirmManually = (order: OrderData) => {
-    return order.paymentStatus === "PENDING" && order.paymentMethod === "BREB_MANUAL";
+    return (
+      order.paymentStatus === "PENDING" &&
+      (order.paymentMethod === "BREB_MANUAL" || order.paymentMethod === "OTHER_MANUAL")
+    );
   };
 
   return (
@@ -214,7 +227,7 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="text"
-              placeholder="Buscar por orden, email, nombre o producto..."
+              placeholder="Orden, correo, nombre, producto o medio..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8A4BAF] font-dm-sans"
@@ -263,6 +276,20 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
           </select>
         </div>
 
+        <label className="mt-2 flex items-center gap-2 min-h-11 text-sm text-[#654177]">
+          <input
+            type="checkbox"
+            className="size-5 shrink-0"
+            checked={onlyRequests}
+            onChange={(event) => {
+              setOnlyRequests(event.target.checked);
+              if (event.target.checked) {
+                setStatusFilter("ALL");
+              }
+            }}
+          />
+          Solo solicitudes pendientes de otro medio de pago
+        </label>
         <div className="mt-3 text-sm text-gray-500 font-dm-sans">
           Mostrando {filteredOrders.length} de {orders.length} órdenes
         </div>
@@ -311,9 +338,30 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
                         ) : (
                           <ChevronDown className="w-4 h-4 text-gray-400" />
                         )}
-                        <span className="text-sm font-medium text-[#654177] font-dm-sans">
-                          {order.orderNumber}
-                        </span>
+                        <div className="w-44 [overflow-wrap:anywhere]">
+                          <Link
+                            href={`/admin/orders/${order.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex min-h-11 items-center text-sm font-medium text-[#654177] underline"
+                          >
+                            {order.orderNumber}
+                          </Link>
+                          {order.otherPaymentLabel && (
+                            <p className="text-sm font-medium text-[#654177]">
+                              {order.otherPaymentLabel}
+                            </p>
+                          )}
+                          {order.paymentMethod === "OTHER_MANUAL" &&
+                            order.paymentStatus === "PENDING" && (
+                              <Link
+                                href={`/admin/orders/${order.id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="mt-2 inline-flex items-center min-h-11 rounded-lg bg-[#4944a4] px-3 text-sm text-white"
+                              >
+                                Revisar ingreso
+                              </Link>
+                            )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-4">
@@ -397,7 +445,8 @@ export function AdminOrdersList({ initialOrders }: AdminOrdersListProps) {
                           <div>
                             <p className="text-gray-500 font-dm-sans">Método de pago</p>
                             <p className="font-medium text-gray-900 font-dm-sans">
-                              {getPaymentMethodLabel(order.paymentMethod)}
+                              {order.otherPaymentLabel ||
+                                getPaymentMethodLabel(order.paymentMethod)}
                             </p>
                           </div>
                           <div>

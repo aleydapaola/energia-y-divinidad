@@ -9,8 +9,10 @@ import { createPayPalOrder, isPayPalConfigured } from "@/lib/paypal";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/utils";
 
+import { checkoutMethods, manualCheckoutResult, type CheckoutMethod } from "./payment-methods";
+
 type DigitalCheckout = {
-  method: "paypal" | "breb";
+  method: CheckoutMethod;
   currency: "USD" | "COP";
   body: {
     productId?: string;
@@ -50,7 +52,7 @@ export async function checkoutDigitalProducts({
     throw new Error("Selecciona productos diferentes para continuar.");
   }
   const breb = method === "breb" ? getBrebConfiguration() : null;
-  if (breb ? !breb.enabled : !isPayPalConfigured()) {
+  if ((breb && !breb.enabled) || (method === "paypal" && !isPayPalConfigured())) {
     return NextResponse.json({ error: "El método de pago no está disponible." }, { status: 503 });
   }
   const buyer = userId
@@ -97,7 +99,7 @@ export async function checkoutDigitalProducts({
   if (total > 9_999_999_999) {
     throw new Error("El importe supera el límite del pedido.");
   }
-  const paymentMethod = method === "breb" ? "BREB_MANUAL" : "PAYPAL_DIRECT";
+  const { paymentMethod, prefix } = checkoutMethods[method];
   const checkoutKeyHash = body.checkoutKey
     ? createHash("sha256").update(body.checkoutKey).digest("hex")
     : null;
@@ -144,6 +146,7 @@ export async function checkoutDigitalProducts({
         sameBuyer &&
         existing.paymentStatus === "PENDING" &&
         existing.paymentMethod === paymentMethod &&
+        existing.currency === currency &&
         existing.digitalProducts.length === quotes.length &&
         existing.digitalProducts.every((line) =>
           quotes.some(
@@ -163,7 +166,7 @@ export async function checkoutDigitalProducts({
         userId,
         guestEmail: userId ? null : recipient,
         guestName: userId ? null : body.guestName,
-        orderNumber: `${method === "breb" ? "BREB" : "PP"}-${randomUUID()}`,
+        orderNumber: `${prefix}-${randomUUID()}`,
         orderType: "PRODUCT",
         itemId: quotes[0].productId,
         itemName: quotes.map(({ productName }) => productName).join(", "),
@@ -204,12 +207,8 @@ export async function checkoutDigitalProducts({
 
   const reference = order.orderNumber;
   await allowOrderInBrowser(reference);
-  if (method === "breb") {
-    return NextResponse.json({
-      success: true,
-      reference,
-      redirectUrl: `/pago/breb-pending?ref=${reference}`,
-    });
+  if (method !== "paypal") {
+    return NextResponse.json({ success: true, ...manualCheckoutResult(method, reference) });
   }
   const metadata = (order.metadata || {}) as { paypalOrderId?: string; paypalApprovalUrl?: string };
   if (metadata.paypalOrderId && metadata.paypalApprovalUrl) {
