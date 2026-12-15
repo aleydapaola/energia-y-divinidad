@@ -439,6 +439,8 @@ export const DISCOUNT_CODE_BY_CODE_QUERY = groq`*[
   validFrom,
   validUntil,
   minPurchaseAmount,
+  minPurchaseAmountUSD,
+  applicableCategories,
   "appliesToCourses": appliesToCourses[]-> {
     _id,
     title
@@ -459,6 +461,8 @@ export const DISCOUNT_CODES_QUERY = groq`*[_type == "discountCode"] | order(_cre
   validFrom,
   validUntil,
   minPurchaseAmount,
+  minPurchaseAmountUSD,
+  applicableCategories,
   "appliesToCourses": appliesToCourses[]-> {
     _id,
     title

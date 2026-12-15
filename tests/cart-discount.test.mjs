@@ -78,11 +78,12 @@ function setup({ currency = "USD", codeOverrides = {} } = {}) {
     "next/server": { NextResponse: { json: Response.json } },
     "@/lib/auth": { auth: async () => null },
     "@/lib/discount-codes": library,
+    "@/lib/rate-limit": { applyRateLimit: () => null },
   });
   let applied = null;
   const state = [" orion ", false, null];
   const store = {
-    items: [{ id: courseId }],
+    items: [{ id: courseId, price: 40, priceUSD: 40 }],
     applyDiscount: (value) => {
       applied = value;
     },
@@ -91,18 +92,26 @@ function setup({ currency = "USD", codeOverrides = {} } = {}) {
     },
   };
   let index = 0;
-  const { DiscountCodeInput } = load("components/cart/DiscountCodeInput.tsx", {
-    react: {
-      useState: () => {
-        const i = index++;
-        return [
-          state[i],
-          (value) => {
-            state[i] = value;
-          },
-        ];
-      },
+  const ref = { current: null };
+  const reactMock = {
+    useId: () => "discount-field",
+    useRef: () => ref,
+    useEffect: () => {},
+    useState: () => {
+      const i = index++;
+      return [
+        state[i],
+        (value) => {
+          state[i] = value;
+        },
+      ];
     },
+  };
+  const { CheckoutDiscountField } = load("components/checkout/CheckoutDiscountField.tsx", {
+    react: reactMock,
+  });
+  const { DiscountCodeInput } = load("components/cart/DiscountCodeInput.tsx", {
+    "@/components/checkout/CheckoutDiscountField": { CheckoutDiscountField },
     "@/lib/stores/cart-store": {
       useCartStore: (selector) => selector(store),
       useCartSummary: () => ({ discount: applied, subtotal: 40, currency }),
@@ -118,7 +127,8 @@ function setup({ currency = "USD", codeOverrides = {} } = {}) {
     },
     render() {
       index = 0;
-      return DiscountCodeInput();
+      const wrapper = DiscountCodeInput({ onPendingChange: () => {} });
+      return wrapper.type(wrapper.props);
     },
   };
 }
@@ -139,6 +149,7 @@ test("cart discount reaches the validator and retains the returned code for chec
             code: "ORION",
             productType: "course",
             courseIds: ["qa-course"],
+            coursePrices: [{ id: "qa-course", price: 40 }],
             amount: 40,
             currency,
           });

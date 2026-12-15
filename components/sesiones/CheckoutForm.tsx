@@ -10,12 +10,11 @@ import {
   Coins,
   CheckCircle,
   Key,
-  Tag,
-  XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 
+import { CheckoutDiscountField, type CheckoutDiscount } from "@/components/checkout/CheckoutDiscountField";
 import { checkoutEndpoint, purchaseCurrency, purchaseMethods } from "@/lib/purchase-methods";
 import { Session } from "@/lib/sanity/queries/sessions";
 
@@ -47,15 +46,8 @@ export function CheckoutForm({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [discountInput, setDiscountInput] = useState("");
-  const [isValidatingDiscount, setIsValidatingDiscount] = useState(false);
-  const [discountError, setDiscountError] = useState<string | null>(null);
-  const [appliedDiscount, setAppliedDiscount] = useState<{
-    code: string;
-    discountAmount: number;
-    finalAmount: number;
-    formattedDiscount: string;
-  } | null>(null);
+  const [discountPending, setDiscountPending] = useState(false);
+  const [appliedDiscount, setAppliedDiscount] = useState<CheckoutDiscount | null>(null);
 
   // Credit payment state
   const [payWithCredit, setPayWithCredit] = useState(false);
@@ -85,8 +77,6 @@ export function CheckoutForm({
   const handleCountryChange = (selectedCountry: Country) => {
     setCountry(selectedCountry);
     setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
     setPaymentMethod("paypal_direct");
     // Clear country error when selected
     if (errors.country) {
@@ -96,9 +86,7 @@ export function CheckoutForm({
 
   const handlePaymentMethodChange = (method: PaymentMethodType) => {
     setPaymentMethod(method);
-    setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
+    if(purchaseCurrency(method, country) !== currentCurrency) {setAppliedDiscount(null);}
   };
 
   const formatPrice = (amount: number, currency: "COP" | "USD") => {
@@ -113,53 +101,13 @@ export function CheckoutForm({
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
-      maximumFractionDigits: 0,
+      maximumFractionDigits: 2,
     }).format(amount);
   };
 
   const currentCurrency: "COP" | "USD" = purchaseCurrency(paymentMethod, country);
   const baseAmount = currentCurrency === "COP" ? session.price : session.priceUSD || 0;
   const finalAmount = appliedDiscount ? appliedDiscount.finalAmount : baseAmount;
-
-  const handleApplyDiscount = async () => {
-    if (!discountInput.trim() || !country) {
-      return;
-    }
-
-    setIsValidatingDiscount(true);
-    setDiscountError(null);
-    setAppliedDiscount(null);
-
-    try {
-      const response = await fetch("/api/discount-codes/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: discountInput.trim(),
-          productType: "session",
-          amount: baseAmount,
-          currency: currentCurrency,
-        }),
-      });
-      const data = await response.json();
-
-      if (!data.valid) {
-        setDiscountError(data.error || "Código inválido");
-        return;
-      }
-
-      setAppliedDiscount({
-        code: data.discountCode,
-        discountAmount: data.discountAmount,
-        finalAmount: data.finalAmount,
-        formattedDiscount: data.formattedDiscount,
-      });
-    } catch {
-      setDiscountError("Error al validar el código");
-    } finally {
-      setIsValidatingDiscount(false);
-    }
-  };
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -204,7 +152,7 @@ export function CheckoutForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    if ((!payWithCredit && discountPending) || !validateForm()) {
       return;
     }
     if (
@@ -251,6 +199,7 @@ export function CheckoutForm({
         amount,
         currency,
         discountCode: appliedDiscount?.code,
+        expectedFinalAmount: appliedDiscount?.finalAmount,
         guestEmail: formData.email,
         guestName: formData.name,
         guestPhone: formData.phone,
@@ -292,7 +241,7 @@ export function CheckoutForm({
     paypal_direct: <PayPalIcon />,
     paypal_card: <PayPalIcon />,
   };
-  const submitLabel = paymentMethod === "other_manual" ? "Solicitar pago" : "Continuar al Pago";
+  const submitLabel = appliedDiscount?.finalAmount === 0 ? "Confirmar sin pago" : paymentMethod === "other_manual" ? "Solicitar pago" : "Continuar al Pago";
   const paymentOptions = purchaseMethods(country === "colombia" ? "colombia" : "international").map(
     (option) => ({
       value: option.method,
@@ -545,69 +494,10 @@ export function CheckoutForm({
           </div>
         )}
 
-        {!payWithCredit && country && paymentMethod && (
-          <div className="bg-white rounded-lg border border-gray-200 p-4">
-            <p className="font-dm-sans text-sm font-medium text-[#654177] mb-3">
-              Código de descuento
-            </p>
-            {appliedDiscount ? (
-              <div className="flex items-center justify-between rounded-lg bg-green-50 border border-green-200 p-3">
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="w-5 h-5 text-green-600" />
-                  <span className="font-dm-sans text-sm font-semibold text-green-700">
-                    {appliedDiscount.code}
-                  </span>
-                  <span className="font-dm-sans text-sm text-green-600">
-                    -{appliedDiscount.formattedDiscount}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAppliedDiscount(null);
-                    setDiscountInput("");
-                    setDiscountError(null);
-                  }}
-                  className="text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  <XCircle className="w-5 h-5" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type="text"
-                    value={discountInput}
-                    onChange={(e) => {
-                      setDiscountInput(e.target.value.toUpperCase());
-                      setDiscountError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleApplyDiscount();
-                      }
-                    }}
-                    placeholder="CÓDIGO"
-                    className="w-full pl-9 pr-4 py-3 rounded-lg border-2 border-gray-200 font-dm-sans text-sm focus:border-[#8A4BAF] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleApplyDiscount}
-                  disabled={!discountInput.trim() || isValidatingDiscount}
-                  className="px-4 py-3 rounded-lg border-2 border-[#4944a4] text-[#4944a4] font-dm-sans text-sm font-semibold hover:bg-[#4944a4] hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isValidatingDiscount ? <Loader2 className="w-4 h-4 animate-spin" /> : "Aplicar"}
-                </button>
-              </div>
-            )}
-            {discountError && (
-              <p className="mt-2 font-dm-sans text-sm text-red-500">{discountError}</p>
-            )}
-          </div>
+        {!payWithCredit && country && paymentMethod && baseAmount > 0 && (
+          <CheckoutDiscountField key={currentCurrency + baseAmount} productType="session"
+            amount={baseAmount} currency={currentCurrency} discount={appliedDiscount}
+            onChange={setAppliedDiscount} onPendingChange={setDiscountPending} disabled={isSubmitting}/>
         )}
 
         {/* Summary */}
@@ -641,7 +531,7 @@ export function CheckoutForm({
                   </p>
                 )}
                 <span className="font-dm-sans font-bold text-[#8A4BAF] text-lg">
-                  {formatPrice(finalAmount || baseAmount, currentCurrency)}
+                  {formatPrice(finalAmount, currentCurrency)}
                 </span>
               </div>
             )}
@@ -659,9 +549,9 @@ export function CheckoutForm({
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={isSubmitting || (!payWithCredit && (!country || !paymentMethod))}
+          disabled={isSubmitting || (!payWithCredit && (!country || !paymentMethod || discountPending))}
           className={`w-full py-4 rounded-lg font-dm-sans text-lg font-semibold transition-all ${
-            isSubmitting || (!payWithCredit && (!country || !paymentMethod))
+            isSubmitting || (!payWithCredit && (!country || !paymentMethod || discountPending))
               ? "bg-gray-300 text-gray-600 cursor-not-allowed"
               : "bg-[#4944a4] text-white hover:bg-[#3d3a8a] shadow-md hover:shadow-lg"
           }`}

@@ -10,6 +10,7 @@ interface InstallmentSelectorProps {
   config?: SanityInstallmentsConfig | null;
   currency: "COP" | "USD";
   basePrice: number;
+  discountedBasePrice?: number;
   multiplier?: number;
   selectedCount: number;
   onSelect: (count: number) => void;
@@ -34,15 +35,28 @@ export function InstallmentSelector({
   config,
   currency,
   basePrice,
+  discountedBasePrice,
   multiplier = 1,
   selectedCount,
   onSelect,
 }: InstallmentSelectorProps) {
-  const options = getAvailableInstallmentOptions(config, currency, basePrice, multiplier);
+  const options = getAvailableInstallmentOptions(
+    config,
+    currency,
+    basePrice,
+    multiplier,
+    discountedBasePrice
+  );
   if (options.length === 0) {
     return null;
   }
 
+  const hasDiscount =
+    typeof discountedBasePrice === "number" &&
+    Number.isFinite(discountedBasePrice) &&
+    discountedBasePrice > 0 &&
+    discountedBasePrice < basePrice;
+  const effectiveBasePrice = hasDiscount ? discountedBasePrice : basePrice;
   const maxSurcharge = Math.max(...options.map((opt) => opt.surchargeAmount), 0);
 
   return (
@@ -50,6 +64,11 @@ export function InstallmentSelector({
       <legend className="text-sm font-semibold text-[#654177] font-dm-sans mb-2">
         Modalidad de pago
       </legend>
+      {hasDiscount && (
+        <p className="text-xs text-green-700 font-dm-sans">
+          Descuento aplicado sobre el total: las cuotas ya están adaptadas al nuevo importe.
+        </p>
+      )}
 
       {/* Pago único (incentivo principal) */}
       <label
@@ -73,7 +92,12 @@ export function InstallmentSelector({
               Pago único (contado)
             </span>
             <span className="font-semibold text-sm text-[#4944a4] font-dm-sans">
-              {formatMoney(basePrice, currency)} {currency}
+              {hasDiscount && (
+                <span className="mr-1.5 font-normal text-xs text-gray-400 line-through">
+                  {formatMoney(basePrice, currency)}
+                </span>
+              )}
+              {formatMoney(effectiveBasePrice, currency)} {currency}
             </span>
           </div>
           {maxSurcharge > 0 && (

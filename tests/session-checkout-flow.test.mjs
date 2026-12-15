@@ -49,9 +49,7 @@ function checkout(country, paymentMethod, pushed) {
     { name: "Prueba", email: "cliente@example.com", phone: "+573001234567", notes: "" },
     {},
     false,
-    "",
     false,
-    null,
     null,
     false,
     0,
@@ -60,6 +58,7 @@ function checkout(country, paymentMethod, pushed) {
   const { CheckoutForm } = load("components/sesiones/CheckoutForm.tsx", {
     react: { useState: () => [values[index++], () => {}], useEffect() {} },
     "next/navigation": { useRouter: () => ({ push: (url) => pushed.push(url) }) },
+    "@/components/checkout/CheckoutDiscountField": { CheckoutDiscountField: () => null },
     "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
   });
   return CheckoutForm({

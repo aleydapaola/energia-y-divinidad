@@ -203,6 +203,7 @@ test("C3.3 / C3.4: DigitalProductCheckout separates per-item instructions for mi
     "next/link": { default: Link },
     "next/navigation": { useRouter: () => ({ push: () => {} }) },
     "next-auth/react": { useSession: () => ({ data: null }) },
+    "@/components/checkout/CheckoutDiscountField": { CheckoutDiscountField: () => null },
     "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
     "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
     "@/lib/checkout/installments": { getAvailableInstallmentOptions: () => [] },

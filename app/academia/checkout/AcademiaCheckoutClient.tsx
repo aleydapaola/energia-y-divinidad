@@ -68,6 +68,7 @@ export function AcademiaCheckoutClient({
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [discountPending, setDiscountPending] = useState(false);
 
   const singleCourse = items.length === 1 ? items[0] : null;
   let singleCourseInstallments: SanityInstallmentsConfig | null = null;
@@ -83,10 +84,16 @@ export function AcademiaCheckoutClient({
   if (singleCourse) {
     singleBasePrice = activeCurrency === "COP" ? singleCourse.price : singleCourse.priceUSD || 0;
   }
+  const singleDiscountedBase =
+    singleCourse && discount && discountAmount > 0
+      ? Math.max(0, Math.round(singleBasePrice * 100) - Math.round(discountAmount * 100)) / 100
+      : undefined;
   const availableInstallments = getAvailableInstallmentOptions(
     singleCourseInstallments,
     activeCurrency,
-    singleBasePrice
+    singleBasePrice,
+    1,
+    singleDiscountedBase
   );
   const activeInstallment =
     availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
@@ -222,7 +229,7 @@ export function AcademiaCheckoutClient({
           currency: activeCurrency,
           amount: payableNow,
           paymentMethod: selectedMethod,
-          discountCode: effectiveInstallmentCount > 1 ? undefined : discount?.code,
+          discountCode: discount?.code,
           ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
         }),
       });
@@ -261,7 +268,7 @@ export function AcademiaCheckoutClient({
   const displayCurrency = currency;
   const payableNow = activeInstallment
     ? activeInstallment.installmentAmount
-    : displayPrice - discountAmount;
+    : (Math.round(displayPrice * 100) - Math.round(discountAmount * 100)) / 100;
   let payButtonLabel = `Pagar ${formatPrice(payableNow, displayCurrency)}`;
   let totalLabel = formatPrice(payableNow, displayCurrency);
   if (hasUnavailablePrice) {
@@ -371,15 +378,6 @@ export function AcademiaCheckoutClient({
                 </div>
               </div>
 
-              {/* Discount Code */}
-              <div className="bg-white rounded-2xl shadow-lg p-6">
-                <h3 className="font-dm-sans font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                  <Gift className="h-5 w-5 text-[#8A4BAF]" />
-                  Código de Descuento
-                </h3>
-                <DiscountCodeInput />
-              </div>
-
               {/* Summary Card (Mobile) */}
               <div className="lg:hidden bg-white rounded-2xl shadow-lg p-6 mt-6">
                 <h2 className="font-gazeta text-xl text-[#654177] mb-4">Resumen</h2>
@@ -394,7 +392,7 @@ export function AcademiaCheckoutClient({
                   </div>
                   {!hasUnavailablePrice && discount && discountAmount > 0 && (
                     <div className="flex justify-between text-green-600">
-                      <span>Descuento ({discount.code})</span>
+                      <span className="min-w-0 break-all">Descuento ({discount.code})</span>
                       <span>-{formatPrice(discountAmount, displayCurrency)}</span>
                     </div>
                   )}
@@ -547,21 +545,22 @@ export function AcademiaCheckoutClient({
                           config={singleCourseInstallments}
                           currency={activeCurrency}
                           basePrice={singleBasePrice}
+                          discountedBasePrice={singleDiscountedBase}
                           selectedCount={effectiveInstallmentCount}
-                          onSelect={(count) => {
-                            setInstallmentCount(count);
-                            if (count > 1 && discount) {
-                              useCartStore.getState().removeDiscount();
-                            }
-                          }}
+                          onSelect={(count) => setInstallmentCount(count)}
                         />
                       </div>
                     )}
                   </>
                 )}
 
+                {!hasUnavailablePrice && displayPrice > 0 && (
+                  <div className="mb-6">
+                    <DiscountCodeInput onPendingChange={setDiscountPending} disabled={isProcessing}/>
+                  </div>
+                )}
                 {/* Summary (Desktop) */}
-                <div className="hidden lg:block mb-6 p-4 bg-gray-50 rounded-xl">
+                <div className={`${discount ? "" : "hidden lg:block"} mb-6 p-4 bg-gray-50 rounded-xl`}>
                   <div className="space-y-2 font-dm-sans text-sm">
                     <div className="flex justify-between text-gray-600">
                       <span>
@@ -575,7 +574,7 @@ export function AcademiaCheckoutClient({
                     </div>
                     {!hasUnavailablePrice && discount && discountAmount > 0 && (
                       <div className="flex justify-between text-green-600">
-                        <span>Descuento ({discount.code})</span>
+                        <span className="min-w-0 break-all">Descuento ({discount.code})</span>
                         <span>-{formatPrice(discountAmount, displayCurrency)}</span>
                       </div>
                     )}
@@ -607,7 +606,7 @@ export function AcademiaCheckoutClient({
                 <button
                   type="button"
                   onClick={handleCheckout}
-                  disabled={hasUnavailablePrice || (!isFree && !selectedMethod) || isProcessing}
+                  disabled={hasUnavailablePrice || (!isFree && !selectedMethod) || isProcessing || !!discountPending}
                   className={`w-full py-4 rounded-xl font-dm-sans font-semibold text-lg transition-colors ${
                     !hasUnavailablePrice && (isFree || selectedMethod) && !isProcessing
                       ? "bg-[#4944a4] text-white hover:bg-[#3d3a8a]"

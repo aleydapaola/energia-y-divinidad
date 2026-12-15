@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/prisma";
 
+import type { ReserveDiscount } from "@/lib/discount-codes";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 /** Catalog checkout and agreement creation share the same per-student/course lock. */
 export async function createCourseCatalogOrder(
   data: Prisma.OrderUncheckedCreateInput,
-  db: PrismaClient = prisma
+  db: PrismaClient = prisma,
+  reserveDiscount?: ReserveDiscount
 ) {
   return db.$transaction(async (tx) => {
     const userId =
@@ -59,6 +61,7 @@ export async function createCourseCatalogOrder(
         }
       }
     }
+    await reserveDiscount?.(tx);
     return tx.order.create({ data, include: { user: true } });
   });
 }

@@ -141,6 +141,16 @@ export async function processApprovedPayment(
           if (!userId) {
             return { success: false, error: "No se pudo determinar el usuario" };
           }
+          if (fresh.discountCodeId && fresh.discountCode && fresh.discountAmount) {
+            await recordDiscountUsage({
+              discountCodeId: fresh.discountCodeId,
+              discountCode: fresh.discountCode,
+              userId,
+              orderId: fresh.id,
+              discountAmount: Number(fresh.discountAmount),
+              currency: fresh.currency,
+            }, lock);
+          }
           const granted = await lock.entitlement.findMany({
             where: { orderId: fresh.id, userId, type: "PRODUCT" },
             select: { resourceId: true },

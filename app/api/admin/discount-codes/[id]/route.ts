@@ -23,9 +23,9 @@ async function requireAdmin() {
   }
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true },
+    select: { role: true, deletedAt: true },
   });
-  return user?.role === "ADMIN" ? session : null;
+  return user?.role === "ADMIN" && !user.deletedAt ? session : null;
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -35,9 +35,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   const { id } = await params;
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (typeof body?.active !== "boolean" || Object.keys(body).length !== 1) {
+    return NextResponse.json({error: "Indica si el código está activo."}, {status: 400});
+  }
 
   const writeClient = getWriteClient();
-  const updated = await writeClient.patch(id).set(body).commit();
+  if (!(await writeClient.fetch(`*[_type == "discountCode" && _id == $id][0]._id`, { id }))) {
+    return NextResponse.json({error: "Código no encontrado"}, {status: 404});
+  }
+  const updated = await writeClient.patch(id).set({active: body.active}).commit();
   return NextResponse.json({ code: updated });
 }

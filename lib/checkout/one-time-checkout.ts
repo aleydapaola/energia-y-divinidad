@@ -49,6 +49,7 @@ const inputSchema = z.object({
   installmentCount: z.number().int().min(1).max(60).optional(),
   currency: z.enum(["COP", "USD"]).optional(),
   amount: z.number().nonnegative().finite().optional(),
+  expectedFinalAmount: z.number().nonnegative().finite().optional(),
 });
 
 export async function oneTimeCheckout(request: NextRequest, method: CheckoutMethod) {
@@ -70,6 +71,9 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
     if (!currency) {
       return NextResponse.json({ error: "Selecciona la moneda del pedido." }, { status: 400 });
     }
+    if (body.discountCode && body.productType === "event") {
+      throw new Error("Los códigos de descuento no se aplican a eventos.");
+    }
     if (body.productType === "product") {
       const { checkoutDigitalProducts } = await import("@/lib/checkout/digital-products");
       return await checkoutDigitalProducts({
@@ -90,21 +94,6 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
       currency,
       userId: session?.user?.id,
     });
-    const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
-    if (hasInstallments && body.discountCode) {
-      throw new Error("Los códigos de descuento aplican solo al pago único.");
-    }
-    const isFreeEvent = body.productType === "event" && quote.amount === 0;
-    const breb = !isFreeEvent && method === "breb" ? getBrebConfiguration() : null;
-    if (breb && !breb.enabled) {
-      return NextResponse.json(
-        { error: "Bre-B aún no está disponible. Puedes pagar con PayPal." },
-        { status: 503 }
-      );
-    }
-    if (!isFreeEvent && method === "paypal" && !isPayPalConfigured()) {
-      return NextResponse.json({ error: "PayPal no está disponible." }, { status: 503 });
-    }
     if (body.productType === "event") {
       await assertEventCapacity(
         prisma,
@@ -120,6 +109,70 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
         new Date(body.scheduledAt)
       );
     }
+    const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
+    const fullBaseAmount = quote.baseAmount ?? quote.amount;
+    const discount = await applyCheckoutDiscount({
+      discountCode: body.discountCode,
+      userId: session?.user?.id,
+      productType: body.productType,
+      amount: fullBaseAmount,
+      currency,
+      courseIds: body.productType === "course" ? [quote.productId] : [],
+    });
+    const freeOrder = discount.finalAmount === 0;
+    let installmentPlan = freeOrder ? undefined : quote.metadata.installmentPlan;
+    if (!freeOrder && hasInstallments && discount.discountAmount > 0) {
+      if (!quote.installmentConfig) {
+        throw new Error(
+          `El pago en ${body.installmentCount} cuotas no está disponible para esta compra.`
+        );
+      }
+      const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
+      const adapted = resolveSelectedInstallmentOption(
+        quote.installmentConfig,
+        currency,
+        fullBaseAmount,
+        body.installmentCount,
+        1,
+        discount.finalAmount
+      );
+      if (!adapted) {
+        throw new Error(
+          `El pago en ${body.installmentCount} cuotas no está disponible para esta compra.`
+        );
+      }
+      installmentPlan = {
+        totalInstallments: adapted.count,
+        installmentNumber: 1,
+        installmentAmount: adapted.installmentAmount,
+        installmentAmounts: adapted.installmentAmounts,
+        totalAmount: adapted.totalAmount,
+        baseAmount: adapted.baseAmount,
+        intervalDays: adapted.intervalDays,
+        graceDays: adapted.graceDays,
+      };
+    }
+    const payableAmount = freeOrder
+      ? 0
+      : installmentPlan
+        ? installmentPlan.installmentAmount
+        : discount.finalAmount;
+    if (
+      body.expectedFinalAmount !== undefined &&
+      Math.round(body.expectedFinalAmount * 100) !== Math.round(payableAmount * 100)
+    ) {
+      throw new Error("El importe ha cambiado. Revisa el descuento antes de pagar.");
+    }
+    const breb = !freeOrder && method === "breb" ? getBrebConfiguration() : null;
+    if (breb && !breb.enabled) {
+      return NextResponse.json(
+        { error: "Bre-B aún no está disponible. Puedes pagar con PayPal." },
+        { status: 503 }
+      );
+    }
+    if (!freeOrder && method === "paypal" && !isPayPalConfigured()) {
+      return NextResponse.json({ error: "PayPal no está disponible." }, { status: 503 });
+    }
     if (
       body.amount !== undefined &&
       Math.round(body.amount * 100) !== Math.round(quote.amount * 100)
@@ -128,17 +181,10 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
         "El precio ha cambiado. Recarga la página para revisar el importe antes de pagar."
       );
     }
-    const discount = await applyCheckoutDiscount({
-      discountCode: isFreeEvent ? undefined : body.discountCode,
-      userId: session?.user?.id,
-      productType: body.productType,
-      amount: quote.amount,
-      currency,
-      courseIds: body.productType === "course" ? [quote.productId] : [],
-    });
-    const prefix = isFreeEvent ? "FREE" : checkoutMethods[method].prefix;
+    const prefix = freeOrder ? "FREE" : checkoutMethods[method].prefix;
     const reference = `${prefix}-${randomUUID()}`;
     await allowOrderInBrowser(reference);
+    const { installmentPlan: _originalInstallmentPlan, ...baseQuoteMetadata } = quote.metadata;
     const order = await createHeldCheckoutOrder(
       {
         userId: session?.user?.id || null,
@@ -148,16 +194,20 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
         orderType: quote.orderType,
         itemId: quote.productId,
         itemName: quote.productName,
-        amount: discount.finalAmount,
+        amount: payableAmount,
         originalAmount: discount.originalAmount,
         discountAmount: discount.discountAmount,
         discountCodeId: discount.discountCodeId,
         discountCode: discount.discountCode,
         currency,
-        paymentMethod: discount.finalAmount === 0 ? "FREE" : checkoutMethods[method].paymentMethod,
-        paymentStatus: discount.finalAmount === 0 ? "COMPLETED" : "PENDING",
+        paymentMethod: freeOrder ? "FREE" : checkoutMethods[method].paymentMethod,
+        paymentStatus: freeOrder ? "COMPLETED" : "PENDING",
         metadata: {
-          ...quote.metadata,
+          ...baseQuoteMetadata,
+          ...(installmentPlan ? { installmentPlan } : {}),
+          ...(body.productType === "course"
+            ? { items: [{ id: quote.productId, name: quote.productName, price: payableAmount }] }
+            : {}),
           isGuestCheckout: !session?.user?.id,
           customerEmail: email,
           customerName: session?.user?.name || body.guestName || null,
@@ -166,9 +216,11 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
           brebSimulation: breb?.simulation ?? false,
         },
       },
-      quote.capacity ?? null
+      quote.capacity ?? null,
+      prisma,
+      discount.reserveUse
     );
-    if (discount.finalAmount === 0) {
+    if (freeOrder) {
       const result = await processApprovedPayment(order);
       if (!result.success) {
         return NextResponse.json(
@@ -190,7 +242,7 @@ export async function oneTimeCheckout(request: NextRequest, method: CheckoutMeth
       });
     }
     const result = await createPayPalOrder({
-      amount: discount.finalAmount,
+      amount: payableAmount,
       currency,
       reference,
       description: quote.productName,

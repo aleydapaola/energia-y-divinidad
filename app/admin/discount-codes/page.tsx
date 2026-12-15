@@ -3,6 +3,12 @@
 import { Tag, Plus, Trash2, ToggleLeft, ToggleRight, Loader2, Copy, Check } from "lucide-react";
 import { useEffect, useState, useCallback } from "react";
 
+const categories = [
+  {value: "session", label: "Canalización (sesión y pack)"},
+  {value: "product", label: "Productos"},
+  {value: "course", label: "Academia"},
+];
+
 interface DiscountCode {
   _id: string;
   code: string;
@@ -16,6 +22,8 @@ interface DiscountCode {
   validFrom?: string;
   validUntil?: string;
   minPurchaseAmount?: number;
+  applicableCategories?: string[];
+  restrictedCourses?: boolean;
   usageCount: number;
   _createdAt: string;
 }
@@ -31,6 +39,8 @@ const emptyForm = {
   validFrom: "",
   validUntil: "",
   minPurchaseAmount: "",
+  minPurchaseAmountUSD: "",
+  applicableCategories: categories.map(({value}) => value),
 };
 
 export default function DiscountCodesAdminPage() {
@@ -68,6 +78,7 @@ export default function DiscountCodesAdminPage() {
         discountType: form.discountType,
         discountValue: Number(form.discountValue),
         usageType: form.usageType,
+        applicableCategories: form.applicableCategories,
       };
       if (form.discountType === "fixed_amount") {
         payload.currency = form.currency;
@@ -80,6 +91,9 @@ export default function DiscountCodesAdminPage() {
       }
       if (form.validUntil) {
         payload.validUntil = new Date(form.validUntil).toISOString();
+      }
+      if (form.minPurchaseAmountUSD) {
+        payload.minPurchaseAmountUSD = Number(form.minPurchaseAmountUSD);
       }
       if (form.minPurchaseAmount) {
         payload.minPurchaseAmount = Number(form.minPurchaseAmount);
@@ -134,7 +148,8 @@ export default function DiscountCodesAdminPage() {
     return new Intl.NumberFormat("es-CO", {
       style: "currency",
       currency,
-      maximumFractionDigits: 0,
+      currencyDisplay: "code",
+      maximumFractionDigits: currency === "USD" ? 2 : 0,
     }).format(c.discountValue);
   }
 
@@ -144,11 +159,11 @@ export default function DiscountCodesAdminPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>
           <h1 className="font-gazeta text-3xl text-[#654177] mb-1">Códigos de Descuento</h1>
           <p className="font-dm-sans text-gray-500 text-sm">
-            Crea y gestiona códigos de descuento para sesiones, cursos y más.
+            Códigos de descuento para Canalización, Productos y Academia.
           </p>
         </div>
         <button
@@ -156,7 +171,7 @@ export default function DiscountCodesAdminPage() {
             setShowForm(!showForm);
             setError(null);
           }}
-          className="flex items-center gap-2 bg-[#4944a4] hover:bg-[#3d3a8a] text-white px-4 py-2 rounded-lg font-dm-sans font-semibold transition-colors"
+          className="flex min-h-11 items-center justify-center gap-2 bg-[#4944a4] hover:bg-[#3d3a8a] text-white px-4 py-2 rounded-lg font-dm-sans font-semibold transition-colors"
         >
           <Plus className="w-4 h-4" />
           Nuevo Código
@@ -165,10 +180,10 @@ export default function DiscountCodesAdminPage() {
 
       {/* Create Form */}
       {showForm && (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6 mb-8">
           <h2 className="font-gazeta text-xl text-[#654177] mb-4">Crear Nuevo Código</h2>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 [&_input]:min-w-0 [&_input]:min-h-11 [&_input]:text-base [&_select]:min-h-11 [&_select]:text-base">
               {/* Code */}
               <div>
                 <label className="block font-dm-sans text-sm font-semibold text-gray-700 mb-1">
@@ -177,6 +192,9 @@ export default function DiscountCodesAdminPage() {
                 <input
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={30}
+                  pattern="[A-Za-z0-9_\-]+"
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
                   placeholder="DESCUENTO20"
@@ -227,7 +245,8 @@ export default function DiscountCodesAdminPage() {
                   <input
                     type="number"
                     required
-                    min={1}
+                    min={form.discountType === "fixed_amount" && form.currency === "USD" ? 0.01 : 1}
+                    step={form.discountType === "fixed_amount" && form.currency === "COP" ? 1 : 0.01}
                     max={form.discountType === "percentage" ? 100 : undefined}
                     value={form.discountValue}
                     onChange={(e) => setForm({ ...form, discountValue: e.target.value })}
@@ -253,6 +272,24 @@ export default function DiscountCodesAdminPage() {
                   )}
                 </div>
               </div>
+
+              <fieldset className="md:col-span-2">
+                <legend className="font-semibold text-sm text-gray-700">¿Dónde se puede usar?</legend>
+                <div className="flex flex-wrap gap-x-6">
+                  {categories.map(({value,label}) => (
+                    <label key={value} className="flex min-h-11 items-center gap-2 text-sm text-gray-800">
+                      <input type="checkbox" className="h-5 w-5 accent-[#4944a4]"
+                        checked={form.applicableCategories.includes(value)}
+                        onChange={event => setForm({...form, applicableCategories: event.target.checked
+                          ? [...form.applicableCategories, value]
+                          : form.applicableCategories.filter(category => category !== value)})}/>
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {!form.applicableCategories.length && <p role="alert" className="text-sm text-red-700">Elige al menos una categoría.</p>}
+                <p className="text-sm text-gray-600">El descuento se aplica sobre el total y adapta las cuotas si existen. Se excluyen eventos y membresías.</p>
+              </fieldset>
 
               {/* Usage Type */}
               <div>
@@ -328,6 +365,16 @@ export default function DiscountCodesAdminPage() {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg font-dm-sans text-sm focus:outline-none focus:border-[#8A4BAF] focus:ring-2 focus:ring-[#8A4BAF]/20"
                 />
               </div>
+              <div>
+                <label htmlFor="minimum-usd" className="block font-dm-sans text-sm font-semibold text-gray-700 mb-1">
+                  Monto mínimo de compra USD (opcional)
+                </label>
+                <input id="minimum-usd" type="number" min={0} step="0.01"
+                  value={form.minPurchaseAmountUSD}
+                  onChange={e => setForm({...form, minPurchaseAmountUSD: e.target.value})}
+                  placeholder="Ej. 25"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8A4BAF]/20" />
+              </div>
             </div>
 
             {error && (
@@ -336,11 +383,11 @@ export default function DiscountCodesAdminPage() {
               </p>
             )}
 
-            <div className="flex gap-3 pt-2">
+            <div className="flex flex-wrap gap-3 pt-2">
               <button
                 type="submit"
-                disabled={submitting}
-                className="flex items-center gap-2 bg-[#4944a4] hover:bg-[#3d3a8a] text-white px-5 py-2 rounded-lg font-dm-sans font-semibold transition-colors disabled:opacity-50"
+                disabled={submitting || !form.applicableCategories.length}
+                className="flex min-h-11 items-center justify-center gap-2 bg-[#4944a4] hover:bg-[#3d3a8a] text-white px-5 py-2 rounded-lg font-dm-sans font-semibold transition-colors disabled:opacity-50"
               >
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -379,9 +426,9 @@ export default function DiscountCodesAdminPage() {
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <table className="w-full">
-            <thead className="bg-gray-50 border-b border-gray-200">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+          <table className="block w-full lg:table">
+            <thead className="hidden lg:table-header-group bg-gray-50 border-b border-gray-200">
               <tr>
                 <th className="text-left px-5 py-3 font-dm-sans text-xs font-semibold text-gray-500 uppercase tracking-wider">
                   Código
@@ -401,7 +448,7 @@ export default function DiscountCodesAdminPage() {
                 <th className="px-5 py-3" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="block lg:table-row-group divide-y divide-gray-100">
               {codes.map((code) => {
                 const expired = isExpired(code);
                 const statusColor = !code.active
@@ -412,10 +459,10 @@ export default function DiscountCodesAdminPage() {
                 const statusLabel = !code.active ? "Inactivo" : expired ? "Expirado" : "Activo";
 
                 return (
-                  <tr key={code._id} className="hover:bg-gray-50 transition-colors">
+                  <tr key={code._id} className="block p-4 lg:table-row lg:p-0 hover:bg-gray-50 transition-colors max-lg:[&>td]:block max-lg:[&>td]:px-0 max-lg:[&>td]:py-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-2">
-                        <span className="font-dm-sans font-bold text-[#654177] tracking-wide">
+                        <span className="font-dm-sans font-bold break-all text-[#654177] tracking-wide">
                           {code.code}
                         </span>
                         <button
@@ -430,6 +477,11 @@ export default function DiscountCodesAdminPage() {
                           )}
                         </button>
                       </div>
+                      <p className="text-sm text-gray-600">
+                        {code.restrictedCourses ? "Academia · cursos seleccionados" :
+                          categories.filter(({value}) => !code.applicableCategories?.length || code.applicableCategories.includes(value))
+                            .map(({label}) => label).join(" · ")}
+                      </p>
                       {code.description && (
                         <p className="font-dm-sans text-xs text-gray-400 mt-0.5">
                           {code.description}
@@ -438,6 +490,7 @@ export default function DiscountCodesAdminPage() {
                     </td>
                     <td className="px-5 py-4">
                       <span className="font-dm-sans font-semibold text-[#4944a4]">
+                        <span className="lg:hidden">Descuento de </span>
                         {formatDiscount(code)}
                       </span>
                     </td>

@@ -311,6 +311,18 @@ export default async function MisComprasPage() {
                         email={order.user?.email || ""} status={delivery.status} paid={owned} verified={verified} />}
                     </li>;
                   })}
+                  {order.discountCode && Number(order.discountAmount) > 0 && (
+                    <li className="flex flex-wrap justify-between gap-2 border-t pt-2 text-green-800">
+                      <span className="break-all">
+                        Descuento
+                        {(order.metadata as { installmentPlan?: unknown } | null)?.installmentPlan
+                          ? " sobre el total"
+                          : ""}{" "}
+                        ({order.discountCode})
+                      </span>
+                      <span>−{formatCurrency(order.discountAmount, order.currency)}</span>
+                    </li>
+                  )}
                 </ul>}
                 {drive && <DriveBuyerDeliveryControls orderId={order.id} email={order.user?.email || ""} status={drive.status} paid={order.paymentStatus === "COMPLETED"} verified={!!order.user?.emailVerified} />}
               </div>

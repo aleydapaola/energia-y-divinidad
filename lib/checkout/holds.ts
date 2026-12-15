@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getEventById } from "@/lib/sanity/queries/events";
 import { assertSessionTimeAvailable, schedulingConfig } from "@/lib/session-scheduling";
 
+import type { ReserveDiscount } from "@/lib/discount-codes";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 type Resource = { orderType: string; itemId: string; metadata?: unknown };
@@ -89,15 +90,17 @@ async function withInventory<T>(
 export async function createHeldCheckoutOrder(
   data: Prisma.OrderUncheckedCreateInput,
   capacity?: number | null,
-  db: PrismaClient = prisma
+  db: PrismaClient = prisma,
+  reserveDiscount?: ReserveDiscount
 ) {
   if (data.orderType === "COURSE") {
     const { createCourseCatalogOrder } = await import("@/lib/checkout/course-orders");
-    return createCourseCatalogOrder(data, db);
+    return createCourseCatalogOrder(data, db, reserveDiscount);
   }
   return withInventory(
     data,
     async (tx, resource, duration) => {
+      await reserveDiscount?.(tx);
       const order = await tx.order.create({ data, include: { user: true } });
       if (resource) {
         await tx.checkoutHold.create({

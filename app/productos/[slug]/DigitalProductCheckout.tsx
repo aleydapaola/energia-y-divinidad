@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useRef, useState } from "react";
 
+import { CheckoutDiscountField, type CheckoutDiscount } from "@/components/checkout/CheckoutDiscountField";
 import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { PurchasePolicy } from "@/components/checkout/PurchasePolicy";
 import {
@@ -77,6 +78,8 @@ export function DigitalProductCheckout({
   const [installmentCount, setInstallmentCount] = useState(1);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [applied, setApplied] = useState<(CheckoutDiscount & {selection: string}) | null>(null);
+  const [discountPending, setDiscountPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selectedCurrency = method === "breb_manual" ? "COP" : "USD";
@@ -86,17 +89,32 @@ export function DigitalProductCheckout({
   const price = (product: Product) => (currency === "COP" ? product.price : product.priceUSD);
   const baseAmount =
     products.reduce((total, product) => total + Math.round((price(product) ?? 0) * 100), 0) / 100;
+  const selection = JSON.stringify([currency, ...products.map((item) => [item.id, price(item)])]);
+  const discount = applied?.selection === selection ? applied : null;
+  const discountedBaseAmount = discount ? discount.finalAmount : baseAmount;
   const singleProductInstallments =
     !cart && products.length === 1 ? products[0].installments : null;
-  const availableInstallments = getAvailableInstallmentOptions(
+  const undiscountedInstallments = getAvailableInstallmentOptions(
     singleProductInstallments,
     currency,
     baseAmount
   );
+  const availableInstallments = getAvailableInstallmentOptions(
+    singleProductInstallments,
+    currency,
+    baseAmount,
+    1,
+    discount ? discountedBaseAmount : undefined
+  );
   const activeInstallment =
     availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
+  const undiscountedActiveInstallment = activeInstallment
+    ? (undiscountedInstallments.find((opt) => opt.count === activeInstallment.count) ?? null)
+    : null;
   const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
-  const amount = activeInstallment ? activeInstallment.installmentAmount : baseAmount;
+  const amount = activeInstallment?.installmentAmount ?? discountedBaseAmount;
+  const free = !!discount && discountedBaseAmount === 0;
+  const validPrice = !!method && baseAmount > 0;
   const submitting = useRef(false);
   const guestCheckoutKey = useRef("");
   const formatAmount = (value: number, code = currency) =>
@@ -104,10 +122,11 @@ export function DigitalProductCheckout({
       style: "currency",
       currency: code,
       currencyDisplay: "code",
+      maximumFractionDigits: code === "COP" ? 0 : 2,
     }).format(value);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!method || needsSignIn || submitting.current) {
+    if (!validPrice || needsSignIn || discountPending || submitting.current) {
       return;
     }
     submitting.current = true;
@@ -138,7 +157,8 @@ export function DigitalProductCheckout({
           ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
           checkoutKey: guestCheckoutKey.current,
           currency,
-          amount,
+          amount: undiscountedActiveInstallment?.installmentAmount ?? baseAmount,
+          ...(discount ? { discountCode: discount.code, expectedFinalAmount: amount } : {}),
           guestEmail: customerEmail,
           guestName: session?.user?.name || name,
         }),
@@ -160,11 +180,11 @@ export function DigitalProductCheckout({
   }
   const continueLabel = method === "breb_manual" ? "Continuar con Bre-B" : "Continuar con PayPal";
   const paymentLabel =
-    method === "other_manual" ? `Solicitar pago de ${formatAmount(amount)}` : continueLabel;
+    free ? "Obtener gratis" : method === "other_manual" ? `Solicitar pago de ${formatAmount(amount)}` : continueLabel;
   return (
     <form onSubmit={submit} className="bg-white p-6 rounded-2xl space-y-5 min-w-0 break-words">
       <h2 className="text-2xl">{cart ? "Completar pedido" : `Comprar ${products[0].title}`}</h2>
-      <fieldset className="space-y-3 min-w-0">
+      <fieldset disabled={busy} className="space-y-3 min-w-0">
         <legend className="mb-2">Método de pago</legend>
         {purchaseMethods("colombia")
           .filter((option) =>
@@ -201,6 +221,7 @@ export function DigitalProductCheckout({
           Moneda del pedido
           <select
             className="mt-1 block w-full min-h-11 rounded-lg border px-3"
+            disabled={busy}
             value={currency}
             onChange={(event) => setOtherCurrency(event.target.value === "COP" ? "COP" : "USD")}
           >
@@ -214,8 +235,9 @@ export function DigitalProductCheckout({
           config={singleProductInstallments}
           currency={currency}
           basePrice={baseAmount}
+          discountedBasePrice={discount ? discountedBaseAmount : undefined}
           selectedCount={effectiveInstallmentCount}
-          onSelect={setInstallmentCount}
+          onSelect={(count) => setInstallmentCount(count)}
         />
       )}
       {removeItem && (
@@ -255,9 +277,47 @@ export function DigitalProductCheckout({
           ))}
         </ul>
       )}
-      <p className="text-2xl font-semibold">
-        {method && amount
-          ? `${cart ? "Total: " : ""}${formatAmount(amount)}`
+      {validPrice && (
+        <CheckoutDiscountField
+          key={selection}
+          productType="product"
+          currency={currency}
+          amount={baseAmount}
+          discount={discount}
+          onChange={(next) => {
+            setApplied(next ? { ...next, selection } : null);
+            setError("");
+          }}
+          onPendingChange={setDiscountPending}
+          disabled={busy}
+        />
+      )}
+      {applied && !discount && (
+        <p role="status" className="text-sm text-[#654177]">
+          El pedido cambió. Vuelve a aplicar el código para esta selección.
+        </p>
+      )}
+      {discount && (
+        <dl className="space-y-2 text-sm">
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt>Subtotal</dt>
+            <dd>{formatAmount(baseAmount)}</dd>
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 text-green-800">
+            <dt>Descuento ({discount.code})</dt>
+            <dd>−{formatAmount(discount.discountAmount)}</dd>
+          </div>
+          {activeInstallment && (
+            <div className="flex flex-wrap justify-between gap-2 text-gray-700">
+              <dt>Total en {activeInstallment.count} cuotas</dt>
+              <dd>{formatAmount(activeInstallment.totalAmount)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <p aria-live="polite" className="text-2xl font-semibold">
+        {validPrice
+          ? `${activeInstallment ? "1.ª cuota hoy: " : cart || discount ? "Total: " : ""}${formatAmount(amount)}`
           : cart
             ? "Los productos del carrito no comparten una moneda de pago."
             : "Este producto todavía no tiene un precio de venta configurado."}
@@ -334,7 +394,7 @@ export function DigitalProductCheckout({
       )}
       {!needsSignIn && (
         <button
-          disabled={busy || !method || !amount}
+          disabled={busy || discountPending || !validPrice}
           className="w-full py-3 rounded-xl bg-[#4944a4] text-white disabled:opacity-50"
         >
           {busy ? "Preparando pedido…" : paymentLabel}

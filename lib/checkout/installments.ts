@@ -142,11 +142,99 @@ export function normalizeGraceDays(graceDays?: number | null): number {
   return Math.min(30, Math.max(0, Math.round(graceDays)));
 }
 
+function adaptInstallmentAmountsToDiscount(params: {
+  option: SanityInstallmentOption;
+  rawInstallmentAmounts: number[];
+  originalBaseAmount: number;
+  discountedBaseAmount: number;
+  currency: "COP" | "USD";
+  configuredCustom: boolean;
+}): number[] | null {
+  const {
+    option,
+    rawInstallmentAmounts,
+    originalBaseAmount,
+    discountedBaseAmount,
+    currency,
+    configuredCustom,
+  } = params;
+  const scale = currency === "COP" ? 1 : 100;
+  const origBaseUnits = Math.round(originalBaseAmount * scale);
+  const discBaseUnits = Math.round(discountedBaseAmount * scale);
+  const origAmountsUnits = rawInstallmentAmounts.map((v) => Math.round(v * scale));
+  const origTotalUnits = origAmountsUnits.reduce((sum, v) => sum + v, 0);
+  const count = origAmountsUnits.length;
+
+  if (discBaseUnits <= 0 || origBaseUnits <= 0 || origTotalUnits <= 0 || count < MIN_INSTALLMENTS) {
+    return null;
+  }
+
+  let targetTotalUnits: number;
+  if (configuredCustom) {
+    targetTotalUnits = discBaseUnits;
+  } else if (
+    typeof option.surchargePercent === "number" &&
+    Number.isFinite(option.surchargePercent) &&
+    option.surchargePercent >= 0
+  ) {
+    targetTotalUnits =
+      option.surchargePercent === 0
+        ? discBaseUnits
+        : Math.max(
+            discBaseUnits,
+            Math.round((discBaseUnits * (100 + option.surchargePercent)) / 100)
+          );
+  } else {
+    const isZeroSurchargeCeiling =
+      !hasDifferentInstallmentAmounts(origAmountsUnits) &&
+      origAmountsUnits[0] === Math.ceil(origBaseUnits / count);
+    if (isZeroSurchargeCeiling || origTotalUnits <= origBaseUnits) {
+      targetTotalUnits = discBaseUnits;
+    } else {
+      targetTotalUnits = Math.max(
+        discBaseUnits,
+        Math.round((origTotalUnits * discBaseUnits) / origBaseUnits)
+      );
+    }
+  }
+
+  if (targetTotalUnits < count) {
+    return null;
+  }
+
+  let adaptedUnits: number[];
+  if (!hasDifferentInstallmentAmounts(origAmountsUnits)) {
+    const baseInstallment = Math.floor(targetTotalUnits / count);
+    const remainder = targetTotalUnits % count;
+    adaptedUnits = Array.from(
+      { length: count },
+      (_, index) => baseInstallment + (index < remainder ? 1 : 0)
+    );
+  } else {
+    const exact = origAmountsUnits.map((weight) => (targetTotalUnits * weight) / origTotalUnits);
+    const floors = exact.map((value) => Math.floor(value));
+    const remainder = targetTotalUnits - floors.reduce((sum, value) => sum + value, 0);
+    const order = exact
+      .map((value, index) => ({ index, frac: value - floors[index] }))
+      .sort((a, b) => (b.frac !== a.frac ? b.frac - a.frac : a.index - b.index));
+    adaptedUnits = [...floors];
+    for (let k = 0; k < remainder; k++) {
+      adaptedUnits[order[k].index] += 1;
+    }
+    if (adaptedUnits.some((units) => units <= 0)) {
+      return null;
+    }
+  }
+
+  return adaptedUnits.map((units) => units / scale);
+}
+
 export function getAvailableInstallmentOptions(
   config: SanityInstallmentsConfig | null | undefined,
   currency: "COP" | "USD",
   basePrice: number,
-  multiplier = 1
+  multiplier = 1,
+  discountedBasePrice?: number
 ): ResolvedInstallmentOption[] {
   if (!config?.enabled || !Array.isArray(config.options) || basePrice <= 0) {
     return [];
@@ -155,7 +243,16 @@ export function getAvailableInstallmentOptions(
   const safeMultiplier = Number.isInteger(multiplier) && multiplier > 0 ? multiplier : 1;
   const intervalDays = normalizeIntervalDays(config.intervalDays);
   const graceDays = normalizeGraceDays(config.graceDays);
-  const baseAmount = roundInstallmentMoney(basePrice, currency);
+  const originalBaseAmount = roundInstallmentMoney(basePrice, currency);
+  const roundedDiscounted =
+    typeof discountedBasePrice === "number" && Number.isFinite(discountedBasePrice)
+      ? roundInstallmentMoney(discountedBasePrice, currency)
+      : undefined;
+  const hasDiscount = roundedDiscounted !== undefined && roundedDiscounted < originalBaseAmount;
+  if (hasDiscount && roundedDiscounted <= 0) {
+    return [];
+  }
+  const effectiveBaseAmount = hasDiscount ? roundedDiscounted : originalBaseAmount;
 
   const byCount = new Map<number, ResolvedInstallmentOption>();
 
@@ -170,26 +267,43 @@ export function getAvailableInstallmentOptions(
       continue;
     }
 
-    const installmentAmounts = resolveOptionAmounts(option, currency, count, safeMultiplier);
+    const rawInstallmentAmounts = resolveOptionAmounts(option, currency, count, safeMultiplier);
+    if (!rawInstallmentAmounts || rawInstallmentAmounts.length !== count) {
+      continue;
+    }
+
+    const rawTotalAmount = sumInstallmentAmounts(rawInstallmentAmounts, currency);
+    const configuredAmounts = currency === "COP" ? option.amountsCOP : option.amountsUSD;
+    const configuredCustom = Array.isArray(configuredAmounts);
+    if (configuredCustom ? rawTotalAmount !== originalBaseAmount : rawTotalAmount < originalBaseAmount) {
+      continue;
+    }
+
+    const installmentAmounts = hasDiscount
+      ? adaptInstallmentAmountsToDiscount({
+          option,
+          rawInstallmentAmounts,
+          originalBaseAmount,
+          discountedBaseAmount: effectiveBaseAmount,
+          currency,
+          configuredCustom,
+        })
+      : rawInstallmentAmounts;
     if (!installmentAmounts || installmentAmounts.length !== count) {
       continue;
     }
 
     const installmentAmount = installmentAmounts[0];
     const totalAmount = sumInstallmentAmounts(installmentAmounts, currency);
-    const configuredAmounts = currency === "COP" ? option.amountsCOP : option.amountsUSD;
-    if (Array.isArray(configuredAmounts) ? totalAmount !== baseAmount : totalAmount < baseAmount) {
-      continue;
-    }
-    const surchargeAmount = roundInstallmentMoney(totalAmount - baseAmount, currency);
+    const surchargeAmount = roundInstallmentMoney(totalAmount - effectiveBaseAmount, currency);
     const surchargePercent =
-      baseAmount > 0 ? Math.round((surchargeAmount / baseAmount) * 1000) / 10 : 0;
+      effectiveBaseAmount > 0 ? Math.round((surchargeAmount / effectiveBaseAmount) * 1000) / 10 : 0;
 
     byCount.set(count, {
       count,
       label: option.label?.trim() || `${count} cuotas`,
       currency,
-      baseAmount,
+      baseAmount: effectiveBaseAmount,
       installmentAmount,
       installmentAmounts,
       hasVariableAmounts: hasDifferentInstallmentAmounts(installmentAmounts),
@@ -209,7 +323,8 @@ export function resolveSelectedInstallmentOption(
   currency: "COP" | "USD",
   basePrice: number,
   installmentCount?: number | null,
-  multiplier = 1
+  multiplier = 1,
+  discountedBasePrice?: number
 ): ResolvedInstallmentOption | null {
   if (installmentCount == null || installmentCount === 1) {
     return null;
@@ -223,7 +338,13 @@ export function resolveSelectedInstallmentOption(
     throw new Error("Número de cuotas inválido.");
   }
 
-  const options = getAvailableInstallmentOptions(config, currency, basePrice, multiplier);
+  const options = getAvailableInstallmentOptions(
+    config,
+    currency,
+    basePrice,
+    multiplier,
+    discountedBasePrice
+  );
   const selected = options.find((opt) => opt.count === installmentCount);
 
   if (!selected) {

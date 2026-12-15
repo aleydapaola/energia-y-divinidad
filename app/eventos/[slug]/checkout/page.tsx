@@ -9,9 +9,6 @@ import {
   Minus,
   Plus,
   Loader2,
-  Tag,
-  CheckCircle,
-  XCircle,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -76,16 +73,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
   const [installmentCount, setInstallmentCount] = useState(1);
   const [notes, setNotes] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
-  const [discountInput, setDiscountInput] = useState("");
-  const [isValidatingDiscount, setIsValidatingDiscount] = useState(false);
-  const [discountError, setDiscountError] = useState<string | null>(null);
-  const [appliedDiscount, setAppliedDiscount] = useState<{
-    code: string;
-    discountAmount: number;
-    finalAmount: number;
-    formattedDiscount: string;
-  } | null>(null);
-
   // Cargar evento
   useEffect(() => {
     async function loadEvent() {
@@ -139,12 +126,7 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
   const activeInstallment =
     availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
   const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
-  let finalTotalPrice = totalPrice;
-  if (activeInstallment) {
-    finalTotalPrice = activeInstallment.installmentAmount;
-  } else if (appliedDiscount) {
-    finalTotalPrice = appliedDiscount.finalAmount;
-  }
+  const finalTotalPrice = activeInstallment?.installmentAmount ?? totalPrice;
 
   const formatPrice = (amount: number, currency: string) => {
     if (currency === "USD") {
@@ -173,7 +155,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
         productName: `${event.title} (${seats} cupo${seats > 1 ? "s" : ""})`,
         amount,
         currency,
-        discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
         ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
         guestEmail: customerEmail,
         guestName: customerName,
@@ -207,53 +188,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleApplyDiscount = async () => {
-    if (!discountInput.trim()) {
-      return;
-    }
-
-    setIsValidatingDiscount(true);
-    setDiscountError(null);
-    setAppliedDiscount(null);
-
-    try {
-      const response = await fetch("/api/discount-codes/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: discountInput.trim(),
-          productType: "event",
-          amount: totalPrice,
-          currency: getCurrency(),
-        }),
-      });
-      const data = await response.json();
-
-      if (!data.valid) {
-        setDiscountError(data.error || "Código inválido");
-        return;
-      }
-
-      setAppliedDiscount({
-        code: data.discountCode,
-        discountAmount: data.discountAmount,
-        finalAmount: data.finalAmount,
-        formattedDiscount: data.formattedDiscount,
-      });
-    } catch {
-      setDiscountError("Error al validar el código");
-    } finally {
-      setIsValidatingDiscount(false);
-    }
-  };
-
-  const handlePaymentMethodChange = (method: PaymentMethodType) => {
-    setPaymentMethod(method);
-    setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
   };
 
   if (loading) {
@@ -376,12 +310,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                     <span>Total</span>
                     <span>{isFree ? "Gratis" : formatPrice(finalTotalPrice, getCurrency())}</span>
                   </div>
-                  {appliedDiscount && (
-                    <div className="flex justify-between items-center text-sm text-green-600 mt-1">
-                      <span>Descuento ({appliedDiscount.code})</span>
-                      <span>-{appliedDiscount.formattedDiscount}</span>
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -402,9 +330,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                         type="button"
                         onClick={() => {
                           setSeats(Math.max(1, seats - 1));
-                          setAppliedDiscount(null);
-                          setDiscountInput("");
-                          setDiscountError(null);
                         }}
                         className="w-10 h-10 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-50"
                         disabled={seats <= 1}
@@ -416,9 +341,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                         type="button"
                         onClick={() => {
                           setSeats(Math.min(maxSeats, seats + 1));
-                          setAppliedDiscount(null);
-                          setDiscountInput("");
-                          setDiscountError(null);
                         }}
                         className="w-10 h-10 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-50"
                         disabled={seats >= maxSeats}
@@ -488,9 +410,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                             onChange={() => {
                               setCountry("colombia");
                               setPaymentMethod("paypal_direct");
-                              setAppliedDiscount(null);
-                              setDiscountInput("");
-                              setDiscountError(null);
                             }}
                             className="text-[#8A4BAF] focus:ring-[#8A4BAF]"
                           />
@@ -505,9 +424,6 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                             onChange={() => {
                               setCountry("international");
                               setPaymentMethod("paypal_direct");
-                              setAppliedDiscount(null);
-                              setDiscountInput("");
-                              setDiscountError(null);
                             }}
                             className="text-[#8A4BAF] focus:ring-[#8A4BAF]"
                           />
@@ -531,7 +447,7 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                               type="radio"
                               name="paymentMethod"
                               checked={paymentMethod === option.method}
-                              onChange={() => handlePaymentMethodChange(option.method)}
+                              onChange={() => setPaymentMethod(option.method)}
                               className="mt-1"
                             />
                             <span>
@@ -559,83 +475,8 @@ export default function EventCheckoutPage({ params }: CheckoutPageProps) {
                       basePrice={totalPrice}
                       multiplier={seats}
                       selectedCount={effectiveInstallmentCount}
-                      onSelect={(count) => {
-                        setInstallmentCount(count);
-                        if (count > 1) {
-                          setAppliedDiscount(null);
-                          setDiscountInput("");
-                          setDiscountError(null);
-                        }
-                      }}
+                      onSelect={setInstallmentCount}
                     />
-
-                    {/* Discount Code */}
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Código de descuento
-                      </label>
-                      {appliedDiscount ? (
-                        <div className="flex items-center justify-between rounded-lg bg-green-50 border border-green-200 p-3">
-                          <div className="flex items-center gap-2">
-                            <CheckCircle className="w-5 h-5 text-green-600" />
-                            <span className="text-sm font-semibold text-green-700">
-                              {appliedDiscount.code}
-                            </span>
-                            <span className="text-sm text-green-600">
-                              -{appliedDiscount.formattedDiscount}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAppliedDiscount(null);
-                              setDiscountInput("");
-                              setDiscountError(null);
-                            }}
-                            className="text-gray-400 hover:text-gray-600 transition-colors"
-                          >
-                            <XCircle className="w-5 h-5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex gap-2">
-                          <div className="relative flex-1">
-                            <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                            <input
-                              type="text"
-                              value={discountInput}
-                              onChange={(e) => {
-                                setDiscountInput(e.target.value.toUpperCase());
-                                setDiscountError(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  handleApplyDiscount();
-                                }
-                              }}
-                              placeholder="CÓDIGO"
-                              className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#8A4BAF] focus:border-transparent"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleApplyDiscount}
-                            disabled={!discountInput.trim() || isValidatingDiscount}
-                            className="px-4 py-3 rounded-lg border-2 border-[#4944a4] text-[#4944a4] text-sm font-semibold hover:bg-[#4944a4] hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            {isValidatingDiscount ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              "Aplicar"
-                            )}
-                          </button>
-                        </div>
-                      )}
-                      {discountError && (
-                        <p className="mt-2 text-sm text-red-500">{discountError}</p>
-                      )}
-                    </div>
                   </>
                 )}
 

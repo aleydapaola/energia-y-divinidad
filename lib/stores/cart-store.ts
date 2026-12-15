@@ -68,18 +68,11 @@ export const useCartStore = create<CartState>()(
         if (items.some((i) => i.id === item.id)) {
           return;
         }
-        set({ items: [...items, item] });
+        set({ items: [...items, item], discount: null });
       },
 
       removeItem: (id) => {
-        const { items, discount } = get();
-        const newItems = items.filter((i) => i.id !== id);
-        set({ items: newItems });
-
-        // Clear discount if cart becomes empty
-        if (newItems.length === 0 && discount) {
-          set({ discount: null });
-        }
+        set({ items: get().items.filter((item) => item.id !== id), discount: null });
       },
 
       clearCart: () => {
@@ -103,7 +96,7 @@ export const useCartStore = create<CartState>()(
       },
 
       setCurrency: (currency) => {
-        set({ currency, discount: null }); // Clear discount when changing currency
+        if (currency !== get().currency) {set({ currency, discount: null });}
       },
 
       applyDiscount: (discount) => {
@@ -122,8 +115,8 @@ export const useCartStore = create<CartState>()(
         const { items, currency } = get();
         return items.reduce((sum, item) => {
           const price = currency === "COP" ? item.price : item.priceUSD;
-          return sum + (price || 0);
-        }, 0);
+          return sum + Math.round((price || 0) * 100);
+        }, 0) / 100;
       },
 
       getDiscountAmount: () => {
@@ -137,7 +130,7 @@ export const useCartStore = create<CartState>()(
       getTotal: () => {
         const subtotal = get().getSubtotal();
         const discountAmount = get().getDiscountAmount();
-        return Math.max(0, subtotal - discountAmount);
+        return Math.max(0, Math.round(subtotal * 100) - Math.round(discountAmount * 100)) / 100;
       },
     }),
     {

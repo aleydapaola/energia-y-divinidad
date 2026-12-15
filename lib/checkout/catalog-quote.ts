@@ -126,6 +126,10 @@ export async function quoteCatalogItem(input: {
         graceDays: number;
       }
     | undefined;
+  let installmentConfig:
+    | import("@/lib/checkout/installments").SanityInstallmentsConfig
+    | null
+    | undefined;
   if (input.installmentCount && input.installmentCount > 1) {
     if (isFreeEvent) {
       throw new Error("Las cuotas no aplican a eventos gratuitos.");
@@ -142,7 +146,7 @@ export async function quoteCatalogItem(input: {
     } else if (productType === "pack") {
       itemKey = "pack";
     }
-    const installmentConfig = await getInstallmentOfferConfig(productType as PurchaseKind, itemKey);
+    installmentConfig = await getInstallmentOfferConfig(productType as PurchaseKind, itemKey);
     const selected = resolveSelectedInstallmentOption(
       installmentConfig,
       currency,
@@ -196,6 +200,8 @@ export async function quoteCatalogItem(input: {
           }
         : undefined,
     amount,
+    baseAmount,
+    ...(installmentConfig ? { installmentConfig } : {}),
     capacity: doc.capacity,
     productId: doc._id,
     productName: productType === "pack" ? "Pack de 8 Sesiones" : doc.title,

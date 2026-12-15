@@ -387,6 +387,7 @@ test("product form starts with an available method and submits the matching curr
       "@/lib/digital-products/prices": prices,
       "@/lib/checkout/installments": load("lib/checkout/installments.ts"),
       "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
+      "@/components/checkout/CheckoutDiscountField": { CheckoutDiscountField: () => null },
       "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
       "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
     });
@@ -428,6 +429,7 @@ test("Drive carts show line amounts and total before requiring verified sign-in"
     "@/lib/digital-products/prices": prices,
     "@/lib/checkout/installments": load("lib/checkout/installments.ts"),
     "@/lib/purchase-methods": load("lib/purchase-methods.ts"),
+    "@/components/checkout/CheckoutDiscountField": { CheckoutDiscountField: () => null },
     "@/components/checkout/InstallmentSelector": { InstallmentSelector: () => null },
     "@/components/checkout/PurchasePolicy": { PurchasePolicy: () => null },
   });

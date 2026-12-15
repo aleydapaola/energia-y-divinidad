@@ -7,7 +7,11 @@ import { prisma } from "@/lib/prisma";
 import { client } from "@/sanity/lib/client";
 import { DISCOUNT_CODE_BY_CODE_QUERY } from "@/sanity/lib/queries";
 
-// Types for discount codes from Sanity
+import type { PurchaseKind } from "@/lib/checkout/catalog-quote";
+import type { Prisma } from "@prisma/client";
+
+export type ReserveDiscount = (tx: Prisma.TransactionClient) => Promise<void>;
+
 export interface SanityDiscountCode {
   _id: string;
   code: string;
@@ -21,11 +25,14 @@ export interface SanityDiscountCode {
   validFrom?: string;
   validUntil?: string;
   minPurchaseAmount?: number;
+  minPurchaseAmountUSD?: number;
+  applicableCategories?: PurchaseKind[];
   appliesToCourses?: { _id: string; title: string }[];
 }
 
 export interface DiscountValidationResult {
   valid: boolean;
+  reserveUse?: ReserveDiscount;
   discountCode?: SanityDiscountCode;
   discountAmount?: number;
   finalAmount?: number;
@@ -37,7 +44,7 @@ export interface DiscountValidationResult {
  */
 export async function getDiscountCodeByCode(code: string): Promise<SanityDiscountCode | null> {
   const discountCode = await client.fetch<SanityDiscountCode | null>(DISCOUNT_CODE_BY_CODE_QUERY, {
-    code: code.toUpperCase(),
+    code: code.trim().toUpperCase(),
   });
   return discountCode;
 }
@@ -71,13 +78,39 @@ export async function hasUserUsedCode(discountCodeId: string, userId: string): P
 export function calculateDiscount(
   originalAmount: number,
   discountType: "percentage" | "fixed_amount",
-  discountValue: number
+  discountValue: number,
+  currency: "COP" | "USD" = "COP"
 ): number {
-  if (discountType === "percentage") {
-    return Math.round((originalAmount * discountValue) / 100);
-  }
-  // Fixed amount - can't discount more than the original amount
-  return Math.min(discountValue, originalAmount);
+  const scale = currency === "USD" ? 100 : 1;
+  const units = Math.round(originalAmount * scale);
+  const savings = discountType === "percentage"
+    ? Math.round((units * discountValue) / 100)
+    : Math.round(discountValue * scale);
+  return Math.min(units, savings) / scale;
+}
+
+// Reserve only when inserting a new order. Reopening the same pending order
+// must not compete with itself. Count each purchase once across payment states.
+function reserveLimitedCode(id: string, limit: number): ReserveDiscount {
+  return async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"discount:" + id}))`;
+    const [result] = await tx.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) AS count FROM (
+        SELECT "orderId" FROM discount_usages WHERE "discountCodeId" = ${id}
+        UNION
+        SELECT o.id FROM orders o LEFT JOIN checkout_holds h ON h."orderId" = o.id
+        WHERE o."discountCodeId" = ${id}
+          AND (o."paymentStatus" IN ('COMPLETED', 'PROCESSING') OR
+            (o."paymentStatus" = 'PENDING' AND
+              (h.id IS NULL OR h.state IN ('CAPTURING', 'REPORTED') OR
+                (h.state = 'HELD' AND h."expiresAt" > NOW()))))
+      ) claimed`;
+    if (Number(result.count) >= limit) {
+      const error = new Error("Este código ya se utilizó o está reservado en otro pedido.");
+      error.name = "DiscountLimitError";
+      throw error;
+    }
+  };
 }
 
 /**
@@ -86,13 +119,17 @@ export function calculateDiscount(
 export async function validateDiscountCode(params: {
   code: string;
   userId: string;
-  productType: "session" | "pack" | "event" | "course" | "membership";
+  productType: PurchaseKind;
   courseIds?: string[];
+  coursePrices?: {id: string; price: number}[];
   amount: number;
   currency: "COP" | "USD";
 }): Promise<DiscountValidationResult> {
   const { code, userId: _userId, productType, courseIds = [], amount, currency } = params;
 
+  if (!["session", "pack", "course", "product"].includes(productType)) {
+    return { valid: false, error: "Los códigos solo aplican a Canalización, Productos y Academia." };
+  }
   // 1. Get discount code from Sanity
   const discountCode = await getDiscountCodeByCode(code);
 
@@ -122,44 +159,45 @@ export async function validateDiscountCode(params: {
     }
   }
 
-  // 4. Check usage limits
-  if (discountCode.usageType === "single_use") {
-    const usageCount = await getDiscountUsageCount(discountCode._id);
-    if (usageCount > 0) {
-      return { valid: false, error: "Este código de descuento ya ha sido utilizado" };
-    }
-  } else if (discountCode.maxUses) {
-    const usageCount = await getDiscountUsageCount(discountCode._id);
-    if (usageCount >= discountCode.maxUses) {
-      return { valid: false, error: "Este código de descuento ha alcanzado su límite de usos" };
-    }
+  const limit = discountCode.usageType === "single_use" ? 1 : discountCode.maxUses;
+  if (limit != null && (await getDiscountUsageCount(discountCode._id)) >= limit) {
+    return { valid: false, error: "Este código de descuento ha alcanzado su límite de usos" };
   }
-
-  // 5. Check course restriction (only applies when product is a course)
-  if (discountCode.appliesToCourses && discountCode.appliesToCourses.length > 0) {
+  if (discountCode.applicableCategories?.length && !discountCode.applicableCategories.includes(productType === "pack" ? "session" : productType)) {
+    return { valid: false, error: "Este código no aplica a este tipo de compra" };
+  }
+  let eligibleAmount = amount;
+  if (discountCode.appliesToCourses?.length) {
     if (productType !== "course") {
       return { valid: false, error: "Este código solo aplica para cursos" };
     }
-    const applicableCourseIds = discountCode.appliesToCourses.map((c) => c._id);
-    const hasApplicableCourse = courseIds.some((id) => applicableCourseIds.includes(id));
-    if (!hasApplicableCourse) {
+    const ids = new Set(discountCode.appliesToCourses.map((course) => course?._id));
+    if (params.coursePrices) {
+      eligibleAmount = params.coursePrices.reduce(
+        (sum, item) => sum + (ids.has(item.id) ? Math.round(item.price * 100) : 0), 0
+      ) / 100;
+    } else if (!courseIds.length || !courseIds.every((id) => ids.has(id))) {
+      eligibleAmount = 0;
+    }
+    if (eligibleAmount <= 0) {
       return { valid: false, error: "Este código no aplica a los cursos seleccionados" };
     }
   }
 
-  // 6. Check minimum purchase amount
-  if (discountCode.minPurchaseAmount && amount < discountCode.minPurchaseAmount) {
+  const minimum = currency === "USD" ? discountCode.minPurchaseAmountUSD : discountCode.minPurchaseAmount;
+  if (minimum && eligibleAmount < minimum) {
     const formattedMin = new Intl.NumberFormat("es-CO", {
-      style: "currency",
-      currency: "COP",
-      maximumFractionDigits: 0,
-    }).format(discountCode.minPurchaseAmount);
-    return {
-      valid: false,
-      error: `El monto mínimo de compra es ${formattedMin}`,
-    };
+      style: "currency", currency, currencyDisplay: "code",
+      maximumFractionDigits: currency === "USD" ? 2 : 0,
+    }).format(minimum);
+    return { valid: false, error: `El monto mínimo de compra es ${formattedMin}` };
   }
 
+  if (!Number.isFinite(discountCode.discountValue) || discountCode.discountValue <= 0 ||
+    !["percentage", "fixed_amount"].includes(discountCode.discountType) ||
+    (discountCode.discountType === "percentage" && discountCode.discountValue > 100)) {
+    return { valid: false, error: "El valor del código no es válido" };
+  }
   // 7. Check currency for fixed amount discounts
   if (discountCode.discountType === "fixed_amount" && discountCode.currency !== currency) {
     return {
@@ -170,14 +208,19 @@ export async function validateDiscountCode(params: {
 
   // 8. Calculate discount amount
   const discountAmount = calculateDiscount(
-    amount,
+    eligibleAmount,
     discountCode.discountType,
-    discountCode.discountValue
+    discountCode.discountValue,
+    currency
   );
-  const finalAmount = Math.max(0, amount - discountAmount);
+  if (discountAmount <= 0 || discountAmount > amount) {
+    return { valid: false, error: "Este código no reduce el importe de la compra" };
+  }
+  const finalAmount = (Math.round(amount * 100) - Math.round(discountAmount * 100)) / 100;
 
   return {
     valid: true,
+    reserveUse: limit == null ? undefined : reserveLimitedCode(discountCode._id, limit),
     discountCode,
     discountAmount,
     finalAmount,
@@ -194,11 +237,13 @@ export async function recordDiscountUsage(params: {
   orderId: string;
   discountAmount: number;
   currency: string;
-}): Promise<void> {
+}, db: Pick<Prisma.TransactionClient, "discountUsage"> = prisma): Promise<void> {
   const { discountCodeId, discountCode, userId, orderId, discountAmount, currency } = params;
 
-  await prisma.discountUsage.create({
-    data: {
+  await db.discountUsage.upsert({
+    where: {discountCodeId_orderId: {discountCodeId, orderId}},
+    update: {},
+    create: {
       discountCodeId,
       discountCode: discountCode.toUpperCase(),
       userId,
@@ -221,6 +266,7 @@ export function formatDiscount(discountCode: SanityDiscountCode): string {
   return new Intl.NumberFormat("es-CO", {
     style: "currency",
     currency,
-    maximumFractionDigits: 0,
+    currencyDisplay: "code",
+    maximumFractionDigits: currency === "USD" ? 2 : 0,
   }).format(discountCode.discountValue);
 }

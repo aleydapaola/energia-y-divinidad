@@ -76,9 +76,13 @@ export default defineType({
       description: 'Para porcentaje: 1-100. Para monto fijo: cantidad en la moneda seleccionada',
       validation: (Rule) =>
         Rule.required()
-          .min(1)
+          .positive()
           .custom((value, context) => {
-            const parent = context.parent as { discountType?: string }
+            const parent = context.parent as { discountType?: string; currency?: string }
+            if (value && parent?.discountType === 'fixed_amount') {
+              if (parent.currency === 'COP' && !Number.isInteger(value)) {return 'Usa pesos enteros'}
+              if (parent.currency === 'USD' && Number(value.toFixed(2)) !== value) {return 'Usa como máximo dos decimales'}
+            }
             if (parent?.discountType === 'percentage' && value && value > 100) {
               return 'El porcentaje no puede ser mayor a 100'
             }
@@ -99,6 +103,10 @@ export default defineType({
       },
       hidden: ({ parent }) => parent?.discountType !== 'fixed_amount',
       description: 'Moneda del monto fijo de descuento',
+      validation: (Rule) => Rule.custom((value, context) =>
+        (context.parent as {discountType?: string})?.discountType === 'fixed_amount' && !value
+          ? 'Selecciona la moneda del descuento' : true
+      ),
     }),
 
     // ============================================
@@ -155,17 +163,37 @@ export default defineType({
     // GRUPO: Restricciones
     // ============================================
     defineField({
+      name: 'applicableCategories',
+      title: 'Categorías en las que se admite el código',
+      type: 'array',
+      group: 'restrictions',
+      description: 'El descuento se aplica sobre el total y adapta las cuotas si existen. Sin selección, se admiten las tres categorías. Una lista de cursos limita el código a esos cursos.',
+      of: [{type: 'string'}],
+      options: {list: [
+        {title: 'Canalización (sesión y pack)', value: 'session'},
+        {title: 'Productos', value: 'product'},
+        {title: 'Academia', value: 'course'},
+      ]},
+    }),
+    defineField({
       name: 'appliesToCourses',
       title: 'Aplica a Cursos Específicos',
       type: 'array',
       group: 'restrictions',
-      description: 'Deja vacío para que aplique a TODOS los cursos',
+      description: 'Si eliges cursos concretos, el descuento se aplicará exclusivamente a esos cursos.',
       of: [
         {
           type: 'reference',
           to: [{ type: 'course' }],
         },
       ],
+    }),
+    defineField({
+      name: 'minPurchaseAmountUSD',
+      title: 'Monto mínimo de compra (USD)',
+      type: 'number',
+      group: 'restrictions',
+      validation: (Rule) => Rule.min(0),
     }),
     defineField({
       name: 'minPurchaseAmount',

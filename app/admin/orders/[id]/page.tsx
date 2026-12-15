@@ -340,6 +340,9 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
                   {order.discountCode && (
                     <p className="text-sm text-green-600 font-dm-sans">
                       -{formatAmount(Number(order.discountAmount || 0), order.currency)}
+                      {(order.metadata as { installmentPlan?: unknown } | null)?.installmentPlan
+                        ? " sobre el total"
+                        : ""}
                       <span className="text-xs ml-1">({order.discountCode})</span>
                     </p>
                   )}

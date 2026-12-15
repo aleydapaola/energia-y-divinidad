@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { getBrebConfiguration } from "@/lib/breb";
 import { createCourseEntitlement } from "@/lib/course-access";
-import { validateDiscountCode, recordDiscountUsage } from "@/lib/discount-codes";
+import { validateDiscountCode, recordDiscountUsage, type ReserveDiscount } from "@/lib/discount-codes";
 import { allowOrderInBrowser } from "@/lib/order-access";
 import { createPayPalOrder } from "@/lib/paypal";
 import { prisma } from "@/lib/prisma";
@@ -155,7 +155,37 @@ export async function POST(request: NextRequest) {
     }
 
     // Calcular subtotal
-    const subtotal = serverItems.reduce((sum, item) => sum + item.price, 0);
+    const subtotal = serverItems.reduce((sum, item) => sum + Math.round(item.price * 100), 0) / 100;
+
+    // Validar y aplicar código de descuento sobre el total antes de adaptar cuotas
+    let discountAmount = 0;
+    let discountCodeId: string | undefined;
+    let discountCodeValue: string | undefined;
+    let reserveDiscount: ReserveDiscount | undefined;
+
+    if (discountCode) {
+      const discountResult = await validateDiscountCode({
+        code: discountCode,
+        userId: session.user.id,
+        productType: "course",
+        courseIds,
+        coursePrices: serverItems.map((item) => ({ id: item.courseId, price: item.price })),
+        amount: subtotal,
+        currency,
+      });
+
+      if (!discountResult.valid) {
+        return NextResponse.json({ error: discountResult.error }, { status: 400 });
+      }
+
+      reserveDiscount = discountResult.reserveUse;
+      discountAmount = discountResult.discountAmount || 0;
+      discountCodeId = discountResult.discountCode?._id;
+      discountCodeValue = discountResult.discountCode?.code;
+    }
+
+    const discountedSubtotal =
+      Math.max(0, Math.round(subtotal * 100) - Math.round(discountAmount * 100)) / 100;
 
     let installmentPlanMeta:
       | {
@@ -170,7 +200,7 @@ export async function POST(request: NextRequest) {
         }
       | undefined;
 
-    if (hasInstallments) {
+    if (hasInstallments && discountedSubtotal > 0) {
       if (courses.length !== 1) {
         return NextResponse.json(
           { error: "El pago en cuotas está disponible comprando un curso a la vez." },
@@ -180,12 +210,6 @@ export async function POST(request: NextRequest) {
       if (courses[0].visibility === "private") {
         return NextResponse.json(
           { error: "Las formaciones privadas utilizan acuerdos personalizados de cuotas." },
-          { status: 400 }
-        );
-      }
-      if (discountCode) {
-        return NextResponse.json(
-          { error: "Los códigos de descuento aplican solo al pago único." },
           { status: 400 }
         );
       }
@@ -200,7 +224,9 @@ export async function POST(request: NextRequest) {
           courseInstallmentConfig,
           currency,
           subtotal,
-          installmentCount
+          installmentCount,
+          1,
+          discountAmount > 0 ? discountedSubtotal : undefined
         );
         if (selected) {
           installmentPlanMeta = {
@@ -227,36 +253,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validar y aplicar código de descuento si existe
-    let discountAmount = 0;
-    let discountCodeId: string | undefined;
-    let discountCodeValue: string | undefined;
-
-    if (discountCode) {
-      const discountResult = await validateDiscountCode({
-        code: discountCode,
-        userId: session.user.id,
-        productType: "course",
-        courseIds,
-        amount: subtotal,
-        currency,
-      });
-
-      if (!discountResult.valid) {
-        return NextResponse.json({ error: discountResult.error }, { status: 400 });
-      }
-
-      discountAmount = discountResult.discountAmount || 0;
-      discountCodeId = discountResult.discountCode?._id;
-      discountCodeValue = discountResult.discountCode?.code;
-    }
-
     const finalAmount = installmentPlanMeta
       ? installmentPlanMeta.installmentAmount
-      : Math.max(0, subtotal - discountAmount);
+      : discountedSubtotal;
 
     if (
-      paymentMethod === "other_manual" &&
+      (paymentMethod === "other_manual" || (discountCode && paymentMethod !== "FREE")) &&
       (typeof body.amount !== "number" ||
         Math.round(body.amount * 100) !== Math.round(finalAmount * 100))
     ) {
@@ -307,7 +309,7 @@ export async function POST(request: NextRequest) {
           items: serverItems.map((i) => ({ id: i.courseId, name: i.courseName, price: i.price })),
           freeOrder: true,
         },
-      });
+      }, prisma, reserveDiscount);
 
       // Crear entitlements para cada curso
       for (const item of serverItems) {
@@ -371,7 +373,7 @@ export async function POST(request: NextRequest) {
         ...(breb ? { brebSimulation: breb.simulation } : {}),
         ...(installmentPlanMeta ? { installmentPlan: installmentPlanMeta } : {}),
       },
-    });
+    }, prisma, reserveDiscount);
 
     if (paymentMethod === "breb_manual" || paymentMethod === "other_manual") {
       await allowOrderInBrowser(order.orderNumber);
@@ -425,6 +427,9 @@ export async function POST(request: NextRequest) {
       });
     }
   } catch (error) {
+    if (error instanceof Error && error.name === "DiscountLimitError") {
+      return NextResponse.json({error: error.message}, {status: 409});
+    }
     console.error("Error in cart checkout:", error);
     return NextResponse.json({ error: "Error al procesar el pedido" }, { status: 500 });
   }

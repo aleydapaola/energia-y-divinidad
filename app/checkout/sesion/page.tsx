@@ -9,13 +9,11 @@ import {
   Loader2,
   ArrowLeft,
   Shield,
-  Tag,
-  CheckCircle,
-  XCircle,
 } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useState, useEffect, Suspense } from "react";
 
+import { CheckoutDiscountField, type CheckoutDiscount } from "@/components/checkout/CheckoutDiscountField";
 import { CheckoutHeader } from "@/components/checkout/CheckoutHeader";
 import { InstallmentSelector } from "@/components/checkout/InstallmentSelector";
 import { BOOKING_TIME_ZONE, colombiaBookingInstant } from "@/lib/booking-time";
@@ -58,16 +56,8 @@ function SessionCheckoutContent() {
   const [error, setError] = useState<string | null>(null);
 
   // Discount code state
-  const [discountInput, setDiscountInput] = useState("");
-  const [isValidatingDiscount, setIsValidatingDiscount] = useState(false);
-  const [appliedDiscount, setAppliedDiscount] = useState<{
-    code: string;
-    codeId: string;
-    discountAmount: number;
-    finalAmount: number;
-    formattedDiscount: string;
-  } | null>(null);
-  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [discountPending, setDiscountPending] = useState(false);
+  const [appliedDiscount, setAppliedDiscount] = useState<CheckoutDiscount | null>(null);
 
   // Prices
   const [priceStatus, setPriceStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -96,14 +86,25 @@ function SessionCheckoutContent() {
 
   const activeCurrency: "COP" | "USD" = purchaseCurrency(selectedMethod, selectedRegion);
   const activeBasePrice = PRICES[type][activeCurrency];
+  const discountedBasePrice = appliedDiscount ? appliedDiscount.finalAmount : activeBasePrice;
   const activeInstallmentConfig = PRICES.installments?.[type] ?? null;
-  const availableInstallments = getAvailableInstallmentOptions(
+  const undiscountedInstallments = getAvailableInstallmentOptions(
     activeInstallmentConfig,
     activeCurrency,
     activeBasePrice
   );
+  const availableInstallments = getAvailableInstallmentOptions(
+    activeInstallmentConfig,
+    activeCurrency,
+    activeBasePrice,
+    1,
+    appliedDiscount ? discountedBasePrice : undefined
+  );
   const activeInstallment =
     availableInstallments.find((opt) => opt.count === installmentCount) ?? null;
+  const undiscountedActiveInstallment = activeInstallment
+    ? (undiscountedInstallments.find((opt) => opt.count === activeInstallment.count) ?? null)
+    : null;
   const effectiveInstallmentCount = activeInstallment ? activeInstallment.count : 1;
 
   // Auto-detect region based on timezone
@@ -168,15 +169,11 @@ function SessionCheckoutContent() {
     // PayPal es el método inicial para ambas regiones
     setSelectedMethod("paypal_direct");
     setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
   };
 
   const handleMethodSelect = (method: PaymentMethodType) => {
     setSelectedMethod(method);
-    setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
+    if(purchaseCurrency(method, selectedRegion) !== activeCurrency) {setAppliedDiscount(null);}
   };
 
   const handleSubmit = async () => {
@@ -211,9 +208,12 @@ function SessionCheckoutContent() {
         productType: type === "pack" ? "pack" : "session",
         productId: "session-canalizacion",
         productName: type === "pack" ? "Pack de 8 Sesiones" : "Sesión de Canalización",
-        amount: activeInstallment ? activeInstallment.installmentAmount : activeBasePrice,
+        amount: undiscountedActiveInstallment
+          ? undiscountedActiveInstallment.installmentAmount
+          : activeBasePrice,
         currency: activeCurrency,
-        discountCode: effectiveInstallmentCount > 1 ? undefined : appliedDiscount?.code,
+        discountCode: appliedDiscount?.code,
+        expectedFinalAmount: appliedDiscount ? amountDueNow : undefined,
         ...(effectiveInstallmentCount > 1 ? { installmentCount: effectiveInstallmentCount } : {}),
         guestEmail,
         guestName: guestName || undefined,
@@ -264,51 +264,7 @@ function SessionCheckoutContent() {
     : `Pagar ${formattedAmountDue}`;
   const payLabel =
     selectedMethod === "other_manual" ? `Solicitar pago de ${formattedAmountDue}` : payNow;
-  const submitLabel = hasPrice ? payLabel : "Continuar al pago";
-
-  const handleApplyDiscount = async () => {
-    if (!discountInput.trim()) {
-      return;
-    }
-    setIsValidatingDiscount(true);
-    setDiscountError(null);
-    setAppliedDiscount(null);
-
-    try {
-      const res = await fetch("/api/discount-codes/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: discountInput.trim(),
-          productType: type === "pack" ? "pack" : "session",
-          amount: basePrice,
-          currency: displayCurrency,
-        }),
-      });
-      const data = await res.json();
-      if (data.valid) {
-        setAppliedDiscount({
-          code: data.discountCode,
-          codeId: data.discountCodeId,
-          discountAmount: data.discountAmount,
-          finalAmount: data.finalAmount,
-          formattedDiscount: data.formattedDiscount,
-        });
-      } else {
-        setDiscountError(data.error || "Código inválido");
-      }
-    } catch {
-      setDiscountError("Error al validar el código");
-    } finally {
-      setIsValidatingDiscount(false);
-    }
-  };
-
-  const handleRemoveDiscount = () => {
-    setAppliedDiscount(null);
-    setDiscountInput("");
-    setDiscountError(null);
-  };
+  const submitLabel = !hasPrice ? "Continuar al pago" : amountDueNow === 0 ? "Confirmar sin pago" : payLabel;
 
   return (
     <div className="min-h-screen bg-[#f8f0f5]">
@@ -383,7 +339,7 @@ function SessionCheckoutContent() {
 
                   {/* Price */}
                   <div className="pt-4 border-t border-gray-100">
-                    {appliedDiscount && !activeInstallment && (
+                    {appliedDiscount && (
                       <div className="flex items-baseline justify-between mb-1">
                         <span className="font-dm-sans text-gray-400 text-sm line-through">
                           {formatPrice(basePrice, displayCurrency)}
@@ -545,15 +501,9 @@ function SessionCheckoutContent() {
                       config={activeInstallmentConfig}
                       currency={activeCurrency}
                       basePrice={activeBasePrice}
+                      discountedBasePrice={appliedDiscount ? discountedBasePrice : undefined}
                       selectedCount={effectiveInstallmentCount}
-                      onSelect={(count) => {
-                        setInstallmentCount(count);
-                        if (count > 1) {
-                          setAppliedDiscount(null);
-                          setDiscountInput("");
-                          setDiscountError(null);
-                        }
-                      }}
+                      onSelect={(count) => setInstallmentCount(count)}
                     />
                   </div>
                 )}
@@ -610,64 +560,18 @@ function SessionCheckoutContent() {
                   </div>
                 )}
 
-                {/* Discount Code */}
-                {selectedMethod && !activeInstallment && (
+                {hasPrice && (
                   <div className="mb-6">
-                    <p className="font-dm-sans text-sm text-gray-600 mb-3">
-                      ¿Tienes un código de descuento?
-                    </p>
-                    {appliedDiscount ? (
-                      <div className="flex items-center justify-between p-3 bg-green-50 border border-green-200 rounded-xl">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" />
-                          <span className="font-dm-sans text-sm font-semibold text-green-700">
-                            {appliedDiscount.code}
-                          </span>
-                          <span className="font-dm-sans text-sm text-green-600">
-                            -{appliedDiscount.formattedDiscount}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleRemoveDiscount}
-                          className="text-gray-400 hover:text-gray-600 transition-colors"
-                        >
-                          <XCircle className="w-5 h-5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-2">
-                        <div className="relative flex-1">
-                          <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                          <input
-                            type="text"
-                            value={discountInput}
-                            onChange={(e) => {
-                              setDiscountInput(e.target.value.toUpperCase());
-                              setDiscountError(null);
-                            }}
-                            onKeyDown={(e) => e.key === "Enter" && handleApplyDiscount()}
-                            placeholder="CÓDIGO"
-                            className="w-full pl-9 pr-4 py-3 rounded-xl border-2 border-gray-200 font-dm-sans text-sm focus:border-[#8A4BAF] focus:outline-none"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleApplyDiscount}
-                          disabled={!discountInput.trim() || isValidatingDiscount}
-                          className="px-4 py-3 rounded-xl border-2 border-[#4944a4] text-[#4944a4] font-dm-sans text-sm font-semibold hover:bg-[#4944a4] hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isValidatingDiscount ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            "Aplicar"
-                          )}
-                        </button>
-                      </div>
-                    )}
-                    {discountError && (
-                      <p className="mt-2 font-dm-sans text-sm text-red-500">{discountError}</p>
-                    )}
+                    <CheckoutDiscountField
+                      key={type + displayCurrency + basePrice}
+                      productType={type === "pack" ? "pack" : "session"}
+                      amount={basePrice}
+                      currency={displayCurrency}
+                      discount={appliedDiscount}
+                      onChange={setAppliedDiscount}
+                      onPendingChange={setDiscountPending}
+                      disabled={isProcessing}
+                    />
                   </div>
                 )}
 
@@ -691,7 +595,7 @@ function SessionCheckoutContent() {
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!hasPrice || isProcessing}
+                  disabled={!hasPrice || isProcessing || discountPending}
                   className={`w-full py-4 rounded-xl font-dm-sans font-semibold text-lg transition-colors ${
                     hasPrice && !isProcessing
                       ? "bg-[#4944a4] text-white hover:bg-[#3d3a8a]"

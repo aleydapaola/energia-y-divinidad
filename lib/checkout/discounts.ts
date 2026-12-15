@@ -1,6 +1,6 @@
-import { validateDiscountCode } from "@/lib/discount-codes";
+import { validateDiscountCode, type ReserveDiscount } from "@/lib/discount-codes";
 
-type DiscountProductType = "session" | "pack" | "event" | "course" | "membership";
+import type { PurchaseKind } from "@/lib/checkout/catalog-quote";
 type DiscountCurrency = "COP" | "USD";
 
 export interface AppliedCheckoutDiscount {
@@ -9,12 +9,13 @@ export interface AppliedCheckoutDiscount {
   discountCodeId: string | null;
   discountCode: string | null;
   originalAmount: number | null;
+  reserveUse?: ReserveDiscount;
 }
 
 export async function applyCheckoutDiscount(params: {
   discountCode?: string | null;
   userId?: string | null;
-  productType: DiscountProductType;
+  productType: PurchaseKind;
   amount: number;
   currency: DiscountCurrency;
   courseIds?: string[];
@@ -50,5 +51,6 @@ export async function applyCheckoutDiscount(params: {
     discountCodeId: result.discountCode._id,
     discountCode: result.discountCode.code.toUpperCase(),
     originalAmount: amount,
+    reserveUse: result.reserveUse,
   };
 }

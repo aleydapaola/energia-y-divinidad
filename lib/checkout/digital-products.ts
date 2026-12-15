@@ -4,7 +4,9 @@ import { NextResponse } from "next/server";
 
 import { getBrebConfiguration } from "@/lib/breb";
 import { quoteCatalogItem } from "@/lib/checkout/catalog-quote";
+import { applyCheckoutDiscount } from "@/lib/checkout/discounts";
 import { allowOrderInBrowser } from "@/lib/order-access";
+import { processApprovedPayment } from "@/lib/payment-processor";
 import { createPayPalOrder, isPayPalConfigured } from "@/lib/paypal";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/utils";
@@ -20,6 +22,7 @@ type DigitalCheckout = {
     products?: { id: string; amount: number }[];
     checkoutKey?: string;
     discountCode?: string;
+    expectedFinalAmount?: number;
     installmentCount?: number;
     guestName?: string;
   };
@@ -39,7 +42,6 @@ export async function checkoutDigitalProducts({
   name,
 }: DigitalCheckout) {
   if (
-    body.discountCode ||
     (body.products && body.productId) ||
     (body.products && !body.checkoutKey)
   ) {
@@ -51,10 +53,7 @@ export async function checkoutDigitalProducts({
   if (!ids.length || new Set(ids).size !== ids.length) {
     throw new Error("Selecciona productos diferentes para continuar.");
   }
-  const breb = method === "breb" ? getBrebConfiguration() : null;
-  if ((breb && !breb.enabled) || (method === "paypal" && !isPayPalConfigured())) {
-    return NextResponse.json({ error: "El método de pago no está disponible." }, { status: 503 });
-  }
+  const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
   const buyer = userId
     ? await prisma.user.findUnique({
         where: { id: userId },
@@ -65,7 +64,6 @@ export async function checkoutDigitalProducts({
     throw new Error("Tu cuenta necesita un correo para recibir la compra.");
   }
   const recipient = (buyer?.email || email).trim().toLowerCase();
-  const hasInstallments = Boolean(body.installmentCount && body.installmentCount > 1);
   if (hasInstallments && selection.length > 1) {
     throw new Error("El pago en cuotas aplica a un solo producto por pedido.");
   }
@@ -96,10 +94,76 @@ export async function checkoutDigitalProducts({
   if (body.amount !== undefined && inCents(body.amount) !== total) {
     throw new Error("El importe no coincide con el precio actual.");
   }
-  if (total > 9_999_999_999) {
+  const fullBaseCents = quotes.reduce(
+    (sum, quote) => sum + inCents(quote.baseAmount ?? quote.amount),
+    0
+  );
+  if (total > 9_999_999_999 || fullBaseCents > 9_999_999_999) {
     throw new Error("El importe supera el límite del pedido.");
   }
-  const { paymentMethod, prefix } = checkoutMethods[method];
+  const discount = await applyCheckoutDiscount({
+    discountCode: body.discountCode,
+    userId,
+    productType: "product",
+    amount: fullBaseCents / 100,
+    currency,
+  });
+  const free = discount.finalAmount === 0;
+  let installmentPlan =
+    !free && quotes.length === 1 ? quotes[0].metadata.installmentPlan : undefined;
+  if (!free && hasInstallments && discount.discountAmount > 0) {
+    const singleQuote = quotes[0];
+    if (!singleQuote.installmentConfig) {
+      throw new Error(
+        `El pago en ${body.installmentCount} cuotas no está disponible para esta compra.`
+      );
+    }
+    const { resolveSelectedInstallmentOption } = await import("@/lib/checkout/installments");
+    const adapted = resolveSelectedInstallmentOption(
+      singleQuote.installmentConfig,
+      currency,
+      fullBaseCents / 100,
+      body.installmentCount,
+      1,
+      discount.finalAmount
+    );
+    if (!adapted) {
+      throw new Error(
+        `El pago en ${body.installmentCount} cuotas no está disponible para esta compra.`
+      );
+    }
+    installmentPlan = {
+      totalInstallments: adapted.count,
+      installmentNumber: 1,
+      installmentAmount: adapted.installmentAmount,
+      installmentAmounts: adapted.installmentAmounts,
+      totalAmount: adapted.totalAmount,
+      baseAmount: adapted.baseAmount,
+      intervalDays: adapted.intervalDays,
+      graceDays: adapted.graceDays,
+    };
+  }
+  const payableAmount = free
+    ? 0
+    : installmentPlan
+      ? installmentPlan.installmentAmount
+      : discount.finalAmount;
+  if (
+    body.discountCode &&
+    (body.expectedFinalAmount === undefined ||
+      inCents(body.expectedFinalAmount) !== inCents(payableAmount))
+  ) {
+    throw new Error("El importe ha cambiado. Vuelve a aplicar el código antes de pagar.");
+  }
+  const lineAmountCents = (quote: (typeof quotes)[number]) =>
+    installmentPlan ? inCents(installmentPlan.installmentAmount) : quote.cents;
+  const breb = !free && method === "breb" ? getBrebConfiguration() : null;
+  if ((breb && !breb.enabled) || (!free && method === "paypal" && !isPayPalConfigured())) {
+    return NextResponse.json({ error: "El método de pago no está disponible." }, { status: 503 });
+  }
+  const { paymentMethod, prefix } = free
+    ? { paymentMethod: "FREE" as const, prefix: "FREE" }
+    : checkoutMethods[method];
   const checkoutKeyHash = body.checkoutKey
     ? createHash("sha256").update(body.checkoutKey).digest("hex")
     : null;
@@ -138,7 +202,10 @@ export async function checkoutDigitalProducts({
       include: { digitalProducts: true },
     });
     if (existing) {
-      const metadata = existing.metadata as { checkoutKeyHash?: string } | null;
+      const metadata = existing.metadata as {
+        checkoutKeyHash?: string;
+        installmentPlan?: unknown;
+      } | null;
       const sameBuyer = userId
         ? existing.userId === userId
         : !!checkoutKeyHash && metadata?.checkoutKeyHash === checkoutKeyHash;
@@ -147,11 +214,16 @@ export async function checkoutDigitalProducts({
         existing.paymentStatus === "PENDING" &&
         existing.paymentMethod === paymentMethod &&
         existing.currency === currency &&
+        (existing.discountCodeId ?? null) === (discount.discountCodeId ?? null) &&
+        (existing.discountCode ?? null) === (discount.discountCode ?? null) &&
+        inCents(Number(existing.amount)) === inCents(payableAmount) &&
+        JSON.stringify(metadata?.installmentPlan ?? null) === JSON.stringify(installmentPlan ?? null) &&
         existing.digitalProducts.length === quotes.length &&
         existing.digitalProducts.every((line) =>
           quotes.some(
             (quote) =>
-              quote.productId === line.productId && quote.cents === inCents(Number(line.amount))
+              quote.productId === line.productId &&
+              lineAmountCents(quote) === inCents(Number(line.amount))
           )
         )
       ) {
@@ -161,6 +233,7 @@ export async function checkoutDigitalProducts({
         "Ya existe un pedido con uno de estos productos. Revisa su estado antes de volver a pagar."
       );
     }
+    await discount.reserveUse?.(tx);
     return tx.order.create({
       data: {
         userId,
@@ -170,9 +243,14 @@ export async function checkoutDigitalProducts({
         orderType: "PRODUCT",
         itemId: quotes[0].productId,
         itemName: quotes.map(({ productName }) => productName).join(", "),
-        amount: total / 100,
+        amount: payableAmount,
+        originalAmount: discount.originalAmount,
+        discountCodeId: discount.discountCodeId,
+        discountCode: discount.discountCode,
+        discountAmount: discount.discountAmount || null,
         currency,
         paymentMethod,
+        paymentStatus: free ? "COMPLETED" : "PENDING",
         metadata: {
           productType: "product",
           digitalProductOrder: true,
@@ -182,15 +260,13 @@ export async function checkoutDigitalProducts({
           brebSimulation: breb?.simulation ?? false,
           checkoutKeyHash,
           ...(hasDrive ? { deliveryProvider: "GOOGLE_DRIVE" } : {}),
-          ...(quotes.length === 1 && quotes[0].metadata.installmentPlan
-            ? { installmentPlan: quotes[0].metadata.installmentPlan }
-            : {}),
+          ...(installmentPlan ? { installmentPlan } : {}),
         },
         digitalProducts: {
           create: quotes.map((quote) => ({
             productId: quote.productId,
             title: quote.productName,
-            amount: quote.cents / 100,
+            amount: lineAmountCents(quote) / 100,
             currency,
             ...(quote.legacyFiles ? { legacyFiles: quote.legacyFiles } : {}),
             ...(quote.driveDelivery
@@ -207,6 +283,13 @@ export async function checkoutDigitalProducts({
 
   const reference = order.orderNumber;
   await allowOrderInBrowser(reference);
+  if (free) {
+    const result = await processApprovedPayment(order);
+    if (!result.success) {
+      return NextResponse.json({error: "Pedido recibido. La entrega requiere revisión. No repitas el pedido."}, {status: 500});
+    }
+    return NextResponse.json({success: true, reference, freeOrder: true, redirectUrl: `/pago/confirmacion?ref=${reference}`});
+  }
   if (method !== "paypal") {
     return NextResponse.json({ success: true, ...manualCheckoutResult(method, reference) });
   }
