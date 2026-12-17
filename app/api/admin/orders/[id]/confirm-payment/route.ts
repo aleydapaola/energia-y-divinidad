@@ -8,6 +8,9 @@ import { prisma } from "@/lib/prisma";
 
 import type { Prisma } from "@prisma/client";
 
+const orderChangedError =
+  "El pedido cambió o ya no está pendiente. Actualiza la página y revisa su estado.";
+
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -53,6 +56,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!order) {
     return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
   }
+  const digitalOrder = (order.metadata as { digitalProductOrder?: boolean } | null)
+    ?.digitalProductOrder;
   const expectedAmount = Math.round(Number(order.amount) * 100) / 100;
   const receivedAmount = Math.round(body.data.receivedAmount * 100) / 100;
   const amountMatches = receivedAmount === expectedAmount;
@@ -88,6 +93,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 400 }
     );
   }
+  if (!digitalOrder && order.paymentStatus !== "PENDING") {
+    return NextResponse.json({ error: orderChangedError }, { status: 409 });
+  }
   try {
     await protectCheckoutPayment(order.id, "REPORTED", { allowExpired: true });
   } catch {
@@ -99,8 +107,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 409 }
     );
   }
-  const digitalOrder = (order.metadata as { digitalProductOrder?: boolean } | null)
-    ?.digitalProductOrder;
   const transactionReference = body.data.transactionReference;
   const operatorId = session.user.id;
   const finalize = async (tx: Prisma.TransactionClient) => {
@@ -155,7 +161,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   };
 
   // Serialize settlement by transaction reference. A transfer cannot settle two orders.
-  const claimed = await prisma.$transaction(async (tx) => {
+  const claimResult = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`manual-payment:${body.data.transactionReference}`}))`;
     const used = await tx.order.findFirst({
       where: {
@@ -166,7 +172,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
     });
     if (used) {
-      return false;
+      return "reference_used";
     }
     const result = await tx.order.updateMany({
       where: {
@@ -192,21 +198,28 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
     });
     if (result.count || !digitalOrder) {
-      return result.count === 1;
+      return result.count === 1 ? "claimed" : "order_changed";
     }
-    return !!(await tx.order.findFirst({
+    const existingClaim = await tx.order.findFirst({
       where: {
         id,
         paymentStatus: { in: ["PROCESSING", "COMPLETED"] },
         metadata: { path: ["transactionReference"], equals: transactionReference },
       },
-    }));
+    });
+    return existingClaim ? "claimed" : "order_changed";
   });
-  if (!claimed) {
+  if (claimResult === "reference_used") {
     return NextResponse.json(
-      { error: "Pedido ya procesado o referencia utilizada en otro pedido." },
+      {
+        error:
+          "Este número de operación ya está vinculado a otro pedido. Revisa el movimiento en la cuenta receptora.",
+      },
       { status: 409 }
     );
+  }
+  if (claimResult === "order_changed") {
+    return NextResponse.json({ error: orderChangedError }, { status: 409 });
   }
   if (digitalOrder) {
     await prisma.$transaction(finalize);

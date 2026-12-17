@@ -14,7 +14,7 @@ const facts = {
   verifiedInAccount: true,
 };
 
-function fixture() {
+function fixture({ beforeClaim } = {}) {
   const orders = [];
   const access = [];
   const audit = [];
@@ -41,6 +41,9 @@ function fixture() {
       findUnique: ({ where }) => orders.find((o) => o.id === where.id),
       findUniqueOrThrow: ({ where }) => orders.find((o) => o.id === where.id),
       updateMany: ({ where, data }) => {
+        if (where.paymentStatus === "PENDING") {
+          beforeClaim?.(orders);
+        }
         const order = orders.find(
           (o) => o.id === where.id && o.paymentStatus === where.paymentStatus
         );
@@ -169,7 +172,9 @@ test("a discounted course request becomes one audited sale and unlocks the cours
   assert.equal(f.access[0].resourceId, "course");
   assert.equal(f.access[0].userId, buyer.id);
   assert.equal(f.access[0].orderId, order.id);
-  assert.equal((await f.confirm()).status, 409);
+  const completed = await f.confirm();
+  assert.equal(completed.status, 409);
+  assert.match((await completed.json()).error, /ya no está pendiente.*Actualiza la página/);
   assert.equal(f.access.length, 1);
   assert.equal(f.audit.length, 1);
   assert.equal(f.receipts.length, 1);
@@ -185,7 +190,36 @@ test("an existing transfer cannot be counted again through the other payment opt
     paymentStatus: "COMPLETED",
     metadata: { transactionReference: facts.transactionReference },
   });
-  assert.equal((await f.confirm()).status, 409);
+  const duplicate = await f.confirm();
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error, /número de operación ya está vinculado/);
   assert.equal(f.orders[0].paymentStatus, "PENDING");
   assert.equal(f.access.length, 0);
+});
+
+test("Bre-B distinguishes a duplicate reference from a concurrent order status change", async () => {
+  const f = fixture({
+    beforeClaim: ([order]) => {
+      order.paymentStatus = "CANCELLED";
+    },
+  });
+  await f.create();
+  f.orders[0].paymentMethod = "BREB_MANUAL";
+  f.orders.push({
+    id: "another-order",
+    paymentMethod: "OTHER_MANUAL",
+    paymentStatus: "PROCESSING",
+    metadata: { transactionReference: "Global66" },
+  });
+
+  const duplicate = await f.confirm({ transactionReference: "Global66" });
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error, /número de operación ya está vinculado/);
+  assert.equal(f.orders[0].paymentStatus, "PENDING");
+
+  const changed = await f.confirm({ transactionReference: "BREB-QA-20261217" });
+  assert.equal(changed.status, 409);
+  assert.match((await changed.json()).error, /El pedido cambió.*Actualiza la página/);
+  assert.equal(f.orders[0].paymentStatus, "CANCELLED");
+  assert.equal(f.access.length + f.audit.length + f.receipts.length, 0);
 });

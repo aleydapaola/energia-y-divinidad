@@ -56,9 +56,9 @@ export function ConfirmPaymentButton({
   }
 
   const action = isOther ? "Verificar y aceptar compra" : "Confirmar Pago Manual";
-  const referenceLabel = isOther
-    ? "Referencia del ingreso recibido"
-    : "Referencia del ingreso en Global66 / entidad receptora";
+  const referenceHint = isOther
+    ? "Copia el identificador que figura en el detalle del abono en la entidad receptora."
+    : "Copia el identificador que figura en el detalle del abono en Global66 o en la entidad receptora.";
   const amountHint = isOther
     ? `Comprueba que recibiste exactamente ${expectedAmount} ${currency}.`
     : `El pedido es de ${expectedAmount} ${currency}. El QR y la llave no llevan importe, así que confirma la cantidad que aparece en el movimiento.`;
@@ -100,7 +100,10 @@ export function ConfirmPaymentButton({
     <>
       {/* Botón de confirmar pago */}
       <button
-        onClick={() => setShowModal(true)}
+        onClick={() => {
+          setError(null);
+          setShowModal(true);
+        }}
         className="w-full bg-green-600 hover:bg-green-700 text-white font-dm-sans font-semibold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
       >
         <CheckCircle className="w-5 h-5" />
@@ -161,19 +164,29 @@ export function ConfirmPaymentButton({
                   htmlFor="payment-reference"
                   className="block text-sm font-medium text-gray-700 mb-2 font-dm-sans"
                 >
-                  {simulation ? "Referencia ficticia de la simulación" : referenceLabel}
+                  {simulation
+                    ? "Referencia ficticia de la simulación"
+                    : "Número de operación del abono"}
                 </label>
                 <input
                   type="text"
                   id="payment-reference"
+                  aria-describedby={simulation ? undefined : "payment-reference-hint"}
+                  required
                   value={transactionReference}
                   onChange={(e) => setTransactionReference(e.target.value)}
-                  placeholder={
-                    simulation ? "PRUEBA-NO-REAL-..." : "Referencia del movimiento recibido"
-                  }
+                  placeholder={simulation ? "PRUEBA-NO-REAL-..." : undefined}
                   maxLength={120}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg font-dm-sans focus:ring-2 focus:ring-green-500 focus:border-transparent"
                 />
+                {!simulation && (
+                  <p
+                    id="payment-reference-hint"
+                    className="text-sm text-gray-600 font-dm-sans mt-1"
+                  >
+                    {referenceHint}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -251,7 +264,7 @@ export function ConfirmPaymentButton({
                   : "He comprobado el ingreso, el importe y la moneda en la cuenta receptora. Un comprobante del cliente no basta."}
               </label>
               {error && (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                <div role="alert" className="bg-red-50 border border-red-200 rounded-lg p-4">
                   <p className="text-sm text-red-600 font-dm-sans">{error}</p>
                 </div>
               )}
